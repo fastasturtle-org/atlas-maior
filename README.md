@@ -11,8 +11,11 @@ folders by age or trace a large file back through its parent folders.
 
 <p align="center">
   <a href="https://youtu.be/DFUj9xVF_kk">
-    <img src="docs/brand/film.jpg" alt="A lighthouse shines across a disk map as a sailboat heads out to sea."><br>
-    ▶ Watch the film on YouTube (2:00)
+    <picture>
+      <source type="image/svg+xml" srcset="docs/brand/film.svg">
+      <img src="docs/brand/film.jpg" alt="A lighthouse shines across a disk map as a sailboat heads out to sea.">
+    </picture><br>
+    Watch the film on YouTube (2:00)
   </a>
 </p>
 
