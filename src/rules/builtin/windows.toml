@@ -1,0 +1,365 @@
+[group]
+id = "windows"
+title = "Windows"
+description = "Windows system files, installed programs, application data, diagnostics and virtual disks."
+
+# The built-in group resolves these default prefixes independently, including Temp.
+# See docs/rules.md for the source and scope of each location.
+
+[[rule]]
+id = "hibernation-file"
+title = "Windows hibernation file"
+kind = "file"
+path = "/hiberfil.sys"
+explain = "Windows saves system state here for hibernation or Fast Startup. A full hibernation file also holds the state of open applications."
+
+[[rule]]
+id = "paging-file"
+title = "Windows paging file"
+kind = "file"
+path = "/pagefile.sys"
+explain = "Windows can move less frequently used memory pages here to make room in RAM. The file can also help Windows record a crash dump."
+
+[[rule]]
+id = "swap-file"
+title = "Windows swap file"
+kind = "file"
+path = "/swapfile.sys"
+explain = "Windows can store memory from suspended applications here so other processes can use the RAM."
+
+[[rule]]
+id = "program-files"
+title = "Installed programs"
+kind = "folder"
+path = "/Program Files"
+explain = "Windows uses this folder for programs and shared components installed for the computer."
+
+[[rule]]
+id = "program-files-x86"
+title = "32-bit programs"
+kind = "folder"
+path = "/Program Files (x86)"
+explain = "On 64-bit Windows this is the usual location for 32-bit programs and their shared components."
+
+[[rule]]
+id = "program-data"
+title = "Shared application data"
+kind = "folder"
+path = "/ProgramData"
+explain = "Applications keep data and settings shared across accounts on this computer here."
+
+[[rule]]
+id = "bazel-output"
+title = "Bazel build data"
+kind = "folder"
+path = "/ProgramData/_bazel"
+explain = "Builds configured to use this Bazel output root can store tool installations and separate build outputs for each workspace here."
+
+[[rule]]
+id = "windows"
+title = "Windows installation"
+kind = "folder"
+path = "/Windows"
+explain = "The running copy of Windows stores its operating system files, components and system tools here."
+
+[[rule]]
+id = "system"
+title = "Windows system files"
+kind = "folder"
+path = "/Windows/System32"
+explain = "The native Windows system directory contains system programs, libraries and drivers. On 64-bit Windows it includes 64-bit components."
+
+[[rule]]
+id = "system-x86"
+title = "32-bit Windows system files"
+kind = "folder"
+path = "/Windows/SysWOW64"
+explain = "Windows provides system programs and libraries here for 32-bit applications running on 64-bit Windows."
+
+[[rule]]
+id = "installer"
+title = "Windows Installer cache"
+kind = "folder"
+path = "/Windows/Installer"
+explain = "Windows Installer keeps local copies of installation packages and patches for updating, repairing and uninstalling programs."
+
+[[rule]]
+id = "component-store"
+title = "Windows component store"
+kind = "folder"
+path = "/Windows/WinSxS"
+explain = "Windows uses these components for updates and repairs. Many files share storage with other Windows folders through hard links."
+
+[[rule]]
+id = "system-temp"
+title = "Windows temporary files"
+kind = "folder"
+path = "/Windows/Temp"
+explain = "System services and installers can write temporary working files and logs here."
+
+[[rule]]
+id = "update-downloads"
+title = "Windows Update downloads"
+kind = "folder"
+path = "/Windows/SoftwareDistribution/Download"
+explain = "Windows Update stores downloaded update files here while preparing them for installation."
+
+[[rule]]
+id = "user-temp"
+title = "Temporary files for this account"
+kind = "folder"
+path = "~/AppData/Local/Temp"
+explain = "Programs and installers can store temporary working files and logs here. Some files may still be in use."
+
+[[rule]]
+id = "app-packages"
+title = "Packaged app data"
+kind = "folder"
+path = "~/AppData/Local/Packages"
+explain = "Packaged Windows apps keep separate folders here for this account's settings, saved data and temporary files."
+
+[[rule]]
+id = "user-programs"
+title = "Programs for this account"
+kind = "folder"
+path = "~/AppData/Local/Programs"
+explain = "Applications installed for this Windows account can store their program files here."
+
+[[rule]]
+id = "crash-dumps"
+title = "Application crash dumps"
+kind = "folder"
+path = "~/AppData/Local/CrashDumps"
+explain = "When local dump collection is enabled, Windows Error Reporting records process memory here after an application crashes."
+
+[[rule]]
+id = "installer-log"
+title = "Windows Installer log"
+kind = "file"
+path = "~/AppData/Local/Temp/MSI?*.log"
+explain = "Windows Installer uses this filename pattern for logs of installation steps and errors."
+
+[[rule]]
+id = "nuget-scratch"
+title = "NuGet temporary files"
+kind = "folder"
+path = "~/AppData/Local/Temp/NuGetScratch"
+explain = "NuGet uses this working directory for temporary files and locks that coordinate package access between processes."
+
+[[rule]]
+id = "nuget-packages"
+title = "NuGet packages"
+kind = "folder"
+path = "~/.nuget/packages"
+explain = "Expanded versions of .NET packages used by projects on this account."
+
+[[rule]]
+id = "nuget-cache"
+title = "NuGet HTTP cache"
+kind = "folder"
+path = "~/AppData/Local/NuGet/v3-cache"
+explain = "Responses from NuGet package sources, including package lists and downloads."
+
+[[rule]]
+id = "npm-cache"
+title = "npm cache"
+kind = "folder"
+path = "~/AppData/Local/npm-cache"
+explain = "npm stores downloaded package data and registry responses in _cacache under this folder."
+
+[[rule]]
+id = "npm-logs"
+title = "npm logs"
+kind = "folder"
+path = "~/AppData/Local/npm-cache/_logs"
+explain = "Diagnostic logs from npm commands."
+
+[[rule]]
+id = "pnpm-store"
+title = "pnpm package store"
+kind = "folder"
+path = "~/AppData/Local/pnpm/store"
+explain = "Package files shared between projects that use pnpm."
+
+[[rule]]
+id = "pip-cache"
+title = "pip cache"
+kind = "folder"
+path = "~/AppData/Local/pip/Cache"
+explain = "Python wheels built by pip and cached HTTP responses from package downloads."
+
+[[rule]]
+id = "uv-cache"
+title = "uv package cache"
+kind = "folder"
+path = "~/AppData/Local/uv/cache"
+explain = "Downloaded and built Python packages used by uv."
+
+[[rule]]
+id = "go-build"
+title = "Go build cache"
+kind = "folder"
+path = "~/AppData/Local/go-build"
+explain = "Build results that the Go toolchain shares across projects."
+
+[[rule]]
+id = "nvidia-shaders"
+title = "NVIDIA shader cache"
+kind = "folder"
+path = ["~/AppData/Local/NVIDIA/DXCache", "~/AppData/Local/NVIDIA/GLCache"]
+explain = "The NVIDIA graphics driver caches compiled shaders here for games and other graphics applications."
+
+[[rule]]
+id = "chrome-data"
+title = "Google Chrome profiles"
+kind = "folder"
+path = "~/AppData/Local/Google/Chrome/User Data"
+explain = "Chrome keeps browser profiles and local settings here. Profiles can include bookmarks, browsing history and cookies."
+
+[[rule]]
+id = "edge-data"
+title = "Microsoft Edge profiles"
+kind = "folder"
+path = "~/AppData/Local/Microsoft/Edge/User Data"
+explain = "Edge stores this account's browser profiles here. Each profile has its own folder for local browsing data and settings."
+
+[[rule]]
+id = "jetbrains-local"
+title = "Local JetBrains data"
+kind = "folder"
+path = "~/AppData/Local/JetBrains"
+explain = "JetBrains tools store local data here. Each IDE version can have a separate folder for caches, indexes, logs and Local History."
+
+[[rule]]
+id = "ide-system"
+title = "JetBrains IDE system data"
+kind = "folder"
+path = [
+  "~/AppData/Local/JetBrains/IntelliJIdea20??.?*",
+  "~/AppData/Local/JetBrains/IdeaIC20??.?*",
+  "~/AppData/Local/JetBrains/PyCharm20??.?*",
+  "~/AppData/Local/JetBrains/PyCharmCE20??.?*",
+  "~/AppData/Local/JetBrains/WebStorm20??.?*",
+  "~/AppData/Local/JetBrains/CLion20??.?*",
+  "~/AppData/Local/JetBrains/GoLand20??.?*",
+  "~/AppData/Local/JetBrains/Rider20??.?*",
+  "~/AppData/Local/JetBrains/RustRover20??.?*",
+  "~/AppData/Local/JetBrains/PhpStorm20??.?*",
+  "~/AppData/Local/JetBrains/RubyMine20??.?*",
+  "~/AppData/Local/JetBrains/DataGrip20??.?*",
+  "~/AppData/Local/JetBrains/JetBrainsClient20??.?*",
+]
+explain = "This version of a JetBrains IDE stores caches, indexes and Local History here."
+
+[[rule]]
+id = "ide-logs"
+title = "JetBrains IDE logs"
+kind = "folder"
+path = [
+  "~/AppData/Local/JetBrains/IntelliJIdea20??.?*/log",
+  "~/AppData/Local/JetBrains/IdeaIC20??.?*/log",
+  "~/AppData/Local/JetBrains/PyCharm20??.?*/log",
+  "~/AppData/Local/JetBrains/PyCharmCE20??.?*/log",
+  "~/AppData/Local/JetBrains/WebStorm20??.?*/log",
+  "~/AppData/Local/JetBrains/CLion20??.?*/log",
+  "~/AppData/Local/JetBrains/GoLand20??.?*/log",
+  "~/AppData/Local/JetBrains/Rider20??.?*/log",
+  "~/AppData/Local/JetBrains/RustRover20??.?*/log",
+  "~/AppData/Local/JetBrains/PhpStorm20??.?*/log",
+  "~/AppData/Local/JetBrains/RubyMine20??.?*/log",
+  "~/AppData/Local/JetBrains/DataGrip20??.?*/log",
+  "~/AppData/Local/JetBrains/JetBrainsClient20??.?*/log",
+]
+explain = "Diagnostic logs from this version of a JetBrains IDE."
+
+[[rule]]
+id = "ide-settings"
+title = "JetBrains IDE settings"
+kind = "folder"
+path = [
+  "~/AppData/Roaming/JetBrains/IntelliJIdea20??.?*",
+  "~/AppData/Roaming/JetBrains/IdeaIC20??.?*",
+  "~/AppData/Roaming/JetBrains/PyCharm20??.?*",
+  "~/AppData/Roaming/JetBrains/PyCharmCE20??.?*",
+  "~/AppData/Roaming/JetBrains/WebStorm20??.?*",
+  "~/AppData/Roaming/JetBrains/CLion20??.?*",
+  "~/AppData/Roaming/JetBrains/GoLand20??.?*",
+  "~/AppData/Roaming/JetBrains/Rider20??.?*",
+  "~/AppData/Roaming/JetBrains/RustRover20??.?*",
+  "~/AppData/Roaming/JetBrains/PhpStorm20??.?*",
+  "~/AppData/Roaming/JetBrains/RubyMine20??.?*",
+  "~/AppData/Roaming/JetBrains/DataGrip20??.?*",
+  "~/AppData/Roaming/JetBrains/JetBrainsClient20??.?*",
+]
+explain = "Settings and installed plugins for this version of a JetBrains IDE."
+
+[[rule]]
+id = "toolbox"
+title = "JetBrains Toolbox data"
+kind = "folder"
+path = "~/AppData/Local/JetBrains/Toolbox"
+explain = "Local files used by the JetBrains Toolbox App, including its logs."
+
+[[rule]]
+id = "toolbox-logs"
+title = "JetBrains Toolbox logs"
+kind = "folder"
+path = "~/AppData/Local/JetBrains/Toolbox/logs"
+explain = "Diagnostic logs written by the JetBrains Toolbox App."
+
+[[rule]]
+id = "intellij-server"
+title = "IntelliJ Server data"
+kind = "folder"
+path = "~/AppData/Local/JetBrains/IntelliJServer"
+explain = "JetBrains stores IntelliJ Server workspaces and instances here."
+
+[[rule]]
+id = "intellij-workspace"
+title = "IntelliJ Server workspace"
+kind = "folder"
+path = "~/AppData/Local/JetBrains/IntelliJServer/workspaces/*"
+explain = "Local IntelliJ Server data for one workspace. The folder name is its identifier."
+entity = true
+
+[[rule]]
+id = "intellij-instance"
+title = "IntelliJ Server instance"
+kind = "folder"
+path = "~/AppData/Local/JetBrains/IntelliJServer/instances/*"
+explain = "Local data for an IntelliJ Server instance. The folder name is its identifier."
+entity = true
+
+[[rule]]
+id = "docker-wsl"
+title = "Docker Desktop WSL data"
+kind = "folder"
+path = "~/AppData/Local/Docker/wsl"
+explain = "Docker Desktop uses this directory for its WSL 2 engine. It can contain virtual disks with Linux container images and volumes."
+
+[[rule]]
+id = "docker-disk"
+title = "Docker Desktop virtual disk"
+kind = "file"
+path = [
+  "~/AppData/Local/Docker/wsl/disk/docker_data.vhdx",
+  "~/AppData/Local/Docker/vm-data/DockerDesktop.vhdx",
+]
+explain = "Docker Desktop stores Linux container data in this disk image, including images and volumes."
+
+[[rule]]
+id = "docker-log"
+title = "Docker Desktop VM log"
+kind = "file"
+path = "~/AppData/Local/Docker/log/vm/init.log"
+explain = "Combined log of Docker services running in the Linux virtual machine."
+
+[[rule]]
+id = "wsl-disk"
+title = "WSL distribution disk"
+kind = "file"
+path = [
+  "~/AppData/Local/Packages/?*_?????????????/LocalState/ext4.vhdx",
+  "~/AppData/Local/wsl/{????????-????-????-????-????????????}/ext4.vhdx",
+]
+explain = "This virtual disk holds a Linux distribution's file system in Windows Subsystem for Linux (WSL 2)."

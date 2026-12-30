@@ -1,0 +1,102 @@
+/* Scan limits stay on the existing second line under the root. */
+.folio-notices .scan-access {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 13px/1.35 var(--font-ui);
+}
+.scan-access .icon { display: inline-block; width: 12px; height: 12px; margin-left: 3px; vertical-align: -2px; }
+.scan-access:is(:hover, :focus-visible) span { text-decoration: underline; text-underline-offset: 3px; }
+.app[data-layout="sheet"] .folio-notices:has(.scan-access:not([hidden])) { display: flex; }
+.app[data-layout="sheet"] .folio-notices > :not(.scan-access) { display: none; }
+.app[data-layout="sheet"] .scan-access { font-size: 12px; }
+@media (max-width: 460px) {
+  .topbar:has(.scan-access:not([hidden])) .names-toggle { display: none; }
+}
+.title-block[data-kind="failed"] .tb-row { flex-wrap: wrap; }
+.title-block[data-kind="failed"] .tb-note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.review.access {
+  width: min(540px, 100%);
+  padding: 18px 22px;
+  color: var(--ink);
+  line-height: 1.48;
+}
+.access .review-title { font: 26px/1.1 var(--font-serif); }
+.access-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  min-height: 0;
+}
+.access-body h3 {
+  margin: 18px 0 6px;
+  color: var(--ink-2);
+  font: 600 11px/1.4 var(--font-ui);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.access-body p { margin: 6px 0 0; }
+.access-body ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block: var(--hairline) solid var(--c-hairline);
+}
+.access-body li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding-block: 7px;
+}
+.access-body li + li { border-top: var(--hairline) solid var(--c-hairline); }
+.access-body li > span { font-size: 12px; color: var(--ink-2); }
+.access-body bdi { min-width: 0; white-space: pre-wrap; font: 16px/1.3 var(--font-serif); }
+.access-body .access-path { color: var(--ink-2); }
+.access-body .link-button { text-align: left; overflow-wrap: anywhere; }
+.access-body .access-failure { font-weight: 500; }
+.access .review-actions { flex: none; border-top: var(--hairline) solid var(--c-hairline); padding-top: 12px; }
+@media (max-width: 480px) {
+  .review.access { padding: 14px; }
+}
+.access-group {
+  margin-top: 14px;
+  border-top: var(--hairline) solid var(--c-hairline);
+}
+.access-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 0 0;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  font: 20px/1.2 var(--font-serif);
+}
+.access-toggle:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.access-help-toggle {
+  display: inline-flex; align-items: center; gap: 3px;
+  margin-top: 6px; border: 0; padding: 0; background: transparent; color: var(--ink);
+  cursor: pointer; font: 500 13px/1.4 var(--font-ui);
+}
+.access-help-toggle:hover span { text-decoration: underline; }
+.access-help { font-size: 13px; color: var(--ink-2); }
+.access-body .access-sample { display: block; font-size: 12px; color: var(--ink-2); }
+.access-body button[aria-expanded] .icon { flex: none; width: 15px; height: 15px; }
+.access-body button[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.access-group p { color: var(--ink-2); font-size: 13px; }
+.access-group ul { margin-top: 8px; border-bottom: 0; }
+.access-group li > .link-button { min-width: 0; }

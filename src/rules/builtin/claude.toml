@@ -1,0 +1,60 @@
+[group]
+id = "claude"
+title = "Claude"
+description = "Files used by Claude Code and the Claude desktop app."
+
+[[rule]]
+id = "code-home"
+title = "Claude Code home"
+kind = "folder"
+path = "~/.claude"
+explain = "Claude Code stores settings, project memory, session transcripts and caches here. Session transcripts live in projects/ and preferences in settings.json."
+
+[[rule]]
+id = "transcripts"
+title = "Claude Code session transcripts"
+kind = "folder"
+path = "~/.claude/projects"
+explain = "Conversation transcripts from Claude Code, organized by project folder."
+
+[[rule]]
+id = "file-history"
+title = "Claude Code file history"
+kind = "folder"
+path = "~/.claude/file-history"
+explain = "Snapshots of files recorded before edits in a Claude Code session. The session history uses them to show previous versions."
+
+[[rule]]
+id = "code-caches"
+title = "Claude Code caches"
+kind = "folder"
+path = ["~/.claude/cache", "~/.claude/paste-cache", "~/.claude/shell-snapshots", "~/.claude/debug"]
+explain = "Claude Code cache data, shell snapshots and debug logs."
+
+[[rule]]
+id = "temp"
+title = "Claude Code temp files"
+kind = "folder"
+path = "/private/tmp/claude-*"
+explain = "Temporary working directories for current and past Claude Code sessions."
+
+[[rule]]
+id = "app-data"
+title = "Claude app data"
+kind = "folder"
+path = ["~/Library/Application Support/Claude", "~/Library/Application Support/Claude-3p"]
+explain = "Local account data, settings and application state for the Claude desktop app."
+
+[[rule]]
+id = "cli-cache"
+title = "Claude Code CLI cache (Library)"
+kind = "folder"
+path = "~/Library/Caches/claude-cli-nodejs"
+explain = "Logs from tool servers used by Claude Code."
+
+[[rule]]
+id = "app-cache"
+title = "Claude app cache"
+kind = "folder"
+path = "~/Library/Caches/*.claudefordesktop*"
+explain = "Cached resources and update files for the Claude desktop app."

@@ -1,0 +1,2172 @@
+/*
+ * Skin of the "Atlas" look: colour, type, rules, radius, shadow and motion.
+ * Only tokens from tokens.css; a new look changes the tokens and this file,
+ * not the layout. Three type styles, no italic: the serif roman names things
+ * on disk (folders and files), the sans carries everything else, and sans
+ * capitals with spacing mark the three section heads.
+ */
+
+body {
+  background: var(--c-page);
+  color: var(--c-text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-13);
+  line-height: var(--lh);
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  font-variant-numeric: inherit;
+}
+
+button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+kbd {
+  font: var(--fs-11) / 1 var(--font-ui);
+  color: var(--c-text-2);
+  padding: 3px 5px 2px;
+  border: var(--hairline) solid var(--c-hairline);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+:focus-visible {
+  outline: 1px solid var(--c-focus);
+  outline-offset: 2px;
+}
+
+.icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Fixed surfaces: the paper, hairline rules */
+
+.topbar {
+  background: var(--c-surface-fixed);
+}
+
+/* The scan progress line: ink, no new colour. It completes and fades when the scan ends. */
+.scan-line {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.scan-line.is-active {
+  opacity: 1;
+}
+
+.scan-line.is-done {
+  transition-delay: var(--dur-fast);
+}
+
+.scan-line-bar {
+  background: var(--c-text);
+  transition: transform var(--dur-panel) linear;
+}
+
+.scan-line.is-done .scan-line-bar {
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.scan-line.is-indeterminate .scan-line-bar {
+  animation: scan-slide 1.6s var(--ease) infinite;
+}
+
+/* The filled part is still for a while (the scan runs, the count does not move the line):
+   a quiet sheen moves over it. The bar is scaled, so the gradient is stretched with it. */
+.scan-line.is-still .scan-line-bar {
+  background: linear-gradient(
+      90deg,
+      var(--c-text) 0 35%,
+      color-mix(in oklab, var(--c-text) 45%, var(--c-page)) 50%,
+      var(--c-text) 65% 100%
+    )
+    0 0 / 300% 100%;
+  animation: scan-sheen 2.4s linear infinite;
+}
+
+@keyframes scan-sheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@keyframes scan-slide {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 340% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No motion: a still half-tone line. */
+  .scan-line.is-indeterminate .scan-line-bar {
+    width: 100%;
+    animation: none;
+    opacity: 0.45;
+  }
+
+  /* No motion: the filled part is a little lighter while it is still. */
+  .scan-line.is-still .scan-line-bar {
+    animation: none;
+    background: var(--c-text);
+    opacity: 0.7;
+  }
+}
+
+.status {
+  background: var(--c-surface-fixed);
+  border-top: var(--hairline) solid var(--c-hairline);
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.status-scan:empty::before {
+  content: none;
+}
+
+.status-scan::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--c-text-3);
+  vertical-align: 0;
+}
+
+/* A failure reads in ink with a weight: red is for the selection and for deleting. */
+.status-scan.is-error,
+.status-message.is-error,
+.sheet-status.is-error {
+  color: var(--c-text);
+  font-weight: var(--fw-medium);
+}
+
+.panel {
+  background: var(--c-surface-fixed);
+}
+
+.app[data-layout="dock"] .panel-edge::after {
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.app[data-layout="dock"] .panel-edge:hover::after,
+.app.is-resizing .panel-edge::after {
+  background: var(--c-border);
+}
+
+.map {
+  background: var(--c-page);
+  border-radius: var(--r-map);
+}
+
+/* Focus returns to the pane or drawing surface. Only the controls within need a ring. */
+.map:focus-visible,
+.map-surface:focus-visible {
+  outline: none;
+}
+
+.map-surface {
+  cursor: crosshair;
+}
+
+.map.is-loading .map-surface {
+  cursor: progress;
+}
+
+/* Make room immediately for a crossing frame, then gently restore the whole title. */
+.map-name {
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+/* The name of a removed place stays faint until the new tree comes. */
+.map-name.is-erased {
+  opacity: 0.3;
+}
+
+.map-name.is-aimed { transition: none; }
+
+.map-name.is-faded {
+  opacity: 0;
+  transition: none;
+}
+
+.map-plate {
+  background: var(--c-page);
+  border: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-tip);
+  font-size: var(--fs-12);
+}
+
+.map-plate-name {
+  font-family: var(--font-serif);
+  font-size: var(--fs-13);
+  color: var(--c-text);
+}
+
+.map-plate-detail {
+  color: var(--c-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-plate-rule {
+  background: var(--c-hairline);
+}
+
+.map-plate-fill {
+  background: var(--c-text-2);
+  transition: transform var(--dur-panel) linear;
+}
+
+/* After a change of the colour mode or of the folder the old map fades out over the new one, so every frame has a whole picture. */
+.map-fade {
+  opacity: 0;
+}
+
+.map-fade.is-held {
+  opacity: 1;
+}
+
+.map-fade.is-fading {
+  opacity: 0;
+  transition: opacity var(--dur-panel) linear;
+}
+
+/* The veil outside the folder in focus comes after the tooltip delay, and goes at once. */
+.map-veil {
+  opacity: 0;
+  transition: opacity var(--dur-fast) linear;
+}
+
+.map-veil.is-on {
+  opacity: 1;
+  transition-delay: var(--delay-hover);
+}
+
+/* Buttons: a hairline box, small radius; one solid ink button per group */
+
+.button,
+.icon-button {
+  border: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-ctl);
+  background: var(--c-control);
+  color: var(--c-text);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-regular);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.find {
+  border: var(--hairline) solid var(--c-hairline);
+  border-radius: var(--r-ctl);
+  background: var(--c-surface-float);
+  color: var(--c-text-3);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-regular);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.app[data-layout="sheet"] .topbar .button:not(:hover),
+.app[data-layout="sheet"] .topbar .icon-button:not(:hover),
+.app[data-layout="sheet"] .topbar .find:not(:hover) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.button.is-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--c-text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--c-hairline);
+  text-underline-offset: 3px;
+}
+
+.button.is-solid {
+  background: var(--c-solid);
+  border-color: var(--c-solid);
+  color: var(--c-on-solid);
+}
+
+.button:hover:not(:disabled),
+.icon-button:hover:not(:disabled),
+.find:hover:not(:disabled) {
+  background: var(--c-control-hover);
+}
+
+/* Rescan while a scan runs: Stop is in the edition line. Find has the same grey ink, so the off button also loses its fill. */
+.find:disabled {
+  background: transparent;
+  color: var(--c-text-disabled);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.button.is-solid:hover:not(:disabled) {
+  background: var(--c-solid);
+  filter: brightness(1.15);
+}
+
+.button:active:not(:disabled),
+.icon-button:active:not(:disabled) {
+  background: var(--c-control-active);
+}
+
+.icon-button[aria-pressed="true"] {
+  background: var(--c-control-active);
+  border-color: var(--c-text-2);
+}
+
+/* Delete removes for good: quiet until the pointer is on it, red only on hover and press */
+.button.is-danger {
+  background: transparent;
+  border-color: transparent;
+  color: var(--c-text-2);
+}
+
+.button.is-danger:hover:not(:disabled),
+.button.is-danger:focus-visible {
+  background: transparent;
+  border-color: var(--c-danger);
+  color: var(--c-danger);
+}
+
+.button.is-danger:active:not(:disabled) {
+  background: var(--c-danger);
+  border-color: var(--c-danger);
+  color: var(--c-on-solid);
+}
+
+.set-note {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.set-line {
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The rail: the desk under the sheets. A closed tab is cut from the desk; the open tab has the paper of its sheet and an ink cut at the outer edge. */
+.rail {
+  background: var(--desk);
+  border-right: var(--hairline) solid var(--c-border);
+}
+
+.rail-tab {
+  background: var(--tab);
+  border: var(--hairline) solid var(--c-border);
+  border-right: 0;
+  border-radius: var(--r-ctl) 0 0 var(--r-ctl);
+  color: var(--c-text-3);
+  font-family: var(--font-ui);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.rail-tab:hover:not(.is-open) {
+  background: var(--c-page);
+}
+
+.rail-tab.is-quiet {
+  background: transparent;
+  border-color: var(--c-border);
+}
+
+/* The night desk is dark: a quiet tab keeps the ink of secondary text, so "empty" and "off" stay readable. */
+:root[data-scheme="dark"] .rail-tab.is-quiet {
+  color: var(--c-text-2);
+}
+
+.rail-tab.is-open {
+  background: var(--c-page);
+  border-color: var(--c-text);
+  color: var(--c-text);
+}
+
+.rail-tab.is-open::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  background: var(--c-text);
+  border-radius: var(--r-ctl) 0 0 var(--r-ctl);
+}
+
+.rail-no {
+  color: var(--c-text-2);
+  font-size: 14px;
+  font-weight: var(--fw-strong);
+  line-height: 16px;
+  letter-spacing: 0.04em;
+}
+
+.rail-name {
+  font-size: 9px;
+  font-weight: var(--fw-medium);
+  line-height: 11px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.rail-sum {
+  font-size: 10px;
+  line-height: 13px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.rail-tab.is-quiet .rail-no {
+  color: var(--c-text-3);
+}
+
+:root[data-scheme="dark"] .rail-tab.is-quiet .rail-no {
+  color: var(--c-text-2);
+}
+
+.rail-tab.is-open .rail-no {
+  color: var(--c-text);
+}
+
+.rail-tab.is-open .rail-sum {
+  color: var(--c-text);
+  font-weight: var(--fw-medium);
+}
+
+/* The sign of a place in the set: dense ink hatch in a hairline box. */
+.rail-sign {
+  border: var(--hairline) solid var(--c-text);
+  background:
+    repeating-linear-gradient(135deg, var(--c-text) 0 1.1px, transparent 1.1px 3px),
+    var(--c-page);
+}
+
+.rail-theme {
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* The sign of the theme in view in ink, the other faint; a short cross-fade when they change. */
+.theme-sign {
+  color: var(--c-text-3);
+  opacity: 0.55;
+  transition:
+    color var(--dur-fast) ease-out,
+    opacity var(--dur-fast) ease-out;
+}
+
+.theme-sign.is-on {
+  color: var(--c-text-2);
+  opacity: 1;
+}
+
+/* The solid moon weighs more than a ring of thin strokes: its strong sign is a step lower, never louder than a rail tab. */
+.theme-sign[data-sign="moon"].is-on {
+  opacity: 0.8;
+}
+
+.rail-theme:hover .theme-sign,
+.rail-theme:focus-visible .theme-sign {
+  color: var(--c-text-2);
+  opacity: 1;
+}
+
+.rail-theme:hover .theme-sign.is-on,
+.rail-theme:focus-visible .theme-sign.is-on {
+  color: var(--c-text);
+}
+
+/* The list of the set on sheet II. */
+.set-list-heads {
+  border-bottom: var(--hairline) solid var(--c-hairline);
+}
+
+.set-list-head {
+  border: 0;
+  background: transparent;
+  color: var(--c-text-2);
+  font: var(--fw-medium) var(--fs-11) / 1.4 var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.set-list-head:disabled {
+  cursor: default;
+}
+
+.set-list-head.is-sorted {
+  color: var(--c-text);
+}
+
+.set-list-head.is-sorted::after {
+  content: " \2193";
+}
+
+.set-list-head:hover:not(:disabled) {
+  color: var(--c-text);
+}
+
+.set-list-row,
+.set-list-group {
+  font-size: var(--fs-13);
+  line-height: 18px;
+}
+
+.set-list-open {
+  background: transparent;
+  border: 0;
+}
+
+.set-list-open:disabled {
+  cursor: default;
+}
+
+:is(.set-list-main, .set-list-kept):has(.set-list-open:enabled) {
+  cursor: pointer;
+}
+
+:is(.set-list-main, .set-list-kept, .set-list-group):is(:hover, :focus-within) {
+  background: var(--c-row-hover);
+}
+
+:is(.set-list-main, .set-list-kept).is-selected {
+  box-shadow: inset 2px 0 0 var(--c-danger);
+}
+
+:is(.set-list-open, .set-list-remove):focus-visible {
+  outline-offset: -1px;
+}
+
+.set-list-folder,
+.set-list-label,
+.set-list-count,
+.set-list-reason,
+.set-list-ref {
+  color: var(--c-text-2);
+}
+
+.set-list-reason,
+.set-list-ref,
+.set-list-count {
+  font-size: var(--fs-12);
+}
+
+.set-list-name {
+  color: var(--c-text);
+  font-family: var(--font-serif);
+  font-size: var(--fs-15);
+}
+
+.set-list-group-name {
+  color: var(--c-text);
+  font-family: var(--font-serif);
+  font-size: var(--fs-15);
+  font-weight: var(--fw-medium);
+}
+
+.set-list-group .set-list-size {
+  color: var(--c-text);
+  font-weight: var(--fw-medium);
+}
+
+.set-list-leader {
+  border-bottom: 1px dotted var(--c-text-3);
+}
+
+.set-list-main.is-gone .set-list-name,
+.set-list-kept.is-gone .set-list-name {
+  color: var(--c-text-3);
+  text-decoration: line-through;
+}
+
+.set-list-kept {
+  font-size: var(--fs-12);
+  color: var(--c-text-2);
+}
+
+.set-list-kept .set-list-name {
+  font-size: var(--fs-13);
+}
+
+.set-list-warning {
+  color: var(--c-text);
+  font-size: var(--fs-12);
+}
+
+.set-list-note {
+  font-size: var(--fs-13);
+  line-height: var(--lh);
+}
+
+.set-list-note-head {
+  color: var(--c-text);
+  font-weight: var(--fw-medium);
+}
+
+.set-list-note-rest {
+  color: var(--c-text-2);
+}
+
+.set-list-warning::before {
+  content: "! ";
+  font-weight: var(--fw-medium);
+}
+
+.set-list-remove {
+  border: 0;
+  background: transparent;
+  color: var(--c-text);
+  font: var(--fs-12) / 1 var(--font-ui);
+  text-decoration: underline;
+  text-decoration-color: var(--c-border);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.set-list-outcome {
+  border-left: 2px solid var(--c-border);
+  color: var(--c-text-2);
+  font-size: var(--fs-13);
+  line-height: var(--lh);
+}
+
+.set-list-outcome.is-error {
+  border-left-color: var(--c-text);
+}
+
+.set-list-outcome-head,
+.set-list-outcome.is-error p:not(.set-list-outcome-note) {
+  color: var(--c-text);
+}
+
+.set-list-outcome-head {
+  font-weight: var(--fw-medium);
+}
+
+.set-list-examples summary {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.set-list-examples li {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+/* An item left from the last delete: a quiet tag, as the warnings, without the "!". */
+.set-list-left {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+  font-style: italic;
+}
+
+.set-list-phase {
+  color: var(--c-text-2);
+  font-size: var(--fs-13);
+}
+
+.set-list-phase.is-error,
+.set-list-result .is-error {
+  color: var(--c-text);
+}
+
+/* The one red button of the page: named by what it does. */
+.button.set-list-delete {
+  border: var(--hairline) solid var(--c-danger);
+  background: transparent;
+  color: var(--c-danger);
+}
+
+.button.set-list-delete:hover:not(:disabled),
+.button.set-list-delete:focus-visible {
+  background: color-mix(in oklab, var(--c-danger) 8%, transparent);
+}
+
+.button.set-list-delete:active:not(:disabled) {
+  background: var(--c-danger);
+  color: var(--c-on-solid);
+}
+
+.button.set-list-delete:disabled {
+  border-color: var(--c-border);
+  color: var(--c-text-3);
+}
+
+.review-root {
+  background: oklch(0 0 0 / 0.16);
+}
+
+.review {
+  background: var(--c-surface-float);
+  border: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-menu);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-13);
+}
+
+.review-root:not([hidden]) .review {
+  animation: float-in var(--dur-fast) var(--ease);
+}
+
+.review-title {
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
+  margin: 0;
+}
+
+.review-summary {
+  margin: 0;
+  color: var(--c-text-2);
+}
+
+.review-row + .review-row {
+  border-top: var(--hairline) solid var(--c-hairline);
+}
+
+.review-folder,
+.review-files,
+.review-kept-label {
+  color: var(--c-text-2);
+}
+
+.review .name {
+  font-family: var(--font-serif);
+  color: var(--c-text);
+}
+
+.review-row.is-gone .name,
+.review-kept.is-gone .name {
+  color: var(--c-text-3);
+  text-decoration: line-through;
+}
+
+.review-warnings {
+  color: var(--c-text);
+  font-size: var(--fs-12);
+}
+
+.review-warnings li::before {
+  content: "! ";
+  color: var(--c-text);
+  font-weight: var(--fw-medium);
+}
+
+.review-kept {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.review-phase {
+  color: var(--c-text-2);
+}
+
+.review-phase.is-error,
+.review-result .is-error {
+  color: var(--c-text);
+}
+
+.review-drop {
+  font-size: var(--fs-12);
+}
+
+.delete-state {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.delete-state.is-error {
+  color: var(--c-text);
+}
+
+.delete-state .name {
+  font-family: var(--font-serif);
+  color: var(--c-text);
+}
+
+.button:disabled,
+.icon-button:disabled {
+  color: var(--c-text-disabled);
+  border-color: var(--c-hairline);
+  cursor: default;
+}
+
+/*
+ * The path line: one face (the sans of the page) and one size. Folders in
+ * the second ink, the item in full ink, the size after it in the second ink.
+ * A folder that a rule names has the same weight; its callout marks it. The
+ * selected level is in the selection red, medium weight, as it is outlined
+ * on the map; the names below it (the way back down) are quiet.
+ */
+.locator {
+  color: var(--c-text);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.loc-sep {
+  color: var(--c-text-3);
+}
+
+.loc-seg,
+.loc-name-text {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--c-text-2);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-fast) var(--ease);
+}
+
+.loc-name-text {
+  color: var(--c-text);
+}
+
+/* A folder or item in the shown folder: a click selects it. At rest it has no underline; while the pointer is over the line it takes the full ink. */
+.loc-seg.is-pick {
+  transition:
+    color var(--dur-fast) var(--ease),
+    text-decoration-color var(--dur-fast) var(--ease);
+}
+
+.loc-seg.is-link:hover,
+.loc-name-text.is-link:hover,
+.loc-seg.is-pick:focus-visible,
+.loc-name-text.is-pick:focus-visible {
+  text-decoration-color: var(--c-text);
+}
+
+.locator:hover .loc-seg.is-pick {
+  color: var(--c-text);
+}
+
+/* A name with a rule has no underline of its own: on pointer and focus its rule darkens. */
+.loc-seg.is-named.is-link:hover,
+.loc-name-text.is-named.is-link:hover,
+.loc-seg.is-named.is-pick:focus-visible,
+.loc-name-text.is-named.is-pick:focus-visible {
+  text-decoration-color: transparent;
+}
+
+/* Over the full ink that the names take while the pointer is on the line, and with no underline under the pointer. */
+.locator .loc-seg.is-selected,
+.locator .loc-name-text.is-selected,
+.locator:hover .loc-seg.is-pick.is-selected {
+  color: var(--c-accent);
+  font-weight: var(--fw-medium);
+  text-decoration-color: transparent;
+}
+
+.loc-seg.is-below,
+.loc-name-text.is-below,
+.loc-size.is-below,
+.locator:hover .loc-seg.is-pick.is-below {
+  color: var(--c-text-3);
+  font-weight: var(--fw-regular);
+}
+
+.loc-size {
+  color: var(--c-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The rule and the leader: a hairline in a quiet ink, lighter than any underline of a link; darker on pointer or focus. */
+.loc-callout-marks {
+  color: var(--c-text);
+  opacity: calc(0.46 * var(--in-contrast));
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.loc-callout-marks path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.5px;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+
+.loc-callout.is-shown .loc-callout-marks {
+  opacity: calc(0.75 * var(--in-contrast));
+}
+
+/* A hairline of 0.5 px fades on a screen of 1x: one pixel there. */
+@media (max-resolution: 1.49dppx) {
+  .loc-callout-marks path {
+    stroke-width: 1px;
+  }
+
+  .loc-callout-marks {
+    opacity: calc(0.32 * var(--in-contrast));
+  }
+}
+
+.loc-callout-label {
+  color: var(--c-text-3);
+  font: var(--font-callout);
+}
+
+/* The size of a level: the small figures of the page, not the italic of the title. */
+.loc-callout-size,
+.loc-level-size {
+  color: var(--c-text-2);
+  font: var(--fw-regular) var(--fs-11) / 13px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.loc-callout.is-bare.is-shown .loc-callout-label {
+  background: var(--c-page);
+  color: var(--c-text-2);
+  padding: 0 2px;
+  margin-left: -2px;
+}
+
+/* The edition line: the smallest text of the page, but readable: ink at 70 %. */
+.edition {
+  color: color-mix(in oklab, var(--c-text) 70%, transparent);
+  font-size: var(--fs-11);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.edition-no {
+  color: var(--c-text);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+/* A failure reads in ink with a weight: red is for the selection and for deleting. */
+.edition-run.is-error {
+  color: var(--c-text);
+  font-weight: var(--fw-medium);
+}
+
+.edition-action {
+  border: 0;
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--c-hairline);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.edition-action:hover {
+  text-decoration-color: var(--c-text);
+}
+
+/* Margin column */
+
+.panel-head {
+  border-bottom: var(--hairline) solid var(--c-hairline);
+}
+
+.panel-title {
+  font-family: var(--font-serif);
+  /* About 0.5 em per letter of the serif; 48 px leave room for the close button. */
+  font-size: clamp(var(--fs-15), (100cqi - 48px) / (var(--title-chars, 8) * 0.5), var(--fs-20));
+  font-weight: var(--fw-regular);
+}
+
+.panel-summary,
+.sheet-status {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.app[data-layout="drawer"] .panel {
+  background: var(--c-page);
+  border-left: var(--hairline) solid var(--c-hairline);
+  box-shadow: var(--shadow-float);
+}
+
+.app[data-layout="sheet"] .panel {
+  background: var(--c-page);
+  border-top: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  box-shadow: var(--shadow-float);
+}
+
+.grabber-bar {
+  border-radius: 2px;
+  background: var(--c-border);
+}
+
+/* A key drawn as a small engraved cap: on the map and in the tooltip. */
+.key-cap {
+  font: 600 10px / 1 var(--font-ui);
+  color: var(--c-text);
+  border: 1px solid var(--c-text-2);
+  border-radius: 2px;
+  background: var(--paper);
+}
+
+/* The name tag on the map: paper with a thin ink line and a paper halo, as the tabs of the map; Up takes the red under the pointer. */
+.step-plate {
+  background: oklch(from var(--paper) l c h / 0.96);
+  border: 1px solid var(--c-text);
+  border-radius: 0;
+  box-shadow: 0 0 0 1.5px oklch(from var(--paper) l c h / 0.9);
+  color: var(--c-text);
+}
+
+.step-plate:has(.step-up:hover),
+.step-plate:has(.step-up:focus-visible) {
+  background: var(--paper);
+  border-color: var(--c-accent);
+}
+
+.step-up {
+  color: inherit;
+  cursor: pointer;
+}
+
+.step-up:hover .key-cap,
+.step-up:focus-visible .key-cap {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.step-up:focus-visible {
+  outline: none;
+}
+
+.step-name {
+  font: 400 12px / 1 var(--font-serif);
+}
+
+.step-size {
+  font: 400 10.5px / 1 var(--font-ui);
+  color: var(--c-text-2);
+}
+
+.step-size:empty {
+  display: none;
+}
+
+.step-preview {
+  border: 2px dashed var(--c-accent);
+  box-shadow:
+    0 0 0 1.5px oklch(from var(--paper) l c h / 0.85),
+    inset 0 0 0 1.5px oklch(from var(--paper) l c h / 0.85);
+}
+
+.tip-hint {
+  border-top: var(--hairline) solid var(--c-border);
+  color: var(--c-text-2);
+  font-size: var(--fs-11);
+}
+
+.tooltip.is-keys-only .tip-hint {
+  border-top: 0;
+}
+
+.tip-key-fig {
+  color: var(--c-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.index {
+  border-top: var(--hairline) solid var(--c-text);
+}
+
+.head h2 {
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: var(--track-head);
+}
+
+/* The item: the name in the serif as the head, dark also when it is the selection (the map and the path line mark the selection). */
+.place-name {
+  font-family: var(--font-serif);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-regular);
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+}
+
+.place-size {
+  font-size: var(--fs-20);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.place-facts,
+.place-dates {
+  color: var(--c-text);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.place-facts span + span::before {
+  content: "·";
+  margin: 0 6px;
+  color: var(--c-text-3);
+}
+
+.place-dates {
+  color: var(--c-text-2);
+}
+
+/* The details of a new selection are late: the old figures stay in place, quiet, under the new name and size. */
+.place.is-stale .place-facts,
+.place.is-stale .place-dates,
+.place.is-stale .whatis {
+  color: var(--c-text-3);
+}
+
+/* Off while a delete runs: in view, quiet, and a press gives the notice why. */
+.set-toggle[aria-disabled="true"],
+.delete-now[aria-disabled="true"],
+.item-mark[aria-disabled="true"],
+.item-delete[aria-disabled="true"],
+.sign-act.sign-delete[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.set-toggle[aria-pressed="true"] {
+  border-color: var(--c-text);
+  background: var(--c-control-active);
+}
+
+.place-reveal:not(:hover):not(:focus-visible) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.place-reveal {
+  color: var(--c-text-2);
+}
+
+.place-reveal:hover {
+  color: var(--c-text);
+}
+
+.delete-now {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+  text-decoration: none;
+}
+
+.delete-now .label {
+  text-decoration: underline;
+  text-decoration-color: var(--c-border);
+  text-underline-offset: 3px;
+}
+
+.delete-now:hover {
+  color: var(--c-text);
+}
+
+.delete-now:hover .label {
+  text-decoration-color: currentColor;
+}
+
+
+
+/*
+ * The states of a place in the set, the same sign in every view: a dense
+ * hatch (in the set), a light hatch (with its folder), a dashed square
+ * (kept), an empty box (not in the set: on the toggle, and on a row under the
+ * pointer, where a click adds it).
+ */
+.set-sign.is-none {
+  border-color: var(--c-text-3);
+}
+
+.set-sign.is-none.is-toggle {
+  border-color: transparent;
+}
+
+.set-sign.is-in {
+  border-color: var(--c-text);
+  background:
+    repeating-linear-gradient(135deg, var(--c-text) 0 1.1px, transparent 1.1px 3px),
+    var(--c-page);
+}
+
+.set-sign.is-through {
+  border-color: var(--c-text-3);
+  background: repeating-linear-gradient(135deg, var(--c-text-2) 0 0.8px, transparent 0.8px 3.4px);
+}
+
+/* At night light lines on a dark ground blend at 12 px: the dense hatch gets thicker lines, the light one fewer and fainter. */
+:root[data-scheme="dark"] .set-sign.is-in {
+  background:
+    repeating-linear-gradient(135deg, var(--c-text) 0 1.5px, transparent 1.5px 2.9px),
+    var(--c-page);
+}
+
+:root[data-scheme="dark"] .set-sign.is-through {
+  background: repeating-linear-gradient(135deg, var(--c-text-3) 0 0.7px, transparent 0.7px 4.5px);
+}
+
+.set-sign.is-kept {
+  border-style: dashed;
+  border-color: var(--c-text);
+}
+
+.set-sign.has-inside {
+  border-color: var(--c-text-3);
+}
+
+.set-sign.has-inside::after {
+  background: repeating-linear-gradient(135deg, var(--c-text) 0 1.1px, transparent 1.1px 2.2px);
+}
+
+.set-sign.is-toggle {
+  cursor: pointer;
+}
+
+.row:hover .set-sign.is-none.is-toggle,
+.row[aria-selected="true"] .set-sign.is-none.is-toggle,
+.chain-row:hover .set-sign.is-none.is-toggle,
+.chain-row:focus-visible .set-sign.is-none.is-toggle,
+.commands-item[aria-selected="true"] .set-sign.is-none.is-toggle {
+  border-color: var(--c-text-3);
+}
+
+.set-sign.is-toggle:hover {
+  outline: var(--hairline) solid var(--c-text-2);
+  outline-offset: 2px;
+}
+
+/* The disk figures follow the page palette. */\n.status-free .free-text {
+  color: var(--c-text-2);
+}
+
+.status-free b {
+  color: var(--c-text);
+  font-weight: var(--fw-strong);
+}
+
+.status-free .after-text {
+  color: var(--c-text-2);
+}
+
+/* The index: names in the serif, leader dots, figures in the sans */
+
+.list {
+  outline-offset: 2px;
+}
+
+.row {
+  cursor: default;
+  font-size: var(--fs-12);
+}
+
+.row .name b {
+  font-family: var(--font-serif);
+  font-size: var(--fs-15);
+  font-weight: var(--fw-regular);
+}
+
+.row .name::after {
+  background: radial-gradient(circle, var(--c-text-3) 0.55px, transparent 0.8px) 0 0 / 5px 1px repeat-x;
+}
+
+.row .share {
+  color: var(--c-text-2);
+}
+
+.row .note {
+  color: var(--c-text-3);
+}
+
+.row.is-up {
+  cursor: pointer;
+}
+
+.row .up-name {
+  color: var(--c-text-3);
+}
+
+.row.hover {
+  background: var(--c-row-hover);
+  box-shadow:
+    calc(-1 * var(--row-bleed)) 0 0 var(--c-row-hover),
+    var(--row-bleed) 0 0 var(--c-row-hover);
+}
+
+.row[aria-selected="true"] .name b {
+  color: var(--c-accent);
+}
+
+.list:focus-visible,
+.list .row:focus-visible {
+  outline: none;
+  box-shadow: inset 2px 0 var(--c-focus);
+}
+.list .row:focus-visible { background: var(--wash); }
+
+.more {
+  font-size: var(--fs-12);
+}
+
+/* The key */
+
+/* "Type | Age | Rules": a segmented switch; the active one is ink with paper words. */
+.key-mode {
+  border: var(--hairline) solid var(--c-border);
+  border-radius: 4px;
+}
+
+.mode-option {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--c-text-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.mode-option + .mode-option {
+  border-left: var(--hairline) solid var(--c-hairline);
+}
+
+.mode-option:hover:not(:disabled, [aria-pressed="true"]) {
+  color: var(--c-text);
+}
+
+.mode-option:disabled {
+  color: var(--c-text-3);
+  cursor: default;
+}
+
+.mode-option[aria-pressed="true"] {
+  background: var(--c-text);
+  color: var(--c-page);
+}
+
+.names-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--c-text-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+
+.names-toggle:hover:not(:disabled) {
+  color: var(--c-text);
+}
+
+.names-toggle .check {
+  border: var(--hairline) solid var(--c-text-2);
+  border-radius: 2px;
+}
+
+.names-toggle .check::after {
+  border-color: var(--c-text);
+}
+
+.legend-band {
+  font-size: var(--fs-12);
+}
+
+.legend-open {
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--c-text-2);
+  cursor: pointer;
+}
+
+.legend-open:hover {
+  color: var(--c-text);
+}
+
+.app[data-layout="drawer"] .legend-band.is-open {
+  background: var(--c-page);
+  border-top: var(--hairline) solid var(--c-border);
+  box-shadow: 0 -8px 16px -12px oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / 0.35);
+}
+
+.sheet-switch {
+  border: var(--hairline) solid var(--c-border);
+  border-radius: 4px;
+}
+
+.sheet-switch-sum {
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-switch .mode-option.is-quiet .sheet-switch-sum {
+  color: var(--c-text-3);
+}
+
+.sheet-switch .mode-option[aria-pressed="true"] .rail-sign {
+  border-color: var(--c-page);
+  background:
+    repeating-linear-gradient(135deg, var(--c-page) 0 1.1px, transparent 1.1px 3px),
+    var(--c-text);
+}
+
+.key-row {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--c-text);
+  font-size: var(--fs-12);
+}
+
+button.key-row:hover .key-name {
+  text-decoration: underline;
+  text-decoration-color: var(--c-border);
+  text-underline-offset: 3px;
+}
+
+.key-row[aria-pressed="true"] .key-name {
+  text-decoration: underline;
+  text-decoration-color: var(--c-text);
+  text-underline-offset: 3px;
+}
+
+.key-classes.has-focus .key-row[aria-pressed="false"],
+.key-classes li.is-absent .key-row {
+  color: var(--c-text-3);
+}
+
+.key-row .swatch {
+  background: var(--item);
+  box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.22);
+}
+
+:root[data-scheme="dark"] .key-row .swatch:not(.is-any) {
+  box-shadow: none;
+}
+
+/* By age and by rule a small items block has the colour of its class: only an outline stands for it. */
+.key-row .swatch.is-any {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--c-text-3);
+}
+
+.key-share {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.key-meaning {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.key-classes.has-focus .key-row[aria-pressed="false"] .key-meaning,
+.key-classes li.is-absent .key-meaning {
+  color: var(--c-text-3);
+}
+
+.key-note {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.key-signs {
+  color: var(--c-text);
+}
+
+/* The rest of the tree on sheet II: a mid tile under the paper veil. */
+.set-sign.is-none.is-veiled {
+  border: var(--hairline) solid var(--c-text-3);
+  background: color-mix(in oklab, var(--c-text-3) 22%, var(--c-page));
+}
+
+.scale-square {
+  border: var(--hairline) solid var(--c-text-2);
+  background: var(--c-row-hover);
+}
+
+.scale-square.is-1 {
+  background: var(--c-control-active);
+}
+
+.scale-square.is-2 {
+  background: var(--c-text-2);
+}
+
+.scale-label {
+  color: var(--c-text-2);
+  font-size: var(--fs-11);
+}
+
+/* Empty map */
+
+.map-empty-title {
+  font-size: var(--fs-20);
+  font-weight: var(--fw-regular);
+}
+
+.map-empty-path {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+
+/* Full-page screens: progress, failed, no access */
+
+.screen {
+  background: var(--c-page);
+}
+
+.screen-title {
+  font-size: var(--fs-title);
+  font-weight: var(--fw-regular);
+  overflow-wrap: anywhere;
+}
+
+.screen[role="main"] .screen-title {
+  font-family: var(--font-serif);
+  text-wrap: balance;
+}
+
+.screen[role="main"] .screen-detail {
+  color: var(--c-text-2);
+  font-size: var(--fs-15);
+  text-wrap: pretty;
+}
+
+/* The title block of the sheet in preparation */
+
+.tb-label {
+  color: var(--c-text-2);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+  letter-spacing: var(--track-head);
+  text-transform: uppercase;
+}
+
+.tb-folder {
+  color: var(--c-text-2);
+  font-size: var(--fs-15);
+}
+
+.tb-name {
+  color: var(--c-text);
+  font-family: var(--font-serif);
+  font-size: 30px;
+  font-weight: var(--fw-regular);
+  line-height: 1.15;
+}
+
+.tb-figure dt {
+  color: var(--c-text-3);
+  font-size: var(--fs-11);
+}
+
+.tb-figure dd {
+  color: var(--c-text);
+  font-size: var(--fs-20);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.tb-rule {
+  background: var(--c-hairline);
+}
+
+.tb-rule-fill {
+  background: var(--c-text);
+  transition: transform var(--dur-panel) linear;
+}
+
+.tb-estimate {
+  color: var(--c-text);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.tb-note {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+/* A failure reads in ink with a weight: red is for the selection and for deleting. */
+.tb-note.is-error {
+  color: var(--c-text);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
+}
+
+.tb-action {
+  border: 0;
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-decoration: underline;
+  text-decoration-color: var(--c-border);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.tb-action:hover {
+  text-decoration-color: var(--c-text);
+}
+
+/* The connection sheet of a host */
+
+.hs-rule .hs-rule-run {
+  background: var(--c-text);
+  animation: scan-slide 1.6s var(--ease) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hs-rule .hs-rule-run {
+    width: 100%;
+    animation: none;
+    opacity: 0.45;
+  }
+}
+
+.hs-command-note {
+  color: var(--c-text-3);
+}
+
+/* "Open SSH host" */
+
+.host-label {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.host-input {
+  border: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-ctl);
+  background: var(--c-page);
+  color: var(--c-text);
+  font-size: var(--fs-13);
+}
+
+.host-input::placeholder {
+  color: var(--c-text-3);
+}
+
+.host-choices {
+  color: var(--c-text-3);
+  font-size: var(--fs-12);
+}
+
+.host-error {
+  color: var(--c-text);
+  font-size: var(--fs-13);
+  font-weight: var(--fw-medium);
+}
+
+/* The host before the path line: in the sans of the line, a step quieter than the folders. */
+.path-host {
+  color: var(--c-text-2);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.app[data-layout="sheet"] .path-host {
+  font-size: var(--fs-13);
+}
+
+/* Floating surfaces: raised paper, a hairline and a soft shadow */
+
+.tooltip {
+  background: var(--c-surface-float);
+  border: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-tip);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-12);
+}
+
+.tip-title {
+  font-family: var(--font-serif);
+  font-size: 14px;
+}
+
+.tip-size {
+  color: var(--c-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.tip-rule {
+  color: var(--c-text);
+}
+
+.menu,
+.commands {
+  background: var(--c-surface-float);
+  border: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-menu);
+  box-shadow: var(--shadow-float);
+}
+
+.menu:not([hidden]),
+.commands-root:not([hidden]) .commands {
+  animation: float-in var(--dur-fast) var(--ease);
+}
+
+.menu-item,
+.commands-item {
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--c-text);
+  font-size: var(--fs-13);
+}
+
+.menu-item:hover,
+.menu-item:focus-visible,
+.commands-item[aria-selected="true"] {
+  background: var(--c-control-hover);
+  outline: none;
+}
+
+.menu-icon {
+  color: var(--c-text-2);
+}
+
+
+
+.chain-row {
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--c-text);
+  cursor: default;
+}
+
+.chain-row::before {
+  background: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / 0.065);
+}
+
+:root[data-scheme="dark"] .chain-row::before {
+  background: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / 0.1);
+}
+
+/* The row focused at the opening (the item) is not marked until the pointer or a key moves. */
+.chain-row:hover::after,
+.is-nav .chain-row.is-hot::after {
+  background: var(--c-control-active);
+}
+
+.chain-row:focus-visible {
+  outline: none;
+}
+
+/* A key moved the focus: the row in focus has an ink outline, apart from the pointer's grey. */
+.is-keys .chain-row:focus {
+  outline: 1px solid var(--c-text-2);
+  outline-offset: -1px;
+}
+
+.chain-row.is-current {
+  color: var(--c-text-2);
+}
+
+/* The selected row, marked as on the path line. */
+.chain-row.is-selected .chain-name {
+  color: var(--c-accent);
+  font-weight: var(--fw-medium);
+  text-decoration: none;
+}
+
+/*
+ * The signs of a row, the same in the index and the folder menu, always
+ * there and quiet until the pointer or the key is on them: the mark square
+ * shows what a click makes of it, the cross of Delete now is a muted red that
+ * turns full red under the pointer.
+ */
+.sign-act {
+  border: var(--hairline) solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--c-text-2);
+  cursor: pointer;
+}
+
+.sign-act:focus-visible {
+  outline: none;
+}
+
+.sign-mark[aria-disabled="true"],
+.sign-lock {
+  cursor: default;
+}
+
+/* Not possible: a quiet lock in place of the pair; the hint gives the reason of the server. */
+.sign-lock {
+  color: var(--c-text-3);
+}
+
+.sign-mark:not([aria-disabled="true"]):hover,
+.sign-mark:not([aria-disabled="true"]):focus-visible {
+  border-color: var(--c-text-2);
+}
+
+/* A row without a mark toggle and outside the marks has no square. */
+.sign-mark[aria-disabled="true"] .set-sign.is-none:not(.has-inside) {
+  border-color: transparent;
+}
+
+/* The preview of a click: an empty square gets the hatch, a marked one loses it, one marked with its folder gets the frame of Excluded. */
+.sign-mark:is([data-move="add"], [data-move="unkeep"]):is(:hover, :focus-visible) .set-sign {
+  border-style: solid;
+  border-color: var(--c-text-2);
+  background: repeating-linear-gradient(135deg, var(--c-text-2) 0 1px, transparent 1px 3px);
+}
+
+.sign-mark[data-move="remove"]:is(:hover, :focus-visible) .set-sign {
+  border-color: var(--c-text-3);
+  background: repeating-linear-gradient(135deg, var(--c-text-3) 0 0.8px, transparent 0.8px 3.4px);
+}
+
+.sign-mark[data-move="keep"]:is(:hover, :focus-visible) .set-sign {
+  border-style: dashed;
+  border-color: var(--c-text);
+  background: none;
+}
+
+.sign-delete,
+.delete-now .icon,
+.menu-icon.is-delete,
+.item-delete .menu-icon {
+  color: color-mix(in oklab, var(--c-danger) 42%, var(--c-page));
+}
+
+.chain-row:hover .sign-delete,
+.is-nav .chain-row.is-hot .sign-delete,
+.row:hover .sign-delete,
+.row.hover .sign-delete {
+  color: color-mix(in oklab, var(--c-danger) 65%, var(--c-page));
+}
+
+.sign-act.sign-delete:hover,
+.sign-act.sign-delete:focus-visible,
+.delete-now:hover .icon,
+.commands-item[aria-selected="true"] .menu-icon.is-delete,
+.item-delete:is(:hover, :focus-visible) .menu-icon {
+  background: color-mix(in oklab, var(--c-danger) 9%, transparent);
+  color: var(--c-danger);
+}
+
+.delete-now:hover .icon,
+.commands-item[aria-selected="true"] .menu-icon.is-delete,
+.item-delete:is(:hover, :focus-visible) .menu-icon {
+  background: none;
+}
+
+.sign-act.sign-delete:active {
+  background: var(--c-danger);
+  color: var(--c-on-solid);
+}
+
+.sign-hint {
+  border-radius: var(--r-tip);
+  background: var(--c-solid);
+  color: var(--c-on-solid);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+}
+
+.sign-hint kbd {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  opacity: 0.75;
+}
+
+/* The mark of the item in the labelled actions: its square of the state, centred in the icon column. */
+.item-mark .menu-icon {
+  display: grid;
+  place-items: center;
+}
+
+/* The rule label in the index, as in the folder menu: quiet, in the sans. */
+.row .name .entity {
+  color: var(--c-text-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+}
+
+.chain-name {
+  font-family: var(--font-serif);
+  /* No 14 px token: the menu names are one step below the 15 px names. */
+  font-size: 14px;
+}
+
+.chain-row.is-item .chain-name {
+  font-weight: var(--fw-medium);
+}
+
+/* The entity of a place, quiet, in the sans. */
+.chain-entity {
+  color: var(--c-text-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-regular);
+}
+
+.chain-size {
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.chain-share {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-rule {
+  border-top: var(--hairline) solid var(--c-hairline);
+}
+
+.commands-root {
+  background: oklch(0 0 0 / 0.12);
+}
+
+.commands-field {
+  border-bottom: var(--hairline) solid var(--c-hairline);
+  color: var(--c-text-2);
+}
+
+.commands-input {
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--c-text);
+  font-size: var(--fs-15);
+}
+
+.commands-input::placeholder {
+  color: var(--c-text-3);
+}
+
+.commands-section {
+  color: var(--c-text-3);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-medium);
+}
+
+.commands-detail {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.commands-empty {
+  color: var(--c-text-2);
+}
+
+.found-name {
+  font-family: var(--font-serif);
+  font-size: var(--fs-15);
+  font-weight: var(--fw-regular);
+}
+
+.found-match {
+  font-weight: var(--fw-strong);
+}
+
+.found-path {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.commands-note {
+  color: var(--c-text-3);
+  font-size: var(--fs-12);
+}
+
+@keyframes float-in {
+  from {
+    opacity: 0;
+    transform-origin: top;
+    scale: 0.98;
+  }
+}
+
+
+.whatis {
+  border-top: var(--hairline) solid var(--c-hairline);
+  font-size: var(--fs-13);
+}
+
+.whatis-name {
+  font-weight: var(--fw-medium);
+}
+
+.whatis-explain {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.whatis.is-empty .whatis-name {
+  color: var(--c-text-2);
+}
+
+.whatis-group {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+.whatis-source {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+
+/* A command stays in the sans (three type styles); a hairline box sets it apart. */
+.cross-option,
+.host-command code {
+  padding: 0 4px;
+  border: var(--hairline) solid var(--c-hairline);
+  border-radius: 3px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  color: var(--c-text);
+}
+
+.whatis-popover {
+  background: var(--c-surface-float);
+  border: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-menu);
+  box-shadow: var(--shadow-float);
+  animation: float-in var(--dur-fast) var(--ease);
+}
+
+.draft-mark {
+  padding: 0 4px;
+  border: var(--hairline) solid var(--c-border);
+  border-radius: 3px;
+  color: var(--c-text-2);
+  font-size: var(--fs-11);
+}
+
+.link-button {
+  color: var(--c-text-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.link-button:hover,
+.link-button:focus-visible {
+  color: var(--c-text);
+}
+
+/* The background of a running scan: a picture, not a map to point at. Its opacity is set by views/livemap.ts. */
+.map-surface.live-map {
+  cursor: default;
+}
+
+.map.has-live .tb-box {
+  background: var(--paper);
+  border: 1px solid var(--c-hairline);
+}
+
+.map.has-live .tb-name {
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.map.has-live .tb-figure dd {
+  font-size: var(--fs-13);
+  line-height: 1.35;
+}
+
+.app[data-layout="sheet"] .map.has-live .tb-name {
+  font-size: var(--fs-15);
+}
+
+/* Low contrast: a picture of the last scan, not a map to read. */
+.map-surface.shape-map {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.map.has-shape .tb-box {
+  background: var(--paper);
+}
+
+/* A named place leads the tooltip in the italic of the map serif, as on its label. */
+.tooltip.has-place {
+  row-gap: 1px;
+}
+
+.tip-place {
+  order: -1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.tip-place[hidden] {
+  display: none;
+}
+
+.tip-place-name {
+  font: italic var(--fw-regular) 14px var(--font-serif);
+}
+
+.tooltip.has-place .tip-title {
+  color: var(--c-text-2);
+  font-size: 13px;
+}
+
+/*
+ * The glow of a named place fades in and out on a layer of its own. By day a wash toward the paper; by night it
+ * screens (a little light, not grey).
+ */
+.map-surface canvas.map-band {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 140ms linear;
+}
+
+[data-scheme="dark"] .map-surface canvas.map-band {
+  mix-blend-mode: screen;
+}
+
+.map-surface canvas.map-band.is-on {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-surface canvas.map-band {
+    transition: none;
+  }
+}

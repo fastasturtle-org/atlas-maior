@@ -1,0 +1,176 @@
+/*
+ * Design tokens of the "Atlas" look: a printed sheet. A look is the inputs
+ * (--in-*) plus a few literal tokens; every other value derives from them.
+ * Layout and skin rules use only the tokens below, never literal colours.
+ * The map reads the same inputs (src/theme/inputs.ts), so it follows a change here.
+ */
+
+:root {
+  /* Inputs: paper, ink and the overprint red, as OKLCH, for the light sheet */
+  --in-paper-l: 0.966;
+  --in-paper-c: 0.013;
+  --in-paper-h: 90;
+  --in-ink-l: 0.335;
+  --in-ink-c: 0.032;
+  --in-ink-h: 232;
+  --in-overprint-l: 0.5337;
+  --in-overprint-c: 0.18;
+  --in-overprint-h: 23;
+  /* 1 is the default; 1.2 makes secondary text and rules stronger. */
+  --in-contrast: 1;
+  --in-map-chroma: 1;
+  /* Lightness step from the paper to raised surfaces (tooltip, menus, fields). */
+  --in-raised-dl: 0.024;
+  /* Lightness step from the paper down to the desk under the sheets (the rail). */
+  --in-desk-dl: 0.045;
+
+  /*
+   * Type: three styles and one italic. 1. The serif, roman, only for names of
+   * things on disk (folders and files). 2. The sans for everything else.
+   * 3. Sans capitals with --track-head, only for the three section heads.
+   * The italic of the serif is only for the rule titles over and under the
+   * path line (--font-callout). System stacks; a shipped font goes first later.
+   */
+  --font-serif: "Baskerville", "Garamond", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-ui: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Cantarell, system-ui, sans-serif;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-15: 15px;
+  --fs-20: 20px;
+  --fs-name-l: 21px;
+  --fs-title: 24px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-strong: 600;
+  --lh: 1.4;
+  --track-head: 0.14em;
+  --font-callout: 400 12px / 14px var(--font-ui);
+
+  /* Space: a 4 px grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  /* Sizes */
+  --ctl-m: 30px;
+  /* Compact buttons of the place block. */
+  --ctl-s: 24px;
+  --row-h: 23px;
+  /* The hover band of an index row reaches this far past the text column. */
+  --row-bleed: 6px;
+  --topbar-h: 66px;
+  --topbar-drop: 10px;
+  --status-h: 28px;
+  --icon: 16px;
+  --hairline: 1px;
+  --panel-w: 372px;
+  /* The rail of sheet tabs at the left edge. */
+  --rail-w: 52px;
+  --drawer-w: 372px;
+  /* The quiet sheet frame around the map: grid letters and the selection extent. */
+  --sheet-frame: 14px;
+
+  /* Radius: printed matter has nearly none */
+  --r-ctl: 3px;
+  --r-tip: 3px;
+  --r-menu: 3px;
+  --r-sheet: 10px;
+  --r-map: 0;
+
+  /* Motion: hover and press 80-120 ms, panel and entering a folder 180-250 ms, no bounce */
+  --dur-fast: 100ms;
+  --dur-panel: 200ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* The wait before the tooltip and the veil (TOOLTIP_DELAY_MS). */
+  --delay-hover: 300ms;
+
+  color-scheme: light;
+}
+
+@media (min-width: 1440px) {
+  :root {
+    --rail-w: 56px;
+  }
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ctl-m: 44px;
+    --ctl-s: 44px;
+    --row-h: 44px;
+    --topbar-h: 56px;
+    --topbar-drop: 0px;
+  }
+}
+
+/* The night sheet: blue-black ground, ivory ink, a lighter overprint */
+:root[data-scheme="dark"] {
+  --in-paper-l: 0.224;
+  --in-paper-c: 0.025;
+  --in-paper-h: 244;
+  --in-ink-l: 0.961;
+  --in-ink-c: 0.012;
+  --in-ink-h: 90;
+  --in-overprint-l: 0.7226;
+  --in-overprint-c: 0.1723;
+  --in-overprint-h: 28;
+  --in-raised-dl: 0.047;
+  --in-desk-dl: 0.04;
+  color-scheme: dark;
+}
+
+:root {
+  --paper: oklch(var(--in-paper-l) var(--in-paper-c) var(--in-paper-h));
+  --raised: oklch(calc(var(--in-paper-l) + var(--in-raised-dl)) calc(var(--in-paper-c) * 0.6) var(--in-paper-h));
+  --ink: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h));
+  --ink-2: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / min(1, calc(0.74 * var(--in-contrast))));
+  --ink-3: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / min(1, calc(0.6 * var(--in-contrast))));
+  --rule: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / calc(0.17 * var(--in-contrast)));
+  --rule-2: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / calc(0.38 * var(--in-contrast)));
+  --wash: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / 0.055);
+  --overprint: oklch(var(--in-overprint-l) var(--in-overprint-c) var(--in-overprint-h));
+  /* The desk under the sheets, and a closed tab: between the desk and the paper. */
+  --desk: oklch(calc(var(--in-paper-l) - var(--in-desk-dl)) calc(var(--in-paper-c) * 1.4) var(--in-paper-h));
+  --tab: oklch(calc(var(--in-paper-l) - var(--in-desk-dl) * 0.53) calc(var(--in-paper-c) * 1.25) var(--in-paper-h));
+
+  /* Roles */
+  --c-page: var(--paper);
+  --c-surface-fixed: var(--paper);
+  --c-surface-float: var(--raised);
+  --c-control: transparent;
+  --c-control-hover: var(--wash);
+  --c-control-active: oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / 0.1);
+  --c-row-hover: var(--wash);
+  --c-hairline: var(--rule);
+  --c-border: var(--rule-2);
+  --c-text-disabled: var(--ink-3);
+  --c-text-2: var(--ink-2);
+  --c-text-3: var(--ink-3);
+  --c-text: var(--ink);
+  /* The overprint red: selection and destructive actions only */
+  --c-accent: var(--overprint);
+  --c-focus: var(--ink-2);
+  --c-danger: var(--overprint);
+  --c-solid: var(--ink);
+  --c-on-solid: var(--paper);
+
+  --shadow-float: 0 1px 0 oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / 0.08),
+    0 10px 24px -12px oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / 0.45);
+}
+
+:root[data-scheme="dark"] {
+  --shadow-float: 0 0 0 1px oklch(0 0 0 / 0.5), 0 12px 28px -10px oklch(0 0 0 / 0.8);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-panel: 0ms;
+  }
+}

@@ -1,0 +1,3046 @@
+/*
+ * Layout: boxes, sizes, positions and the responsive shell. No colours,
+ * borders, shadows or type styles here; those are in skin.css.
+ *
+ * Shell layouts (set by src/views/shell.ts on .app):
+ *   sheet   narrow windows: full-width map, the panel is a bottom sheet
+ *   drawer  medium or short windows: the panel slides over the map
+ *   dock    wide windows: the panel sits at the right and can be resized
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+ol,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+ol,
+ul {
+  list-style: none;
+}
+
+.icon {
+  display: block;
+  width: var(--icon);
+  height: var(--icon);
+  flex: none;
+}
+
+[data-icon] {
+  display: contents;
+}
+
+/* Shell */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--status-h);
+  height: 100dvh;
+  min-width: 0;
+  /* The space above the map frame; the tabs of the rail start at the frame. */
+  --body-pad-top: 12px;
+}
+
+.app > .topbar,
+.app > .body,
+.app > .status {
+  grid-column: 2;
+}
+
+.app[data-layout="drawer"],
+.app[data-layout="drawer"] ~ .screen {
+  --rail-w: 48px;
+}
+
+.app[data-layout="sheet"],
+.app[data-layout="sheet"] ~ .screen {
+  --rail-w: 0px;
+}
+
+.app[data-layout="sheet"] {
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+}
+
+.app[data-layout="sheet"] .rail {
+  display: none;
+}
+
+/*
+ * The rail: from the top of the page to the bottom, its top cell beside the
+ * top row empty. The tabs start at the top edge of the map frame; the open
+ * tab reaches over the rail edge, so it joins its sheet. The theme switch
+ * sits alone at the foot.
+ */
+.rail {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  position: relative;
+  min-height: 0;
+  z-index: 3;
+}
+
+.rail-tabs {
+  position: absolute;
+  top: calc(var(--topbar-h) + var(--body-pad-top));
+  left: 0;
+  right: calc(-1 * var(--hairline));
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.rail-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding: 7px 0;
+  min-width: 0;
+  text-align: center;
+  cursor: pointer;
+}
+
+.rail-tab.is-open {
+  margin-left: 2px;
+  z-index: 1;
+}
+
+.rail-no {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rail-sign {
+  width: 9px;
+  height: 9px;
+  flex: none;
+}
+
+.rail-name {
+  display: flex;
+  flex-direction: column;
+  margin-top: 1px;
+}
+
+.rail-sum {
+  min-height: 13px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+/*
+ * Two signs of 18 px and a gap of 1: an odd width in the odd inner width of
+ * the rail (56, 52 or 48 less its border), so the signs sit on whole pixels.
+ */
+.rail-theme {
+  position: absolute;
+  left: 50%;
+  bottom: calc((var(--status-h) - 24px) / 2);
+  width: 37px;
+  height: 24px;
+  margin-left: -18.5px;
+  display: grid;
+  grid-template-columns: 18px 18px;
+  column-gap: 1px;
+  place-items: center;
+  padding: 0;
+}
+
+.theme-sign {
+  display: grid;
+}
+
+/* Sheet II: the list of the set takes the right column in place of the place, the index and the key. The column keeps the width of sheet I, so the map keeps its box and no block moves on a switch. */
+.app[data-sheet="set"] .panel-body {
+  display: none;
+}
+
+.set-sheet {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.set-list-box {
+  --ref-w: max(50px, 3.125rem);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container: set-list / inline-size;
+}
+
+.set-list-box.is-off .set-list-heads {
+  display: none;
+}
+
+/* Why the set has no place: two calm lines at the top of the column, where the list starts. */
+.set-list-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 30em;
+  margin: 0;
+  padding: 0 var(--row-bleed) var(--sp-3);
+}
+
+.set-list-note[hidden] {
+  display: none;
+}
+
+.set-list-note .nowrap {
+  white-space: nowrap;
+}
+
+.set-list-heads,
+.set-list-main,
+.set-list-group,
+.set-list-kept {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) minmax(0, 10.5em) 5.2em var(--ref-w);
+  column-gap: 10px;
+  align-items: baseline;
+}
+
+.set-list-heads {
+  flex: none;
+  padding: 0 var(--row-bleed) 5px;
+}
+
+.set-list-head {
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.set-list-head.is-place {
+  grid-column: 1 / 3;
+}
+
+.set-list-head.is-size,
+.set-list-head.is-ref,
+.set-list-size,
+.set-list-ref {
+  text-align: right;
+}
+
+.set-list-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.set-list,
+.set-list-kepts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.set-list-row,
+.set-list-group {
+  padding: 1px var(--row-bleed);
+}
+
+.set-list-group {
+  padding-top: 7px;
+}
+
+.set-list-group .set-list-place {
+  grid-column: 1 / 4;
+}
+
+.set-list-main .set-sign,
+.set-list-kept .set-sign {
+  align-self: center;
+}
+
+.set-list-place {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.set-list-open {
+  padding: 0;
+  text-align: left;
+}
+
+/* The folders give way first, then the name; each ends in an ellipsis. */
+.set-list-folder {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.set-list-name,
+.set-list-group-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.set-list-label,
+.set-list-count {
+  flex: none;
+}
+
+.set-list-label {
+  margin-right: 0.35em;
+}
+
+.set-list-count {
+  margin-left: 8px;
+}
+
+.set-list-leader {
+  flex: 1 1 0;
+  min-width: 10px;
+  margin: 0 2px 0 6px;
+}
+
+.set-list-reason,
+.set-list-size,
+.set-list-ref {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-list-size {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Reference and action share a stable column. Transparent controls stay in the tab order. */
+.set-list-ref {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: baseline;
+  justify-items: end;
+}
+
+.set-list-cell,
+.set-list-remove {
+  grid-area: 1 / 1;
+}
+
+.set-list-remove {
+  width: 100%;
+  min-height: 24px;
+  text-align: right;
+  padding: 0 2px;
+}
+
+.set-list-main:has(.set-list-remove) .set-list-cell {
+  visibility: hidden;
+}
+
+@media (hover: hover) {
+  :is(.set-list-main, .set-list-group):not(:hover, :focus-within) .set-list-remove {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .set-list-main:not(:hover, :focus-within) .set-list-cell {
+    visibility: visible;
+  }
+}
+
+@media (hover: none) {
+  .set-list-head.is-ref {
+    visibility: hidden;
+  }
+
+  .set-list-open {
+    min-height: 24px;
+  }
+}
+
+.set-list-kepts {
+  margin-left: 14px;
+}
+
+.set-list-kept {
+  grid-template-columns: 12px minmax(0, 1fr) 5.2em var(--ref-w);
+}
+
+.set-list-warning {
+  margin: 0 0 2px 22px;
+}
+
+.set-list-warnings {
+  padding: 0 var(--row-bleed) 6px;
+}
+
+/* The result of the last delete, at the top of the list until the marks change. */
+.set-list-outcome {
+  margin: 0 var(--row-bleed) 10px;
+  padding: 8px 0 8px 10px;
+  overflow-wrap: anywhere;
+}
+
+.set-list-outcome p {
+  margin: 0 0 3px;
+}
+
+.set-list-cause {
+  margin: 0 0 3px;
+}
+
+.set-list-outcome p.set-list-outcome-count {
+  margin-left: 12px;
+}
+
+.set-list-examples summary {
+  width: max-content;
+  cursor: pointer;
+}
+
+.set-list-examples ul {
+  margin: 2px 0 4px;
+  padding: 0 0 0 12px;
+  list-style: none;
+}
+
+.set-list-left {
+  margin: 0 0 2px 22px;
+}
+
+.set-list-outcome[hidden],
+.set-list-warnings[hidden],
+.set-list-phase[hidden],
+.set-list-foot[hidden] {
+  display: none;
+}
+
+.set-list-phase {
+  flex: none;
+  max-height: 30vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 6px var(--row-bleed) 0;
+}
+
+.set-list-phase p {
+  margin: 0;
+}
+
+.set-list-result {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * A narrow column (the drawer, a phone): the reason goes under the place, in a
+ * second line of the row; the Reason head stays, at the right of Place.
+ */
+@container set-list (max-width: 520px) {
+  .set-list-heads,
+  .set-list-main,
+  .set-list-group,
+  .set-list-kept {
+    grid-template-columns: 12px minmax(0, 1fr) 5.2em var(--ref-w);
+  }
+
+  .set-list-head.is-place {
+    grid-row: 1;
+  }
+
+  .set-list-head.is-reason {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .set-list-group .set-list-place {
+    grid-column: 1 / 3;
+  }
+
+  .set-list-main .set-list-reason {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+/* Leave the full first line for the name and its extension in narrow columns. */
+@container set-list (max-width: 350px) {
+  .set-list-kept .set-list-open {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .set-list-kept .set-list-name {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+}
+
+.set-list-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0 var(--sp-1);
+}
+
+.app[data-layout="sheet"] .status {
+  display: none;
+}
+
+.app[data-layout="sheet"] ~ .screen {
+  bottom: 0;
+}
+
+/* Top bar */
+
+/* The top row. Its controls and the path line are moved down by the padding --topbar-drop, so the rule titles over the path keep as much air to the top edge as those under it keep to the map frame. */
+.topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--topbar-drop) var(--sp-6) 0;
+  min-width: 0;
+}
+
+/* The scan progress line: 2 px over the bottom edge of the top bar. It never takes space. */
+.scan-line {
+  position: absolute;
+  inset: auto 0 -1px 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.scan-line-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+
+.scan-line.is-indeterminate .scan-line-bar {
+  width: 30%;
+  transform: none;
+}
+
+.path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/*
+ * The path line: one line of fixed height in one face and one size. The
+ * whole path shows when it can (see fitPath): the fit sets the letters and
+ * the separators tighter, cuts hash-like names, then the stems of generic
+ * folders, and only last hides them. Nothing in it changes its height.
+ */
+.locator {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: calc(var(--topbar-h) - var(--topbar-drop));
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  contain: layout paint;
+}
+
+.loc-path,
+.loc-step,
+.loc-name {
+  display: inline-flex;
+  align-items: baseline;
+  flex: none;
+}
+
+.loc-step[hidden],
+.loc-set[hidden] {
+  display: none;
+}
+
+/* The separator padding and the letter spacing of the tight fit: SEP_PAD, SEP_TIGHT and TIGHT_LETTERS in views/locator.ts. */
+.loc-sep {
+  flex: none;
+  padding: 0 0.22em;
+}
+
+.locator.is-tight .loc-sep {
+  padding: 0 0.08em;
+}
+
+.locator.is-tight .loc-seg,
+.locator.is-tight .loc-name-text {
+  letter-spacing: -0.015em;
+}
+
+.loc-seg,
+.loc-name-text {
+  padding: 0;
+}
+
+/* Only when even the shortest path is too wide, the end of the name is cut. */
+.locator.is-cut .loc-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.locator.is-cut .loc-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loc-size {
+  flex: none;
+  margin-left: 0.7em;
+}
+
+/*
+ * The callouts of the folders that a rule names (views/locator.ts): a
+ * hairline rule at the name, a leader and the rule title over or under the
+ * path. The row has room for one tier over and one under the path. The marks
+ * are one svg in the coordinates of the line; the band of the rule takes the
+ * pointer. RULE_CLEAR, RULE_HIT and CALLOUT_GAP in views/locator.ts, the
+ * leader in model/pathfit.ts.
+ */
+.loc-callouts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.loc-callout {
+  position: absolute;
+  top: 0;
+  height: 0;
+}
+
+.loc-callout-marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+
+.loc-callout-hit {
+  position: absolute;
+  display: block;
+  pointer-events: auto;
+}
+
+.loc-callout-label {
+  position: absolute;
+  display: flex;
+  white-space: nowrap;
+  /* Font metrics set the line height. Let descenders extend past it. */
+}
+
+/* The title gives way to the size of its level: the title is cut, never the size. */
+.loc-callout-title {
+  min-width: 0;
+  /* Keep the horizontal ellipsis without clipping the ink of g, j, p and y. */
+  padding-block: 2px;
+  margin-block: -2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loc-callout-size {
+  flex: none;
+}
+
+/* The size of a level without a rule title: under its name, in the room of the lower tier. */
+.loc-level-size {
+  position: absolute;
+  height: 13px;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+/* Rules, leaders and titles that the size of a level would meet. */
+.loc-callout.is-hushed .loc-callout-label,
+.loc-callout.is-hushed .loc-callout-marks {
+  visibility: hidden;
+}
+
+/* A title with no room shows only on pointer, with its leader; the titles it would meet hide whole for that time. */
+.loc-callout.is-bare .loc-callout-label,
+.loc-callout.is-bare .loc-callout-leader {
+  display: none;
+}
+
+.loc-callout.is-bare.is-shown .loc-callout-label {
+  display: flex;
+  z-index: 1;
+}
+
+.loc-callout.is-bare.is-shown .loc-callout-leader {
+  display: inline;
+}
+
+.loc-callout.is-covered .loc-callout-label,
+.loc-callout.is-covered .loc-callout-leader {
+  visibility: hidden;
+}
+
+.loc-set {
+  display: inline-flex;
+  align-self: center;
+  flex: none;
+  margin-right: 8px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+/* Find and Rescan are a pair of the same height and border, kept compact: the path line needs the width. */
+.find {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 120px;
+  height: var(--ctl-m);
+  padding: 0 4px 0 7px;
+  text-align: left;
+}
+
+.find kbd {
+  padding: 2px 3px 1px;
+}
+
+/* Rescan: the icon alone, with its hint; the word only from 1440 px, where the path line has room. Not on a phone: it is in the menu there. */
+.rescan {
+  width: var(--ctl-m);
+  padding: 0;
+  justify-content: center;
+}
+
+.rescan .find-label {
+  display: none;
+}
+
+@media (min-width: 1440px) {
+  .app[data-layout="dock"] .rescan {
+    width: auto;
+    padding: 0 7px;
+  }
+
+  .app[data-layout="dock"] .rescan .find-label {
+    display: inline;
+  }
+}
+
+.app[data-layout="sheet"] .topbar .rescan {
+  display: none;
+}
+
+.find-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app:not([data-layout="dock"]) .find {
+  width: var(--ctl-m);
+  padding: 0;
+  justify-content: center;
+}
+
+.app:not([data-layout="dock"]) .find-label,
+.app:not([data-layout="dock"]) .find kbd {
+  display: none;
+}
+
+.app[data-layout="sheet"] .topbar {
+  padding: 0 var(--sp-2);
+  gap: var(--sp-1);
+}
+
+.button,
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--ctl-m);
+  flex: none;
+  white-space: nowrap;
+}
+
+.button {
+  padding: 0 10px;
+}
+
+.icon-button {
+  width: var(--ctl-m);
+  padding: 0;
+}
+
+.app[data-layout="sheet"] .button:not(.is-text) .label {
+  display: none;
+}
+
+.app[data-layout="sheet"] .set-toggle kbd {
+  display: none;
+}
+
+/* A button with an icon is a square of icon size; a button of words (Delete, Add to set, Exclude) keeps its text. */
+.app[data-layout="sheet"] .button:not(.is-text) {
+  width: var(--ctl-m);
+  padding: 0;
+}
+
+/* The overflow menu of a phone: Rescan and the toggles, which have no other button there. */
+.topbar .is-overflow-menu {
+  display: none;
+}
+
+.app[data-layout="sheet"] .topbar .is-overflow-menu {
+  display: inline-flex;
+}
+
+@media (max-width: 479px) {
+  /* Touch targets of at least 40 px. */
+  .app[data-layout] .topbar .icon-button,
+  .app[data-layout] .topbar .find {
+    width: max(40px, var(--ctl-m));
+    height: max(40px, var(--ctl-m));
+  }
+
+  .app[data-layout] .topbar .find {
+    margin-right: 0;
+  }
+}
+
+.menu.is-more .menu-item {
+  height: max(40px, var(--ctl-m));
+}
+
+/* Body: map and panel */
+
+.body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  /* Not a scroll area: a hover or a focus inside must never scroll the map or the drawer sideways. */
+  overflow: clip;
+  padding: var(--body-pad-top) var(--sp-6) var(--sp-1);
+}
+
+.body > .map,
+.body > .panel-edge,
+.body > .panel {
+  grid-row: 1;
+}
+
+/* The legend band runs under the map and the right column. */
+.body > .legend-band {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.map {
+  --sheet-frame: 14px;
+  --edition-h: 20px;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The edition line: right under the lower right corner of the frame, flush with the map edge. */
+.edition {
+  position: absolute;
+  right: var(--sheet-frame);
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--edition-h);
+  max-width: calc(100% - 2 * var(--sheet-frame));
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.edition[hidden],
+.edition > [hidden] {
+  display: none;
+}
+
+.edition-dot {
+  flex: none;
+  padding: 0 0.4em;
+}
+
+.edition-text,
+.edition-run {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.edition-action {
+  flex: none;
+  height: 20px;
+  padding: 0;
+}
+
+.sheet-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.map-surface {
+  position: absolute;
+  inset: var(--sheet-frame) var(--sheet-frame) calc(var(--sheet-frame) + var(--edition-h));
+  display: block;
+}
+
+.map-surface canvas {
+  /* Each backing store is already drawn at device resolution. Interpolating
+     it again blurs lettering and joints at fractional display scales. */
+  image-rendering: pixelated;
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.map-names,
+.map-surface canvas.map-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.map-surface canvas.map-fade {
+  pointer-events: none;
+}
+
+.map-surface canvas.map-name {
+  inset: auto;
+  position: absolute;
+}
+
+.map-surface canvas.map-removal {
+  pointer-events: none;
+}
+
+/*
+ * The plate of the item in work of a delete, at the corner where its erased
+ * part starts. The script sets its width from the totals (see PLATE in
+ * model/removal.ts for the sizes); figures keep their width.
+ */
+.map-plate {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 4px 8px 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.map-plate.is-top {
+  transform: none;
+}
+
+.map-plate[hidden] {
+  display: none;
+}
+
+.map-plate-name {
+  overflow: hidden;
+  height: 18px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+}
+
+.map-plate-detail {
+  display: flex;
+  flex-direction: column;
+}
+
+.map-plate-line {
+  height: 16px;
+  line-height: 16px;
+}
+
+.map-plate-figure {
+  display: inline-block;
+  text-align: right;
+}
+
+.map-plate-rule {
+  position: relative;
+  height: 2px;
+  margin: 3px 0 3px;
+  overflow: hidden;
+}
+
+.map-plate-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+}
+
+.map-empty {
+  position: absolute;
+  inset: 0 0 var(--edition-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-6);
+  text-align: center;
+}
+
+/*
+ * The title block of the sheet in preparation: in the map frame, over the
+ * box of the map surface, until the first tree is drawn there.
+ */
+.title-block {
+  position: absolute;
+  inset: var(--sheet-frame) var(--sheet-frame) calc(var(--sheet-frame) + var(--edition-h));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* A little above the middle, where the eye takes the middle of a sheet. */
+  padding: var(--sp-6) var(--sp-6) calc(var(--sp-6) + 6%);
+  overflow: hidden;
+  pointer-events: none;
+  container: title-block / inline-size;
+}
+
+.tb-box {
+  display: flex;
+  flex-direction: column;
+  width: min(540px, 100%);
+  min-width: 0;
+}
+
+.tb-folder {
+  margin-top: var(--sp-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-label + .tb-name {
+  margin-top: var(--sp-3);
+}
+
+.tb-name {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tb-figures {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: var(--sp-4);
+  row-gap: var(--sp-3);
+  margin-top: var(--sp-6);
+}
+
+.tb-figure {
+  min-width: 0;
+}
+
+.tb-figure dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-rule {
+  position: relative;
+  height: 2px;
+  margin-top: var(--sp-5);
+  overflow: hidden;
+}
+
+.tb-rule.is-unknown {
+  visibility: hidden;
+}
+
+.tb-rule-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+
+.tb-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-height: 20px;
+  margin-top: var(--sp-2);
+}
+
+.tb-estimate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-action {
+  flex: none;
+  height: 20px;
+  padding: 0;
+  pointer-events: auto;
+}
+
+.tb-note {
+  margin-top: var(--sp-1);
+  overflow-wrap: anywhere;
+}
+
+/* A stopped or failed scan: the reason first, then "Scan again" under it. */
+.title-block[data-kind="stopped"] .tb-row,
+.title-block[data-kind="failed"] .tb-row {
+  order: 1;
+  justify-content: flex-start;
+  margin-top: var(--sp-3);
+}
+
+.title-block[data-kind="stopped"] .tb-estimate,
+.title-block[data-kind="failed"] .tb-estimate {
+  display: none;
+}
+
+.title-block[data-kind="stopped"] .tb-note,
+.title-block[data-kind="failed"] .tb-note {
+  margin-top: var(--sp-5);
+}
+
+/*
+ * The connection sheet of a host (views/hostsheet.ts): the title block of a
+ * first scan, with the step or the problem, the command and two links.
+ */
+.host-sheet .tb-box {
+  pointer-events: auto;
+}
+
+.hs-folder {
+  margin-top: var(--sp-1);
+}
+
+.hs-rule .hs-rule-run {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+}
+
+.hs-message {
+  margin-top: var(--sp-5);
+}
+
+.hs-command {
+  margin-top: var(--sp-3);
+}
+
+.hs-command code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.host-sheet .hs-command-note {
+  margin-top: var(--sp-2);
+}
+
+.hs-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-5);
+  margin-top: var(--sp-4);
+}
+
+/* A narrow frame (a phone, a short drawer): the figures in two rows. */
+@container title-block (max-width: 460px) {
+  .tb-figures {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/*
+ * No tree yet: the column and the legend band keep their boxes, so the frame
+ * stays where the map will be, but show nothing. The title block carries the
+ * root and the progress, so the path line, Up and the top scan line rest.
+ */
+.app[data-tree="none"] .panel-head,
+.app[data-tree="none"] .panel-body,
+.app[data-tree="none"] .panel,
+.app[data-tree="none"] .panel-edge,
+.app[data-tree="none"] .legend-band > *,
+.app[data-tree="none"] .topbar #up,
+.app[data-tree="none"] .topbar .path,
+.app[data-tree="none"] .topbar .path-host,
+.app[data-tree="none"] .scan-line {
+  visibility: hidden;
+}
+
+/* The head of the bottom sheet keeps the height it has with a tree, so the peek does not grow under the frame. */
+.app[data-tree="none"] .panel-title,
+.app[data-tree="none"] .panel-summary {
+  min-height: 1lh;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  container: panel / inline-size;
+}
+
+.panel-head {
+  flex: none;
+  padding: var(--sp-3) 0 var(--sp-2);
+}
+
+.app[data-layout="dock"] .panel-head {
+  display: none;
+}
+
+.panel-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.panel-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The body reaches into the panel edges by the row bleed, so the bleed of the index rows stays inside it. */
+.panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-inline: calc(-1 * var(--row-bleed));
+  padding-inline: var(--row-bleed);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+}
+
+.grabber,
+.sheet-status,
+.is-drawer-only {
+  display: none;
+}
+
+/* dock */
+
+.app[data-layout="dock"] .panel {
+  width: var(--panel-w);
+}
+
+.app[data-layout="dock"] .panel-edge {
+  width: 28px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.app[data-layout="dock"] .panel-edge::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 13px;
+  width: 1px;
+}
+
+.app[data-layout="dock"][data-panel="closed"] .panel,
+.app[data-layout="dock"][data-panel="closed"] .panel-edge {
+  display: none;
+}
+
+.app.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* drawer */
+
+.app[data-layout="drawer"] .panel-edge,
+.app[data-layout="sheet"] .panel-edge {
+  display: none;
+}
+
+.app[data-layout="drawer"] .body {
+  padding: var(--sp-4) var(--sp-5);
+}
+
+.app[data-layout="drawer"] {
+  --body-pad-top: var(--sp-4);
+}
+
+.app[data-layout="sheet"] .body {
+  padding: var(--sp-2) var(--sp-2) calc(var(--sheet-peek, 96px) + var(--sp-2));
+}
+
+.app[data-layout="sheet"] .map {
+  --sheet-frame: 6px;
+  --edition-h: 0px;
+}
+
+.app[data-layout="sheet"] .edition {
+  display: none;
+}
+
+.app[data-layout="drawer"] .panel {
+  padding: 0 20px 16px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(var(--drawer-w), calc(100% - var(--sp-8)));
+  z-index: 5;
+  transform: translateX(calc(100% + 16px));
+  visibility: hidden;
+  transition:
+    transform var(--dur-panel) var(--ease),
+    visibility 0s linear var(--dur-panel);
+}
+
+.app[data-layout="drawer"][data-panel="open"] .panel {
+  transform: none;
+  visibility: visible;
+  transition:
+    transform var(--dur-panel) var(--ease),
+    visibility 0s;
+}
+
+.app[data-layout="drawer"] .is-drawer-only {
+  display: inline-flex;
+}
+
+/* sheet */
+
+.app[data-layout="sheet"] .panel {
+  padding-left: var(--sp-3);
+  padding-right: var(--sp-3);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--sheet-h, 96px);
+  z-index: 5;
+  transition: height var(--dur-panel) var(--ease);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.app[data-layout="sheet"].is-dragging .panel {
+  transition: none;
+}
+
+.app[data-layout="sheet"] .grabber {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.app[data-layout="sheet"] .grabber-bar {
+  width: 36px;
+  height: 4px;
+}
+
+.app[data-layout="sheet"] .panel-head {
+  padding-top: 0;
+}
+
+.app[data-layout="sheet"] .sheet-status {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 2px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.app[data-layout="sheet"] .panel[data-stop="peek"] .panel-body {
+  visibility: hidden;
+}
+
+/* Panel content: the margin column of the sheet, set as atlas back matter */
+
+.panel-body > section + section {
+  margin-top: 22px;
+}
+
+.key-cap {
+  display: inline-grid;
+  place-items: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 2px;
+  box-sizing: border-box;
+  vertical-align: -2px;
+}
+
+/*
+ * The name tag of the selection on the map, with Up at its left end
+ * (views/stepplate.ts). Drawn 20 px tall; the hit area of Up reaches 9 px
+ * further. With data-mode="button" only Up shows.
+ */
+.step-plate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 6px 0 3px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.step-plate[data-mode="button"] {
+  padding: 0 2px;
+}
+
+.step-plate[data-mode="button"] .step-name,
+.step-plate[data-mode="button"] .step-size,
+.step-plate[hidden],
+.step-preview[hidden] {
+  display: none;
+}
+
+.step-up {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+}
+
+.step-up::before {
+  content: "";
+  position: absolute;
+  inset: -9px -5px;
+}
+
+/* A fine pointer just below the plate is still on the selected file. */
+@media (pointer: fine) {
+  .step-up::before { inset: -3px; }
+}
+
+.step-preview {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.index {
+  flex: none;
+  padding-top: 9px;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: 7px;
+  min-width: 0;
+}
+
+/*
+ * The place block: the name with its size, the facts, the dates, the rule
+ * line and the row of actions. It keeps the height of its fullest state
+ * (two date lines and a rule line), so the index below never moves when the
+ * selection changes; a part that is absent leaves its room under the actions.
+ */
+.place {
+  flex: none;
+  container: place / inline-size;
+  min-height: calc(36px + 20px + 2 * 20px + 56px + var(--hairline) + 12px + var(--ctl-m));
+}
+
+.place-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  height: 36px;
+  min-width: 0;
+}
+
+.place-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-bottom: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.place-size {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.place-facts,
+.place-dates,
+.delete-state {
+  height: 20px;
+  line-height: 20px;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two lines in every state: "Created …", then "Modified …" or "Last change inside …"; a long line is cut, its whole text is in the hint. */
+.place-dates,
+.place-dates.is-cross {
+  height: 40px;
+}
+
+.date-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The line of a system folder may take both lines. */
+.place-dates:not(.is-cross):not(:has(.date-line)) {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A folder that the scan did not enter: the option that enters it takes the first line of the dates. */
+.place-dates.is-cross {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.place-dates.is-cross .cross-option {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.place-dates.is-cross .icon-button {
+  flex: none;
+  width: 24px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+/* The set toggle and Reveal at the left, a quiet "Delete now…" at the right; a running delete takes the left part. */
+.place-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--ctl-m);
+  margin-top: 12px;
+}
+
+.place-actions {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.place-actions[hidden],
+.delete-state[hidden],
+.place-row > [hidden] {
+  display: none;
+}
+
+.place-row .button {
+  height: var(--ctl-m);
+  padding: 0 10px;
+  gap: var(--sp-2);
+}
+
+.place-row .button kbd {
+  margin-left: 2px;
+}
+
+.delete-state {
+  flex: 1 1 auto;
+}
+
+.delete-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.delete-now .icon {
+  flex: none;
+}
+
+/* A row that would overflow (set by place.ts): Reveal keeps its sign only. */
+.place-row.is-tight .place-reveal .label {
+  display: none;
+}
+
+/* The sign of a set state: 12 px inside a hairline border, in every view. */
+.set-sign {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  position: relative;
+  border: var(--hairline) solid transparent;
+}
+
+/* The hatched corner of a folder that holds places of the set deeper inside. */
+.set-sign.has-inside::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+/* A click on the sign of a row is the set toggle: the hit area is larger than the sign. */
+.set-sign.is-toggle::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+}
+
+/* With delete on, every row of the index and of the folder menu ends in its two signs: the mark square, then Delete now. */
+.row-signs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 46px;
+}
+
+.sign-act {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+
+/* The hint of a sign: above it, never under the pointer. */
+.sign-hint {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  padding: 2px 6px 3px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.list.has-signs .row {
+  grid-template-columns: minmax(0, 1fr) 62px 54px 54px;
+}
+
+/*
+ * In the index the signs show on the row under the pointer, the row with the
+ * focus, the selected row (on a touch screen: the selected row) and a row
+ * with a state of the marks; the column keeps its width on the other rows.
+ * The folder menu shows them on every row.
+ */
+.list .row:not(:hover, :focus-within, [aria-selected="true"]):not(:has(.set-sign:is(.is-in, .is-through, .is-kept, .has-inside))) .row-signs {
+  visibility: hidden;
+}
+
+.list.has-signs .row.is-not-entered {
+  grid-template-columns: minmax(0, 1fr) auto 54px;
+}
+
+.row .row-signs {
+  align-self: center;
+  justify-self: end;
+}
+
+/* The rule label of a place, after the name, in both lists; it is cut before the name. */
+.row .name .entity,
+.chain-entity {
+  flex: 0 1000 auto;
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chain-rows.has-signs .chain-row {
+  grid-template-columns: minmax(0, 1fr) 8ch 5ch 46px;
+}
+
+.list {
+  flex: none;
+}
+
+/*
+ * Dock and drawer: the index scrolls in its own area and gives its room to
+ * the key, so the whole key and the scale under it stay in view. It keeps at
+ * least 2 rows; on a window too short for that the column scrolls as a whole
+ * (`is-whole`, set by panelfit.ts) and the index grows with its rows, so
+ * there is only one scroll bar. The bottom sheet scrolls as one column.
+ */
+.app:not([data-layout="sheet"]) .index {
+  flex: 0 1 auto;
+  min-height: calc(var(--row-h) * 2 + 44px);
+  display: flex;
+  flex-direction: column;
+}
+
+.app:not([data-layout="sheet"]) .list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 calc(-1 * var(--row-bleed));
+  padding: 0 var(--row-bleed);
+}
+
+.app:not([data-layout="sheet"]) .panel-body.is-whole .index,
+.app:not([data-layout="sheet"]) .panel-body.is-whole .list {
+  flex: none;
+}
+
+.app:not([data-layout="sheet"]) .panel-body.is-whole .list {
+  overflow-y: visible;
+}
+
+/* Clip: the baseline alignment puts the size 2 px below the row box, which made the list scroll by 2 px. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 54px;
+  align-items: baseline;
+  height: var(--row-h);
+  line-height: var(--row-h);
+  padding: 0;
+  position: relative;
+  overflow: clip;
+}
+
+.row.is-up .name {
+  grid-column: 1 / -1;
+}
+
+.row.is-up .name::after {
+  content: none;
+}
+
+.row .up-name {
+  margin-left: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .name {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.row .name b {
+  flex: 0 0 auto;
+  max-width: calc(100% - 25px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Leader dots from the name to the size, as in a book index. */
+.row .name::after {
+  content: "";
+  flex: 1 1 auto;
+  min-width: 12px;
+  height: 1px;
+  margin: 0 6px 0 7px;
+  align-self: flex-end;
+  margin-bottom: 7px;
+}
+
+.row .size,
+.row .share {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* A folder on another file system that the scan did not enter: a note in place of the size and the share. */
+.row.is-not-entered {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.row .note {
+  white-space: nowrap;
+}
+
+@container panel (max-width: 300px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) 62px;
+  }
+
+  .list.has-signs .row {
+    grid-template-columns: minmax(0, 1fr) 62px 54px;
+  }
+
+  .row .share {
+    display: none;
+  }
+}
+
+.more {
+  align-self: flex-start;
+  margin: var(--sp-1) 0;
+}
+
+/*
+ * The legend band under the map and the right column: one fixed height in
+ * every mode, so the map keeps its size. A narrow band gives up the scale,
+ * then the smallest classes, then the signs.
+ */
+.legend-band {
+  --band-h: 54px;
+  display: flex;
+  align-items: flex-start;
+  gap: 26px;
+  height: var(--band-h);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.legend-controls {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.key-mode {
+  display: inline-flex;
+  align-items: stretch;
+  height: 22px;
+  overflow: hidden;
+}
+
+.mode-option {
+  min-height: 0;
+  padding: 0 9px;
+  line-height: 20px;
+}
+
+.names-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0;
+}
+
+.names-toggle .check {
+  position: relative;
+  width: 11px;
+  height: 11px;
+}
+
+.names-toggle[aria-pressed="true"] .check::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0.5px;
+  width: 3px;
+  height: 6px;
+  border-style: solid;
+  border-width: 0 1.4px 1.4px 0;
+  transform: rotate(45deg);
+}
+
+.names-toggle kbd {
+  margin-left: 2px;
+}
+
+.key-classes,
+.key-signs {
+  display: grid;
+  flex: none;
+  grid-template-rows: repeat(3, 18px);
+  grid-auto-flow: column;
+  column-gap: 22px;
+  margin: 0;
+  padding: 0;
+}
+
+.key-classes[hidden],
+.key-signs[hidden] {
+  display: none;
+}
+
+.key-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 18px;
+  padding: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.key-row .swatch {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+/* The joined classes: up to three small swatches side by side in the room of one. */
+.key-row .swatch.is-many {
+  display: inline-flex;
+  width: 11px;
+}
+
+.key-row .swatch.is-part {
+  flex: 1 1 0;
+  width: auto;
+  height: 100%;
+}
+
+.key-text {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.key-text .key-name {
+  flex: none;
+}
+
+.key-meaning {
+  flex: none;
+}
+
+.key-meaning::before {
+  content: "·";
+  margin: 0 0.45em;
+}
+
+.key-note {
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.key-name {
+  white-space: nowrap;
+}
+
+/* The room of "43.6 %" and "<0.1 %". */
+.key-share {
+  margin-left: auto;
+  padding-left: 8px;
+  min-width: calc(5ch + 8px);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.key-signs li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+  white-space: nowrap;
+}
+
+.key-scale {
+  flex: none;
+  margin: 0 0 0 auto;
+  min-width: 0;
+}
+
+/* Keep the swatches interactive at every width. Only the captions fold away. */
+.app:not([data-layout="dock"]) .names-toggle kbd,
+.app:not([data-layout="dock"]) .key-note,
+.app:not([data-layout="dock"]) .key-signs li > span:last-child {
+  display: none;
+}
+
+.scale-squares {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.scale-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 54px;
+}
+
+.scale-square {
+  display: block;
+  width: var(--side);
+  height: var(--side);
+}
+
+.scale-label {
+  line-height: 1;
+  white-space: nowrap;
+}
+
+
+/* Status bar */
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0 var(--sp-6);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.status-scan,
+.status-message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-message {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.notice-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notice-action {
+  flex: none;
+}
+
+.notice-action[hidden] {
+  display: none;
+}
+
+.status-map {
+  flex: none;
+}
+
+.status.has-removal .notice-text {
+  flex: none;
+}
+
+/* The free space of the disk: its text and its bar (used, the delete set, free). */
+.status-free {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+}
+
+.status-free[hidden] {
+  display: none;
+}
+
+.status-free .disk-bar {
+  display: flex;
+  width: 120px;
+  height: 7px;
+}
+
+/* The volume arrives at the end of the first scan. Keep the map frame still. */
+.panel-head:has(.status-free[hidden])::after {
+  content: "";
+  display: block;
+  font-size: var(--fs-12);
+  height: 1lh;
+}
+
+.panel-head .status-free {
+  display: flex;
+  width: 100%;
+  gap: 6px;
+  font-size: var(--fs-12);
+}
+
+.panel-head .disk-bar {
+  flex: 1 1 auto;
+  min-width: 32px;
+}
+
+.status-free .disk-bar i {
+  display: block;
+  flex: 0 1 calc(var(--share) * 100%);
+  min-width: 1px;
+  height: 100%;
+}
+
+.status-free .disk-bar i.is-zero {
+  min-width: 0;
+}
+
+/* The delete set: one line of the status bar's height, and a copy in the title row of the bottom sheet. */
+.set-line {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  height: auto;
+  padding: 0 var(--sp-1);
+  border: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.set-line[hidden],
+.is-sheet-only {
+  display: none;
+}
+
+.app[data-layout="sheet"] .is-sheet-only:not([hidden]) {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+  align-self: center;
+}
+
+/* The title row wraps: the name keeps a minimum width, a line that does not fit goes to the next row and is cut with an ellipsis only when it alone is wider than the sheet. */
+.app[data-layout="sheet"] .panel-title-row {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.app[data-layout="sheet"] .panel-title {
+  flex: 1 1 8ch;
+  min-width: 8ch;
+}
+
+.app[data-layout="sheet"] .sheet-switch {
+  order: 2;
+}
+
+/* The sheets on a phone: "Disk | Delete set" in the head of the bottom sheet. */
+.sheet-switch {
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.sheet-switch .mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.sheet-switch .rail-sign {
+  flex: none;
+  width: 9px;
+  height: 9px;
+}
+
+.sheet-switch .rail-sign[hidden],
+.sheet-switch-sum[hidden] {
+  display: none;
+}
+
+.review-root {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 8vh var(--sp-3) var(--sp-3);
+}
+
+.review {
+  width: min(680px, 100%);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-3) var(--sp-4);
+  gap: var(--sp-2);
+  overflow: hidden;
+}
+
+.review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.review-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  column-gap: var(--sp-3);
+  padding: 6px 0;
+}
+
+.review-place {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-size {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.review-warnings,
+.review-kept-list {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  padding: 0 0 0 var(--sp-3);
+  list-style: none;
+}
+
+.review-kept {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  column-gap: var(--sp-2);
+  align-items: baseline;
+}
+
+.review-kept .name {
+  overflow-wrap: anywhere;
+}
+
+.review-phase {
+  overflow-y: auto;
+  max-height: 30vh;
+  overflow-wrap: anywhere;
+}
+
+.review-phase p {
+  margin: 0;
+}
+
+.review-result {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  padding-top: var(--sp-1);
+}
+
+/* "Open SSH host" (views/hostdialog.ts): two fields and the names of the SSH config, in the overlay of the review. */
+.review.host-dialog {
+  width: min(440px, 100%);
+  gap: var(--sp-1);
+}
+
+.host-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin: 0;
+}
+
+.host-label {
+  margin-top: var(--sp-2);
+}
+
+.host-input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--sp-2);
+}
+
+.host-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--sp-3);
+  margin: 2px 0 0;
+}
+
+.host-choice {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.host-error {
+  margin: var(--sp-2) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.host-dialog .review-actions {
+  margin-top: var(--sp-3);
+}
+
+/* The host before the path line: `build-host:` and the path at once after it. */
+.path-host {
+  display: inline-flex;
+  flex: 0 1 auto;
+  max-width: 30%;
+  min-width: 0;
+  margin-right: calc(-1 * var(--sp-3));
+  white-space: nowrap;
+}
+
+.path-host-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.path-host[hidden] {
+  display: none;
+}
+
+/* On a phone the bar shows the name of the folder alone: the host stands apart from it. */
+.app[data-layout="sheet"] .path-host {
+  margin-right: 0;
+}
+
+.app[data-layout="sheet"] .path-host-sep {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .review-root {
+    padding: var(--sp-2);
+  }
+
+  .review {
+    max-height: 94vh;
+    padding: var(--sp-2) var(--sp-3);
+  }
+}
+
+/* Floating layers */
+
+.screen {
+  position: fixed;
+  /* The rail, the top bar and the status bar stay in view: the scan line and the scan figures are there. */
+  inset: var(--topbar-h) 0 var(--status-h) var(--rail-w);
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: max(var(--sp-8), 12vh) var(--sp-6) var(--sp-6) max(var(--sp-6), 10vw);
+  overflow: auto;
+}
+
+.screen-card {
+  width: min(560px, 100%);
+}
+
+.screen-detail {
+  margin: var(--sp-3) 0 var(--sp-5);
+  max-width: 60ch;
+}
+
+/* A closed session has no rail, title bar or footer. */
+.screen[role="main"] {
+  inset: 0;
+  padding: var(--sp-6);
+  align-items: safe center;
+  justify-content: center;
+}
+
+.screen[role="main"] .screen-card {
+  max-width: 430px;
+}
+
+.tooltip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  max-width: 420px;
+  padding: 4px var(--sp-2) 5px;
+  pointer-events: none;
+}
+
+/* Grid, not wrap: each line spans both columns, so the width of the box is that of its widest line (up to max-width). */
+.tip-rule,
+.tip-hint,
+.tip-place {
+  grid-column: 1 / -1;
+}
+
+/* The rule line of a row tooltip: the level square, the whole rule title and the level word. It wraps, it is never cut. */
+.tip-rule {
+  display: block;
+  min-width: 0;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+/* The keys line counts for the width of the tooltip; at the widest box it wraps by key, and a long name gets an ellipsis. */
+.tip-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-width: 0;
+  margin-top: 3px;
+  padding-top: 4px;
+}
+
+.tooltip.is-keys-only .tip-hint {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.tip-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.tip-key-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tooltip[hidden],
+.tip-hint[hidden],
+.tip-rule[hidden],
+.tip-size[hidden] {
+  display: none;
+}
+
+/* A long name wraps anywhere, up to two lines; the size keeps together. */
+.tip-title {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.25;
+}
+
+.tip-size {
+  flex: none;
+  margin-left: 10px;
+  white-space: nowrap;
+}
+
+.tip-place .tip-size {
+  margin-left: 0;
+}
+
+/* A row tooltip is there to show the whole name that the row cuts. */
+.tooltip.is-row .tip-title {
+  -webkit-line-clamp: 4;
+}
+
+.menu {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  min-width: 200px;
+  max-width: min(360px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  padding: var(--sp-1);
+}
+
+.menu-item,
+.commands-item {
+  display: grid;
+  grid-template-columns: var(--icon) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--sp-2);
+  width: 100%;
+  height: var(--ctl-m);
+  padding: 0 var(--sp-2);
+  text-align: left;
+}
+
+.menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-key:empty {
+  display: none;
+}
+
+/* The folders above an item: a flat list, one row per level; the list scrolls, the deepest rows in view first. */
+.menu.is-chain {
+  width: max-content;
+  min-width: min(260px, calc(100vw - 8px));
+  max-width: min(400px, calc(100vw - 8px));
+  max-height: none;
+  overflow: visible;
+}
+
+.chain-rows {
+  max-height: min(392px, calc(100vh - 100px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chain-row {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8ch 5ch;
+  align-items: center;
+  column-gap: var(--sp-2);
+  width: 100%;
+  height: 26px;
+  padding: 0 var(--sp-2);
+  text-align: left;
+}
+
+/* The share bar: from the left edge, the width of the row's share of the shown folder. */
+.chain-row::before,
+.chain-row::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.chain-row::before {
+  width: calc(var(--share, 0) * 100%);
+}
+
+/* The highlight of the hot row, over the bar and under the text. */
+.chain-row::after {
+  right: 0;
+}
+
+.chain-row > * {
+  position: relative;
+  z-index: 1;
+}
+
+@media (hover: none) {
+  .chain-row {
+    height: 36px;
+  }
+}
+
+.chain-name {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The name keeps its width while the rule label after it shrinks; only a name longer than the column is cut. */
+.chain-label {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chain-size,
+.chain-share {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.menu-rule {
+  height: 0;
+  margin: var(--sp-1) 0;
+}
+
+.commands-root {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12vh var(--sp-3) var(--sp-3);
+}
+
+.commands {
+  width: min(560px, 100%);
+  max-height: min(480px, 76vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.commands-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 44px;
+  padding: 0 var(--sp-3);
+  flex: none;
+}
+
+.commands-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+.commands-list {
+  overflow-y: auto;
+  padding: var(--sp-1);
+}
+
+.commands-item {
+  grid-template-columns: var(--icon) minmax(0, 1fr) auto auto;
+}
+
+.commands-section {
+  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+}
+
+.commands-empty {
+  padding: var(--sp-4);
+}
+
+.commands-found {
+  height: auto;
+  min-height: var(--ctl-m);
+  padding-block: var(--sp-1);
+}
+
+.found-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.found-name,
+.found-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A long folder path wraps after "/" only (the text has a break chance there); a single name longer than the line may still break. */
+.found-path.found-path-wrap {
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+
+.commands-note {
+  padding: var(--sp-1) var(--sp-2) var(--sp-2);
+}
+
+@media (max-height: 480px) {
+  .commands-root {
+    padding-top: var(--sp-3);
+  }
+}
+
+/*
+ * "What is this": the rule line of the place block, in two lines of a fixed
+ * height (the level and the title, then the explanation and "more"), there
+ * in every state, so the index below never moves.
+ */
+.whatis {
+  flex: none;
+  position: relative;
+  margin-top: 10px;
+  padding-top: 8px;
+}
+
+.whatis[hidden],
+.whatis.is-blank {
+  display: none;
+}
+
+.whatis-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-rows: 20px 18px;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.whatis-title, .whatis-explain {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.whatis-title { grid-column: 1 / -1; }
+.whatis-explain { grid-column: 1; line-height: 18px; }
+.whatis-more { grid-column: 2; grid-row: 2; }
+
+.cross-option {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.whatis-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  z-index: 30;
+  margin-top: 4px;
+  padding: var(--sp-2) var(--sp-3);
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Above the block when the visible area has no room below it. */
+.whatis-popover.is-above {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 4px;
+}
+
+.whatis-popover p {
+  margin: 0 0 6px;
+}
+
+.whatis-popover-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.whatis-popover-name {
+  min-width: 0;
+}
+
+/* The group keeps its room: a long title wraps in its own part and never takes the group down to a letter a line. */
+.whatis-group {
+  flex: 0 1 auto;
+  min-width: 8ch;
+  max-width: 45%;
+  overflow-wrap: break-word;
+}
+
+.whatis-popover-title .draft-mark {
+  flex: none;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.matches { width: min(660px,100%); }
+.matches .review-title { margin: 0; font: 24px/1.2 var(--font-serif); }
+.match-scope { flex: 0 0 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.match-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule-2) transparent;
+  padding-right: 6px;
+}
+.match-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin: 12px 0 4px;
+  padding: 0 0 7px;
+  border-bottom: 1px solid var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.match-heading span + span { font-size: 12px; font-weight: 400; color: var(--ink-2); }
+.match-list { list-style: none; margin: 0; padding: 0; }
+.match-list li + li { border-top: 1px solid var(--faint-line); }
+.match-go, .match-toggle {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 8px 4px;
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  text-align: left;
+}
+.match-go:hover, .match-toggle:hover { background: var(--wash); }
+.match-go:focus-visible { outline-offset: -2px; }
+.match-path { display: flex; min-width: 0; font: 16px/1.25 var(--font-serif); }
+.match-path > * { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.match-path bdi { flex: 0 1 auto; max-width: 100%; }
+.match-parent { color: var(--ink-2); flex: 0 3 auto; min-width: 0; }
+.match-reason { display: block; grid-column: 1; font-size: 12px; color: var(--ink-2); overflow-wrap: anywhere; }
+.match-size { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.match-more { margin: 6px 0 10px 4px; }
+.match-toggle { grid-template-columns: auto minmax(0, 1fr); font-size: 13px; cursor: pointer; }
+.match-toggle input { margin: 0; accent-color: var(--ink); }
+.match-toggle b { font-weight: 500; overflow-wrap: anywhere; }
+.match-toggle .match-reason { margin-top: 3px; }
+.match-error { color: var(--c-accent); overflow-wrap: anywhere; }
+.matches .review-actions { justify-content: space-between; padding-top: 7px; }
+@media (max-width: 460px) {
+  .matches .review-actions .button { padding-inline: 8px; }
+  .matches .review-title { font-size: 21px; }
+}
+
+.host-command {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.host-command .icon-button {
+  width: 24px;
+  height: 22px;
+}
+
+
+/* The pale map of the last scan (views/shapemap.ts): in the box of the map, under the title block. */
+.map-surface.shape-map {
+  pointer-events: none;
+}
+
+/* The plate grows outward, so the text stays where it is without a pale map. */
+.map.has-shape .tb-box {
+  box-sizing: content-box;
+  padding: var(--sp-5) var(--sp-6);
+  margin: calc(-1 * var(--sp-5)) calc(-1 * var(--sp-6));
+}
+
+/* The live map of the running scan (views/livemap.ts): in the box of the map, over the map of a rescan. */
+.map-surface.live-map {
+  pointer-events: auto;
+}
+
+.map-surface.live-fills {
+  pointer-events: none;
+}
+
+/* With a live map the title block is a small plate in the lower right corner of the map, from the first frame. */
+.map.has-live .title-block {
+  inset: auto calc(var(--sheet-frame) + 10px) calc(var(--sheet-frame) + var(--edition-h) + 10px) auto;
+  display: block;
+  width: 252px;
+  padding: 0;
+  overflow: visible;
+}
+
+.map.has-live .tb-box {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px 5px;
+}
+
+.map.has-live .tb-folder,
+.map.has-live .tb-note,
+.map.has-live .tb-figure:nth-child(2),
+.map.has-live .tb-figure:nth-child(4) {
+  display: none;
+}
+
+.map.has-live .tb-label + .tb-name {
+  margin-top: 2px;
+}
+
+.map.has-live .tb-name {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.map.has-live .tb-figures {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--sp-3);
+  margin-top: 6px;
+}
+
+.map.has-live .tb-rule {
+  margin-top: 6px;
+}
+
+.map.has-live .tb-row {
+  margin-top: 2px;
+}
+
+/* A phone: the plate is one line at the foot of the map frame. */
+.app[data-layout="sheet"] .map.has-live .title-block {
+  left: var(--sheet-frame);
+  right: var(--sheet-frame);
+  bottom: var(--sheet-frame);
+  width: auto;
+}
+
+.app[data-layout="sheet"] .map.has-live .tb-box {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 30px;
+  padding: 0 10px;
+}
+
+.app[data-layout="sheet"] .map.has-live .tb-label + .tb-name {
+  margin-top: 0;
+}
+
+.app[data-layout="sheet"] .map.has-live .tb-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.app[data-layout="sheet"] .map.has-live .tb-figures {
+  display: block;
+  flex: none;
+  margin: 0;
+}
+
+.app[data-layout="sheet"] .map.has-live .tb-figure:not(:first-child),
+.app[data-layout="sheet"] .map.has-live .tb-figure dt,
+.app[data-layout="sheet"] .map.has-live .tb-rule,
+.app[data-layout="sheet"] .map.has-live .tb-estimate {
+  display: none;
+}
+
+.app[data-layout="sheet"] .map.has-live .tb-row {
+  flex: none;
+  min-height: 0;
+  margin: 0;
+}
+
+/* A locked rescan rests as the first scan: the status line and tab II show nothing of the tree before. */
+.app[data-tree="none"] #status-scan,
+.app[data-tree="none"] #status-free,
+.app[data-tree="none"] .rail-tab[data-sheet="set"],
+.app[data-tree="none"] .rail-sum {
+  visibility: hidden;
+}

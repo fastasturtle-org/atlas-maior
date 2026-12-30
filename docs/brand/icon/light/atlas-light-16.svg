@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 224 224" stroke-linejoin="round" stroke-linecap="round">
+<title>Atlas Maior</title>
+<defs><linearGradient id="sea" x2="0" y2="1">
+<stop stop-color="#25465d"/><stop offset="1" stop-color="#132839"/>
+</linearGradient></defs>
+<rect width="224" height="224" rx="50" fill="url(#sea)"/>
+<g transform="translate(112 115) scale(0.96) translate(-112 -112)">
+<path d="M111 24V165" stroke="#f6f3e9" stroke-width="12"/>
+<path d="M111 12C136 1 152 30 189 14Q163 53 111 42Z" fill="#fa7965"/>
+<path d="M92 48Q69 109 20 149L92 143Z" fill="#98bed1"/>
+<path d="M130 42Q151 106 205 144L130 141Z" fill="#fffdf6"/>
+<path d="M130 112H171L205 144H130Z" fill="#a2aacc"/>
+<path d="M130 112H155V141H130Z" fill="#e2b675"/>
+<path d="M9 163L215 154L177 187H48Z" fill="#f6f3e9"/>
+<path d="M54 207H161" stroke="#f6f3e9" stroke-width="10"/>
+</g>
+</svg>

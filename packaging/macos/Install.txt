@@ -1,0 +1,23 @@
+Atlas Maior for Apple Silicon
+
+1. Quit any open copy of Atlas Maior.
+2. Drag Atlas Maior to Applications. Use Applications in your home folder
+   if you do not have permission to install for everyone.
+3. Eject the disk image. Launch the app and click Open Folder… or a recent folder.
+
+Maps opened from the welcome window ask for macOS confirmation before each
+permanent removal. For SSH, check the host in the dialog. Cancel leaves files
+intact. New maps opened with the CLI are review-only.
+Closing a map stops its helper. File > Open Folder returns to the welcome window.
+
+The command is inside the app. For example, in Terminal:
+
+  "/Applications/Atlas Maior.app/Contents/MacOS/maior" --version
+  "/Applications/Atlas Maior.app/Contents/MacOS/maior" open . --json --wait
+
+To update, quit the app and replace it in the same location. To uninstall,
+quit it, remove any command shortcut you created and move the app to Trash.
+Full Disk Access is optional. Manage it in Privacy & Security.
+
+Only a signed and notarized image is intended for ordinary downloads.
+An ad hoc build is a development check. Do not disable Gatekeeper.

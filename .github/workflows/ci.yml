@@ -1,0 +1,238 @@
+# Fast checks on pull requests, Linux release tests on main.
+# release.yml provides a manual CLI archive check.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Checks to run after the web build
+        type: choice
+        required: true
+        default: linux
+        options: [linux, macos, linux-macos, asan, tsan, all]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.target || 'auto' }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '26'
+  PNPM_VERSION: '12.3.4'
+  # The same major version as the local clang-format, else the two disagree on the format.
+  CLANG_FORMAT_VERSION: '20.1.7'
+  # Ubuntu 26.04 (in a container) has g++ 15, the compiler that the Linux build was verified with.
+  LINUX_PACKAGES: g++-15 cmake ninja-build ccache git ca-certificates zstd
+  DEBIAN_FRONTEND: noninteractive
+  CCACHE_MAXSIZE: 500M
+
+jobs:
+  web:
+    name: Web UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Type-check and build the web UI
+        run: pnpm build
+      # Use the Python already on the Linux runner before starting the native jobs.
+      - name: Check Linux desktop navigation
+        if: inputs.target == 'linux-macos'
+        working-directory: .
+        run: python3 -IB tests/desktop/linux_test.py desktop/linux/atlas-maior --policy
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  format:
+    name: clang-format
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.target == 'all')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install clang-format ${{ env.CLANG_FORMAT_VERSION }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/clang-format"
+          "$RUNNER_TEMP/clang-format/bin/pip" install --quiet "clang-format==$CLANG_FORMAT_VERSION"
+          echo "$RUNNER_TEMP/clang-format/bin" >> "$GITHUB_PATH"
+      - run: clang-format --version
+      - name: Check the format
+        run: git ls-files -z -- '*.cpp' '*.h' ':!:third_party/**' | xargs -0 clang-format --dry-run --Werror
+
+  linux:
+    name: Linux (g++ 15, release)
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'linux' || inputs.target == 'linux-macos' || inputs.target == 'all'))
+    needs: web
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends $LINUX_PACKAGES
+          useradd --create-home tester
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web-dist
+      - run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-x86_64-release-${{ github.sha }}
+          restore-keys: ccache-linux-x86_64-release-
+      - name: Configure
+        run: >-
+          cmake --preset release -DCMAKE_CXX_COMPILER=g++-15 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DMAIOR_WEB_DIST="$PWD/web-dist"
+      - name: Build
+        run: cmake --build --preset release
+      # Tests run as a user without root: as root, the tests of folders without permission fail.
+      - name: Test
+        run: |
+          chown -R tester: build/release
+          runuser -u tester -- env HOME=/home/tester \
+            ctest --preset release -j "$(nproc)"
+      - run: ccache --show-stats
+
+  asan:
+    name: Linux AddressSanitizer and UBSan
+    if: github.event_name == 'workflow_dispatch' && (inputs.target == 'asan' || inputs.target == 'all')
+    needs: web
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:26.04
+      # The sanitizers turn off address randomization with personality(); the default seccomp
+      # profile of Docker blocks that call.
+      options: --security-opt seccomp=unconfined
+    timeout-minutes: 60
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends $LINUX_PACKAGES
+          useradd --create-home tester
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web-dist
+      - run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-x86_64-asan-${{ github.sha }}
+          restore-keys: ccache-linux-x86_64-asan-
+      - name: Configure
+        run: >-
+          cmake --preset asan -DCMAKE_CXX_COMPILER=g++-15 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DMAIOR_WEB_DIST="$PWD/web-dist"
+      - name: Build
+        run: cmake --build --preset asan
+      # Without the label layout: the property tests of the tree layout stand take about 4500
+      # CPU seconds under ASan (all other tests: about 200).
+      - name: Test
+        run: |
+          chown -R tester: build/asan
+          runuser -u tester -- env HOME=/home/tester \
+            ctest --preset asan -LE layout -j "$(nproc)"
+
+  tsan:
+    name: Linux ThreadSanitizer (label threads)
+    if: github.event_name == 'workflow_dispatch' && (inputs.target == 'tsan' || inputs.target == 'all')
+    needs: web
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:26.04
+      options: --security-opt seccomp=unconfined
+    timeout-minutes: 60
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends $LINUX_PACKAGES
+          useradd --create-home tester
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web-dist
+      - run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-x86_64-tsan-${{ github.sha }}
+          restore-keys: ccache-linux-x86_64-tsan-
+      - name: Configure
+        run: >-
+          cmake --preset tsan -DCMAKE_CXX_COMPILER=g++-15 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DMAIOR_WEB_DIST="$PWD/web-dist"
+      - name: Build
+        run: cmake --build --preset tsan
+      - name: Test
+        run: |
+          chown -R tester: build/tsan
+          runuser -u tester -- env HOME=/home/tester \
+            ctest --preset tsan -j "$(nproc)"
+
+  macos:
+    name: macOS (Apple clang, release)
+    if: github.event_name == 'workflow_dispatch' && (inputs.target == 'macos' || inputs.target == 'linux-macos' || inputs.target == 'all')
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web-dist
+      - name: Use the newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -n 1)
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcrun clang++ --version
+      - name: Install Ninja
+        run: command -v ninja || HOMEBREW_NO_AUTO_UPDATE=1 brew install ninja
+      - name: Configure
+        run: cmake --preset release -DMAIOR_WEB_DIST="$PWD/web-dist"
+      - name: Build
+        run: cmake --build --preset release
+      - name: Test
+        run: ctest --preset release -j "$(sysctl -n hw.ncpu)"
+      - name: Check macOS desktop navigation and Swift sources
+        if: inputs.target == 'linux-macos'
+        run: |
+          xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx15.0 \
+            desktop/macos/Protocol.swift tests/desktop/macos/PolicyTests.swift -o "$RUNNER_TEMP/policy-tests"
+          "$RUNNER_TEMP/policy-tests"
+          xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx15.0 \
+            -typecheck desktop/macos/*.swift

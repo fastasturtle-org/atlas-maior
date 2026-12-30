@@ -1,0 +1,26 @@
+#include <windows.h>
+101 ICON "@PROJECT_SOURCE_DIR@/assets/icon/AtlasMaior.ico"
+
+1 VERSIONINFO
+FILEVERSION @MAIOR_WIN_VERSION@
+PRODUCTVERSION @MAIOR_WIN_VERSION@
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "Atlas Maior\0"
+      VALUE "FileDescription", "Atlas Maior disk map\0"
+      VALUE "FileVersion", "@MAIOR_VERSION@\0"
+      VALUE "OriginalFilename", "AtlasMaior.exe\0"
+      VALUE "ProductName", "Atlas Maior\0"
+      VALUE "ProductVersion", "@MAIOR_VERSION@\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

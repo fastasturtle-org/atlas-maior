@@ -1,0 +1,116 @@
+[group]
+id = "macos"
+title = "macOS"
+description = "System and application data stored by macOS."
+
+[[rule]]
+id = "library-caches"
+title = "App caches (per user)"
+kind = "folder"
+path = "~/Library/Caches"
+explain = "Application caches organized by the app that created them."
+
+[[rule]]
+id = "app-cache"
+title_from = "library-caches"
+kind = "folder"
+path = "~/Library/Caches/*"
+explain = "Cached data for the application named by this directory."
+
+[[rule]]
+id = "library-logs"
+title = "App logs"
+kind = "folder"
+path = "~/Library/Logs"
+explain = "System and application logs, including crash reports."
+
+[[rule]]
+id = "app-logs"
+title_from = "library-logs"
+path = "~/Library/Logs/*"
+explain = "Log files written by this application."
+
+[[rule]]
+id = "diagnostic-reports"
+title = "Crash reports"
+kind = "folder"
+path = "~/Library/Logs/DiagnosticReports"
+explain = "Diagnostic reports for apps that crashed or stopped responding."
+
+[[rule]]
+id = "var-folders"
+title = "macOS temp folders"
+kind = "folder"
+path = "/private/var/folders"
+explain = "Per-user temporary files and caches managed by macOS."
+
+[[rule]]
+id = "var-folders-temp"
+title = "Temp files of running apps"
+kind = "folder"
+path = "/private/var/folders/*/*/T"
+explain = "Temporary working files used by applications in this account."
+
+[[rule]]
+id = "trash"
+title = "Trash"
+kind = "folder"
+path = "~/.Trash"
+explain = "Files that this account has moved to the Trash."
+
+[[rule]]
+id = "application-support"
+title = "App data"
+kind = "folder"
+path = "~/Library/Application Support"
+explain = "Application settings, databases and downloaded resources."
+
+[[rule]]
+id = "containers"
+title = "Sandboxed app data"
+kind = "folder"
+path = ["~/Library/Containers", "~/Library/Group Containers"]
+explain = "Sandboxed app data organized by application or shared app group."
+
+[[rule]]
+id = "ios-backups"
+title = "iPhone and iPad backups"
+kind = "folder"
+path = "~/Library/Application Support/MobileSync/Backup"
+explain = "Local device backups, including application data and device settings."
+
+[[rule]]
+id = "derived-data"
+title = "Xcode DerivedData"
+kind = "folder"
+path = "~/Library/Developer/Xcode/DerivedData"
+label = "both"
+explain = "Build products, indexes and logs for Xcode projects."
+
+[[rule]]
+id = "xcode-archives"
+title = "Xcode archives"
+kind = "folder"
+path = "~/Library/Developer/Xcode/Archives"
+explain = "Archived app builds and the debug symbols used to interpret crash reports from those builds."
+
+[[rule]]
+id = "core-simulator"
+title = "Xcode simulators"
+kind = "folder"
+path = "~/Library/Developer/CoreSimulator"
+explain = "Simulated devices, installed apps, device data and caches used by Xcode."
+
+[[rule]]
+id = "device-support"
+title = "Xcode device support"
+kind = "folder"
+path = "~/Library/Developer/Xcode/* DeviceSupport"
+explain = "Debug symbols for OS versions on devices previously connected to Xcode."
+
+[[rule]]
+id = "ds-store"
+title = "Finder view settings"
+kind = "file"
+name = ".DS_Store"
+explain = "Finder stores icon positions and folder display preferences in this file."

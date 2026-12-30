@@ -1,0 +1,433 @@
+#include <httplib.h>
+
+#include <algorithm>
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "cli/session.h"
+#include "scan/os.h"
+#include "support/files.h"
+#include "support/temp_dir.h"
+#include "support/wait.h"
+#include "util/json.h"
+#include "util/json_value.h"
+
+namespace maior::cli {
+namespace {
+
+namespace fs = std::filesystem;
+
+struct Fixture {
+  test::TempDir home;
+  test::TempHome temporary{home.path()};
+  test::TempDir data;
+  std::string root = fs::canonical(data.path()).generic_string();
+
+  Fixture() {
+    test::require_test_home();
+    test::write_file(data.path() / "a folder/日本.txt", 30);
+  }
+};
+
+JsonValue command(std::vector<std::string> args, int expected = 0) {
+  test::require_test_home();
+  args.insert(args.begin(), MAIOR_BINARY);
+  auto reply = os::run_command(args, os::Output::discard);
+  REQUIRE(reply);
+  REQUIRE(reply->status.code == expected);
+  CHECK_FALSE(reply->text.contains("token"));
+  CHECK_FALSE(reply->text.contains("http://"));
+  CHECK_FALSE(reply->text.contains("instance"));
+  const auto json = parse_json(reply->text);
+  REQUIRE(json);
+  return *json;
+}
+
+struct Helper {
+  os::Child child;
+  int port = 0;
+  std::string token;
+
+  explicit Helper(const std::string& path, std::vector<std::string> flags = {"--desktop"}) {
+    test::require_test_home();
+    std::vector<std::string> argv{MAIOR_BINARY, "serve", "--no-open"};
+    argv.insert(argv.end(), flags.begin(), flags.end());
+    argv.insert(argv.end(), {"--", path});
+    auto started = os::spawn(argv, os::Output::capture, os::Output::discard, os::Input::pipe);
+    REQUIRE(started);
+    child = std::move(*started);
+  }
+
+  ~Helper() {
+    if (child.pid > 0) {
+      child.input = Fd();
+      (void)os::terminate(child.pid);
+      (void)os::wait_child(child.pid);
+    }
+  }
+
+  void close() {
+    child.input = Fd();
+    const auto status = os::wait_child(child.pid);
+    child.pid = 0;
+    REQUIRE(status);
+    CHECK(status->code == 0);
+  }
+
+  std::string line() {
+    std::string text;
+    char c = 0;
+    while (text.size() < 64 * 1024) {
+      const auto count = os::read_some(child.output, std::span(&c, 1));
+      if (!count || !*count || c == '\n') break;
+      text += c;
+    }
+    return text;
+  }
+
+  std::string event() {
+    const auto json = parse_json(line());
+    REQUIRE(json);
+    JsonFields fields(&*json);
+    const auto name = fields.text("event");
+    if (name == "ready") {
+      const auto url = fields.text("url");
+      CHECK(url.starts_with("http://127.0.0.1:"));
+      CHECK(url.contains("/#token="));
+      CHECK_FALSE(url.contains('?'));
+      port = std::stoi(url.substr(url.find(':', 5) + 1));
+      token = url.substr(url.find("token=") + 6);
+    } else {
+      CHECK_FALSE(fields.optional("url"));
+    }
+    REQUIRE(fields.ok());
+    return name;
+  }
+};
+
+TEST_CASE("session status never scans and command errors are one JSON object") {
+  const Fixture f;
+  const auto initial = command({"status", "--json"}, 3);
+  JsonFields fields(&initial);
+  CHECK(fields.text("schema") == "maior.status/1");
+  REQUIRE(fields.get("sessions")->array());
+  CHECK(fields.get("sessions")->array()->empty());
+  const auto missing = command({"open", f.root + "/absent", "--json", "--no-open"}, 4);
+  CHECK(JsonFields(&missing).text("error") == "not_found");
+  const auto refused = command({"open", "--allow-delete", f.root, "--json"}, 2);
+  CHECK(JsonFields(&refused).text("error") == "usage");
+  const auto wrong = command({"status", "--tree", "l-1234567890abcdef", "--json"}, 3);
+  CHECK(JsonFields(&wrong).text("error") == "no_session");
+  CHECK_FALSE(fs::exists(f.home.path() / ".local/state/maior/scans.json"));
+}
+
+TEST_CASE("a drive without its root slash is not a local session path", "[windows]") {
+  const Fixture f;
+  const auto drive = f.root.substr(0, 2);
+  for (const auto& path : {drive, drive + "folder"}) {
+    const auto invalid = command({"open", path, "--json", "--no-open"}, 2);
+    CHECK(JsonFields(&invalid).text("error") == "usage");
+  }
+}
+
+TEST_CASE("desktop session is reused and focused without returning its URL or replacing the scan") {
+  const Fixture f;
+  Helper first(f.root);
+  REQUIRE(first.event() == "ready");
+  const auto open = command({"open", f.root + "/.", "--wait", "--json"});
+  JsonFields answer(&open);
+  CHECK(answer.text("schema") == "maior.open/1");
+  CHECK(answer.text("root_path") == f.root);
+  CHECK(answer.text("state") == "ready");
+  CHECK(answer.text("tree") == session_tree(f.root));
+  CHECK(first.event() == "focus");
+  Helper duplicate(f.root);
+  REQUIRE(duplicate.event() == "reused");
+  duplicate.close();
+  CHECK(first.event() == "focus");
+  const auto now = read_session(answer.text("tree"));
+  REQUIRE(now);
+  CHECK(now->pid == first.child.pid);
+  CHECK(now->scan == answer.count("scan_id"));
+  REQUIRE(answer.ok());
+  auto stale = *now;
+  stale.instance.assign(32, 'f');
+  CHECK_FALSE(send_session(stale, "focus"));
+  CHECK_FALSE(send_session(*now, "delete"));
+  CHECK_FALSE(send_session(*now, "confirm"));
+  CHECK_FALSE(send_session(*now, "GET /api/v1/status"));
+  first.close();
+  CHECK_FALSE(read_session(now->tree));
+  Helper restarted(f.root);
+  REQUIRE(restarted.event() == "ready");
+  const auto current = read_session(now->tree);
+  REQUIRE(current);
+  CHECK(now->tree == current->tree);
+  CHECK(now->instance != current->instance);
+  CHECK_FALSE(send_session(*now, "focus"));
+  restarted.close();
+}
+
+TEST_CASE("simultaneous desktop helpers share a single local owner") {
+  const Fixture f;
+  Helper left(f.root);
+  Helper right(f.root);
+  const auto a = left.event();
+  const auto b = right.event();
+  CHECK(std::ranges::count(std::array{a, b}, "ready") == 1);
+  CHECK(std::ranges::count(std::array{a, b}, "reused") == 1);
+  const auto found = sessions();
+  REQUIRE(found);
+  CHECK(found->size() == 1);
+  if (a == "ready") {
+    right.close();
+    left.close();
+  } else {
+    left.close();
+    right.close();
+  }
+}
+
+TEST_CASE("two roots have independent lifetimes and exact lookup") {
+  const Fixture f;
+  const auto folder = f.root + "/a folder";
+  Helper first(f.root);
+  REQUIRE(first.event() == "ready");
+  Helper second(folder);
+  REQUIRE(second.event() == "ready");
+  const auto list = command({"status", "--json"});
+  JsonFields fields(&list);
+  CHECK(fields.get("sessions")->array()->size() == 2);
+  const auto open = command({"open", folder, "--wait", "--json"});
+  CHECK(JsonFields(&open).text("tree") == session_tree(folder));
+  CHECK(second.event() == "focus");
+  second.close();
+  const auto remaining = sessions();
+  REQUIRE(remaining);
+  REQUIRE(remaining->size() == 1);
+  CHECK(remaining->front().root == f.root);
+  first.close();
+}
+
+TEST_CASE("a replaced local root and an obsolete instance are rejected") {
+  const Fixture f;
+  const auto folder = f.root + "/a folder";
+  Helper helper(folder);
+  REQUIRE(helper.event() == "ready");
+  (void)command({"open", folder, "--no-open", "--wait", "--json"});
+  const auto prior = reuse_session(folder, false);
+  REQUIRE(prior);
+  fs::rename(folder, f.root + "/old");
+  fs::create_directory(folder);
+  CHECK_FALSE(send_session(*prior, "focus"));
+  const auto refused = command({"open", folder, "--no-open", "--json"}, 6);
+  CHECK(JsonFields(&refused).text("error") == "unverified_session");
+  helper.close();
+}
+
+TEST_CASE("remote, runner and standalone servers stay out of local discovery") {
+  const Fixture f;
+  for (const std::string flag : {"--exit-on-eof", "--from-runner", "--standalone"}) {
+    Helper hidden(f.root, {flag});
+    REQUIRE(hidden.line().starts_with("http://127.0.0.1:"));
+    const auto listed = sessions();
+    REQUIRE(listed);
+    CHECK(listed->empty());
+    if (flag == "--exit-on-eof") hidden.close();
+  }
+}
+
+TEST_CASE("an ordinary server can be found with no new scan") {
+  const Fixture f;
+  Helper normal(f.root, {});
+  REQUIRE(normal.line().starts_with("http://127.0.0.1:"));
+  const auto existing = command({"open", "--no-open", "--json", "--wait", "--", f.root});
+  CHECK(JsonFields(&existing).text("mode") == "serve");
+  const auto found = read_session(session_tree(f.root));
+  REQUIRE(found);
+  CHECK(found->pid == normal.child.pid);
+}
+
+TEST_CASE("headless open starts one background scan for a new root and reuses it") {
+  const Fixture f;
+  const auto opened = command({"open", "--no-open", "--json", "--wait", "--", f.root});
+  const auto current = reuse_session(f.root, false);
+  REQUIRE(current);
+  REQUIRE(current->mode == "background");
+  struct StopBackground {
+    const Session& owner;
+    ~StopBackground() {
+      const auto still_open = read_session(owner.tree);
+      if (still_open && still_open->instance == owner.instance && still_open->root == owner.root &&
+          still_open->pid == owner.pid)
+        (void)os::terminate(owner.pid);
+    }
+  };
+  {
+    StopBackground stop{*current};
+    JsonFields first(&opened);
+    CHECK(first.text("mode") == "background");
+    CHECK(first.text("state") == "ready");
+    CHECK_FALSE(first.boolean("delete_enabled"));
+    CHECK(first.text("tree") == current->tree);
+    const auto reused = command({"open", "--json", "--no-open", f.root});
+    CHECK(JsonFields(&reused).count("scan_id") == first.count("scan_id"));
+    CHECK(first.ok());
+  }
+  REQUIRE(test::wait_until([&] { return !read_session(current->tree); }));
+}
+
+TEST_CASE("session review has no delete, confirmation, arbitrary request or implicit scan") {
+  const Fixture f;
+  for (const std::string action : {"delete", "clear", "remove", "undo", "keep", "confirm"}) {
+    const auto reply = command({"set", action, "--json"}, 2);
+    CHECK(JsonFields(&reply).text("error") == "usage");
+  }
+  (void)command({"set", "add", "--json"}, 2);
+  (void)command({"set", "list", "--json", "--tree", "h-1234567890"}, 2);
+  (void)command({"set", "add", "--json", "--allow-delete", f.root}, 2);
+  (void)command({"set", "add", "--json", "--", f.root + "/link/../file"}, 2);
+  (void)command({"set", "list", "--json"}, 3);
+  (void)command({"set", "add", "--json", "--", f.root}, 3);
+  CHECK_FALSE(fs::exists(f.home.path() / ".local/state/maior/scans.json"));
+}
+
+TEST_CASE("a session can restart after an abrupt exit without accepting the previous incarnation") {
+  const Fixture f;
+  Helper first(f.root);
+  REQUIRE(first.event() == "ready");
+  const auto original = reuse_session(f.root, false);
+  REQUIRE(original);
+  REQUIRE(os::kill_process(first.child.pid));
+  const auto stopped = os::wait_child(first.child.pid);
+  first.child.pid = 0;
+  REQUIRE(stopped);
+  CHECK_FALSE(read_session(original->tree));
+  Helper next(f.root);
+  REQUIRE(next.event() == "ready");
+  const auto current = reuse_session(f.root, false);
+  REQUIRE(current);
+  CHECK(current->tree == original->tree);
+  CHECK(current->instance != original->instance);
+  CHECK_FALSE(send_session(*original, "focus"));
+  next.close();
+}
+
+TEST_CASE("session review refuses overlapping roots until the caller picks one") {
+  const Fixture f;
+  const auto folder = f.root + "/a folder";
+  Helper first(f.root);
+  REQUIRE(first.event() == "ready");
+  Helper second(folder);
+  REQUIRE(second.event() == "ready");
+  const auto listed = command({"set", "list", "--json"}, 2);
+  CHECK(JsonFields(&listed).text("error") == "ambiguous_tree");
+  const auto reply = command({"set", "add", "--json", "--", folder + "/日本.txt"}, 2);
+  CHECK(JsonFields(&reply).text("error") == "ambiguous_tree");
+  (void)command({"set", "add", "--tree", session_tree(folder), "--json", "--", f.root}, 4);
+  second.close();
+  first.close();
+}
+
+TEST_CASE("session review marks a batch without delete rights or changes to the scanned files") {
+  const Fixture f;
+  const auto build = f.root + "/a folder";
+  const auto out = f.root + "/out";
+  test::write_file(f.data.path() / "out/kept.exe", 100);
+  Helper helper(f.root);
+  REQUIRE(helper.event() == "ready");
+  const auto opened = command({"open", f.root, "--no-open", "--wait", "--json"});
+  JsonFields start(&opened);
+  REQUIRE(start.boolean("review_enabled"));
+  CHECK_FALSE(start.boolean("delete_enabled"));
+  const auto id = start.text("tree");
+  const auto initial = command({"set", "list", "--tree", id, "--json"});
+  JsonFields empty(&initial);
+  CHECK(empty.text("schema") == "maior.set.list/1");
+  CHECK(empty.count("places") == 0);
+  const auto revision = empty.count("revision");
+  REQUIRE(empty.ok());
+
+  const auto invalid =
+      command({"set", "add", "--tree", id, "--json", "--", build, out + "/missing"}, 4);
+  CHECK(JsonFields(&invalid).text("error") == "not_found");
+  const auto unchanged = command({"set", "--json"});
+  CHECK(JsonFields(&unchanged).count("revision") == revision);
+  const auto added = command({"set", "add", "--tree", id, "--json", "--", build, out, out});
+  JsonFields marked(&added);
+  CHECK(marked.text("schema") == "maior.set.add/1");
+  CHECK(marked.count("scan_id") == start.count("scan_id"));
+  CHECK(marked.count("revision") == revision + 1);
+  const auto* results = marked.get("results");
+  REQUIRE(results);
+  REQUIRE(results->array());
+  REQUIRE(results->array()->size() == 3);
+  CHECK(JsonFields(&results->array()->at(0)).text("result") == "added");
+  CHECK(JsonFields(&results->array()->at(2)).text("result") == "duplicate");
+  const auto retry = command({"set", "add", "--json", "--", out, build + "/日本.txt"});
+  JsonFields repeated(&retry);
+  CHECK(repeated.count("revision") == revision + 1);
+  const auto* statuses = repeated.get("results");
+  REQUIRE(statuses);
+  REQUIRE(statuses->array());
+  REQUIRE(statuses->array()->size() == 2);
+  CHECK(JsonFields(&statuses->array()->at(0)).text("result") == "present");
+  CHECK(JsonFields(&statuses->array()->at(1)).text("result") == "inside");
+
+  const auto owner = read_session(id);
+  REQUIRE(owner);
+  JsonWriter batch(JsonWriter::Style::compact);
+  batch.begin_object();
+  batch.key("op");
+  batch.string("set.add");
+  batch.key("scan_id");
+  batch.integer(start.count("scan_id"));
+  batch.key("revision");
+  batch.integer(revision);
+  batch.key("paths");
+  batch.begin_array();
+  batch.string(out);
+  batch.end_array();
+  batch.end_object();
+  const auto refused = send_session(*owner, batch.text());
+  REQUIRE(refused);
+  const auto conflict = parse_json(*refused);
+  REQUIRE(conflict);
+  CHECK(JsonFields(&*conflict).text("error") == "stale_revision");
+  const auto dangerous = send_session(*owner, R"({"op":"set.delete"})");
+  REQUIRE(dangerous);
+  const auto rejected = parse_json(*dangerous);
+  REQUIRE(rejected);
+  CHECK(JsonFields(&*rejected).text("error") == "bad_request");
+  const auto final_list = command({"set", "list", "--tree", f.root, "--json"});
+  CHECK(JsonFields(&final_list).count("places") == 2);
+  CHECK(JsonFields(&final_list).count("revision") == revision + 1);
+  httplib::Client page("127.0.0.1", helper.port);
+  const httplib::Headers auth{{"X-Maior-Token", helper.token}};
+  const auto live = page.Get("/api/v1/set", auth);
+  REQUIRE(live);
+  REQUIRE(live->status == 200);
+  const auto list = parse_json(live->body);
+  REQUIRE(list);
+  CHECK(JsonFields(&*list).count("places") == 2);
+  const auto stale = page.Post(std::format("/api/v1/set/undo?revision={}", revision), auth);
+  REQUIRE(stale);
+  CHECK(stale->status == 409);
+  const auto undo = page.Post(std::format("/api/v1/set/undo?revision={}", revision + 1), auth);
+  REQUIRE(undo);
+  REQUIRE(undo->status == 200);
+  const auto undone = command({"set", "list", "--tree", id, "--json"});
+  CHECK(JsonFields(&undone).count("places") == 0);
+  CHECK(fs::file_size(f.data.path() / "out/kept.exe") == 100);
+  CHECK(fs::file_size(f.data.path() / "a folder/日本.txt") == 30);
+  helper.close();
+}
+
+}  // namespace
+}  // namespace maior::cli

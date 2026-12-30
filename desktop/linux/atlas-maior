@@ -1,0 +1,1199 @@
+#!/usr/bin/python3 -I
+"""Atlas Maior's Linux window. The sibling CLI owns the scan and the private API."""
+
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import stat
+import subprocess
+import sys
+import unicodedata
+
+
+APP = "Atlas Maior"
+MAX_EVENT = 256 * 1024
+HELPER_ERROR = (
+    "Could not open this map. Check that the folder is readable, "
+    "maior is installed beside atlas-maior and both run as an ordinary user."
+)
+RUNTIME_ERROR = (
+    "The Linux window needs Python 3, PyGObject, GTK 3 and WebKitGTK 4.1. "
+    "On Ubuntu check python3-gi, gir1.2-gtk-3.0 and gir1.2-webkit2-4.1. "
+    "The maior command works without a graphical runtime."
+)
+START = re.compile(r"(http://127\.0\.0\.1:([1-9][0-9]{0,4}))/#token=[a-zA-Z0-9_-]{32,256}")
+
+
+def origin_of(url):
+    match = START.fullmatch(url) if isinstance(url, str) else None
+    if not match or int(match[2]) > 65535:
+        raise ValueError("Invalid local origin")
+    return match[1]
+
+
+def allowed_page(origin, uri):
+    """The embedded document may change the query and fragment of its own /."""
+    if not origin or not isinstance(uri, str) or not uri.startswith(origin + "/"):
+        return False
+    tail = uri[len(origin) + 1:]
+    return not tail or tail.startswith(("?", "#"))
+
+
+def unique_fields(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("Repeated field")
+    return value
+
+
+def event_from(line, root, started):
+    event = json.loads(line.decode("utf-8"), object_pairs_hook=unique_fields)
+    if not isinstance(event, dict):
+        raise ValueError("Invalid event")
+    if started and event == {"event": "focus"}:
+        return event
+    tree = event.get("tree")
+    if started or event.get("root_path") != str(root) or not isinstance(tree, str) or not re.fullmatch(r"l-[0-9a-f]{16}", tree):
+        raise ValueError("Unexpected session")
+    fields = {"event", "tree", "root_path"}
+    if event.get("event") == "reused" and event.keys() == fields:
+        return event
+    if event.get("event") != "ready" or event.keys() != fields | {"url"}:
+        raise ValueError("Unexpected startup event")
+    origin_of(event["url"])
+    return event
+
+
+def canonical_folder(path):
+    if not path.is_absolute():
+        raise ValueError("Expected an absolute path")
+    resolved = path.resolve(strict=True)
+    if not resolved.is_dir():
+        raise ValueError("Expected a directory")
+    return resolved
+
+
+def program():
+    directory = Path(__file__).resolve(strict=True).parent
+    helper = directory / "maior"
+    if helper.is_symlink() or not helper.is_file() or helper.resolve(strict=True).parent != directory:
+        raise OSError("Missing helper")
+    return helper
+
+
+def load_desktop():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("WebKit2", "4.1")
+    from gi.repository import Gdk, GLib, Gtk, WebKit2
+    return Gdk, GLib, Gtk, WebKit2
+
+
+def shown(path):
+    return "".join("?" if unicodedata.category(c) in {"Cc", "Cf", "Cs", "Zl", "Zp"} else c for c in str(path))
+
+
+class RecentFolders:
+    limit = 10
+    max_bytes = 256 * 1024
+
+    def __init__(self):
+        self.path = Path.home() / ".local/state/maior/recent-folders.json"
+
+    @contextmanager
+    def directory(self, create=False):
+        state = self.path.parent
+        if not state.is_absolute():
+            raise OSError("No home directory")
+        if create:
+            state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if info.st_uid != os.getuid() or info.st_mode & 0o022:
+                raise OSError("Unsafe state directory")
+            yield fd
+        finally:
+            os.close(fd)
+
+    def read(self):
+        try:
+            with self.directory() as directory:
+                return self.entries(directory)
+        except OSError:
+            return []
+
+    def entries(self, directory):
+        # A saved folder may be offline. Never resolve, stat or mount it while listing.
+        try:
+            fd = os.open(self.path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(fd)
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                        or info.st_mode & 0o077 or info.st_size > self.max_bytes):
+                    return []
+                data = json.loads(stream.read(self.max_bytes + 1).decode("utf-8"))
+            paths = []
+            if isinstance(data, list):
+                for path in data:
+                    if (isinstance(path, str) and path.startswith("/") and not path.startswith("//")
+                            and "\0" not in path and len(path.encode("utf-8")) < 4096
+                            and os.path.normpath(path) == path and path not in paths):
+                        paths.append(path)
+                        if len(paths) == self.limit:
+                            break
+            return paths
+        except (OSError, ValueError, RecursionError):
+            return []
+
+    def update(self, root=None):
+        import fcntl
+
+        try:
+            with self.directory(create=True) as directory:
+                # Another launcher may be opening a map. Never block the UI on its lock.
+                fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if root is None:
+                    try:
+                        os.unlink(self.path.name, dir_fd=directory)
+                    except FileNotFoundError:
+                        pass
+                else:
+                    saved = [str(root)] + [p for p in self.entries(directory) if p != str(root)]
+                    name = ".folders-" + secrets.token_hex(8)
+                    fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)
+                    try:
+                        with os.fdopen(fd, "wb") as tmp:
+                            tmp.write(json.dumps(saved[:self.limit], ensure_ascii=False).encode("utf-8"))
+                        os.replace(name, self.path.name, src_dir_fd=directory, dst_dir_fd=directory)
+                    except (OSError, ValueError):
+                        os.unlink(name, dir_fd=directory)
+                        raise
+                return True
+        except (OSError, ValueError):
+            return False
+
+
+def mounted_disks(mounts, home):
+    """Use desktop mount metadata only. Never mount a volume to list it."""
+    disks = {}
+    for mount in mounts:
+        root = mount.get_root()
+        if mount.is_shadowed() or not root.is_native():
+            continue
+        path = root.get_path()
+        if not path or not os.path.isabs(path) or path in ("/", home):
+            continue
+        volume = mount.get_volume()
+        if volume and volume.get_identifier("class") == "network":
+            continue
+        if not mount.get_drive() and not (volume and volume.get_identifier("unix-device")):
+            continue
+        disks[path] = shown(mount.get_name())
+    return sorted(disks.items(), key=lambda item: (item[1].casefold(), item[0]))
+
+
+def locations(home, mounts):
+    yield "Home", home, "home", "user-home-symbolic"
+    yield "File system", "/", "drive", "drive-harddisk-symbolic"
+    for path, name in mounted_disks(mounts, home):
+        yield name, path, "drive", "drive-removable-media-symbolic"
+
+
+def home_choices(generation, home, mounts, recent, busy=False, error=None):
+    snapshot = dict(generation=generation, places=[], recent=[], busy=busy)
+    if error:
+        snapshot["error"] = error
+    actions = {"browse": None}
+    if recent:
+        actions["clear"] = None
+    for i, (name, path, kind, _) in enumerate(locations(home, mounts)):
+        snapshot["places"].append(dict(name=shown(name), path=shown(path), kind=kind))
+        actions[f"place/{i}"] = Path(path)
+    for i, path in enumerate(recent):
+        target = Path(path)
+        snapshot["recent"].append(dict(name=shown(target.name or "/"), path=shown(path),
+                                       kind="drive" if path == "/" else "folder"))
+        actions[f"recent/{i}"] = target
+    return snapshot, actions
+
+
+def home_action(origin, uri, generation, actions):
+    # Only the exact keys we issued can resolve to a native path.
+    prefix = f"{origin}/.maior/places/{generation}/"
+    if generation > 0 and isinstance(uri, str) and uri.startswith(prefix):
+        action = uri[len(prefix):]
+        if action in actions:
+            return action
+    return None
+
+
+def current_mounts():
+    from gi.repository import Gio
+    return Gio.VolumeMonitor.get().get_mounts()
+
+
+def places_bar(dialog):
+    from gi.repository import Gio
+
+    home = str(Path.home())
+    bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    caption = Gtk.Label()
+    caption.set_markup('<span size="small" weight="semibold" letter_spacing="1400">PLACES</span>')
+    bar.pack_start(caption, False, False, 6)
+
+    def visit(widget, path):
+        dialog.unselect_all()
+        dialog.set_current_folder(path)
+
+    for label, icon, path in (("Home", "user-home-symbolic", home),
+                              ("File system /", "drive-harddisk-symbolic", "/")):
+        button = Gtk.Button(label=label)
+        button.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+        button.set_always_show_image(True)
+        button.set_tooltip_text(shown(path))
+        button.connect("clicked", visit, path)
+        bar.pack_start(button, False, False, 0)
+
+    def populate(menu):
+        for item in menu.get_children():
+            item.destroy()
+        for path, name in mounted_disks(Gio.VolumeMonitor.get().get_mounts(), home):
+            item = Gtk.MenuItem(label=f"{name}   {shown(path)}")
+            item.connect("activate", visit, path)
+            menu.append(item)
+            item.show()
+        if not menu.get_children():
+            item = Gtk.MenuItem(label="No other disks mounted")
+            item.set_sensitive(False)
+            menu.append(item)
+            item.show()
+
+    menu = Gtk.Menu()
+    menu.connect("show", populate)
+    disks = Gtk.MenuButton()
+    disks.set_label("Disks ▾")
+    disks.set_popup(menu)
+    bar.pack_start(disks, False, False, 0)
+    bar.show_all()
+    return bar
+
+
+def choose_folder(parent):
+    dialog = Gtk.FileChooserDialog(
+        title="Choose a folder for Atlas Maior", transient_for=parent, destroy_with_parent=True,
+        action=Gtk.FileChooserAction.SELECT_FOLDER,
+    )
+    dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open map", Gtk.ResponseType.ACCEPT)
+    dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+    dialog.set_local_only(True)
+    dialog.set_create_folders(False)
+    dialog.set_extra_widget(places_bar(dialog))
+    try:
+        if dialog.run() == Gtk.ResponseType.ACCEPT:
+            name = dialog.get_filename()
+            if name:
+                return Path(name)
+        return None
+    finally:
+        dialog.destroy()
+
+
+WELCOME_CSS = """
+window.atlas, window.atlas viewport {
+    background: @paper;
+    color: @ink;
+}
+window.atlas label, window.atlas image { color: inherit; }
+window.atlas button {
+    background: transparent;
+    border: 0;
+    border-radius: 3px;
+    box-shadow: none;
+    text-shadow: none;
+    color: @ink;
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+    padding: 5px 8px;
+    min-height: 0;
+    min-width: 0;
+}
+window.atlas button:hover { background: alpha(@ink, 0.075); }
+window.atlas button:active { background: alpha(@ink, 0.14); }
+window.atlas button:focus { outline-color: @ink; }
+window.atlas button.open {
+    padding: 10px 18px;
+    color: @paper;
+    background: @ink;
+    font-weight: 500;
+    outline-offset: -4px;
+}
+window.atlas button.open:focus { outline-color: @paper; }
+window.atlas button.open:hover { background: mix(@ink, @paper, 0.16); }
+window.atlas .ship-name, window.atlas .numeral, window.atlas .name, window.atlas .empty, window.atlas .recent {
+    font-family: Georgia, "Liberation Serif", serif;
+}
+window.atlas .ship-name { font-size: 260%; font-style: italic; }
+window.atlas .rule { min-height: 2px; background: @ink; }
+window.atlas .title { font-size: 89%; font-weight: 600; }
+window.atlas .numeral { font-size: 140%; }
+window.atlas .column-head { border-bottom: 1px solid alpha(@ink, 0.35); }
+window.atlas .clear { font-size: 90%; }
+window.atlas .empty { color: alpha(@ink, 0.75); font-size: 119%; }
+window.atlas .name { font-size: 148%; }
+window.atlas .recent { font-size: 135%; }
+window.atlas .path { font-size: 87%; color: alpha(@ink, 0.76); }
+window.atlas button.place {
+    min-height: 46px;
+    padding: 8px;
+    border-radius: 0;
+    border-bottom: 1px solid alpha(@ink, 0.15);
+}
+window.atlas button.place.saved { min-height: 29px; }
+window.atlas .arrow { opacity: 0; }
+window.atlas button:hover .arrow, window.atlas button:focus .arrow { opacity: 1; }
+window.atlas .side { border-right: 1px solid alpha(@ink, 0.35); }
+"""
+
+
+def styled(widget, name):
+    widget.get_style_context().add_class(name)
+    return widget
+
+
+def ship():
+    from gi.repository import Gio
+
+    base = Path(__file__).resolve().parent
+    for path in (base / "atlas-maior.png", base.parent / "share/icons/hicolor/128x128/apps/atlas-maior.png"):
+        if path.is_file():
+            icon = Gio.FileIcon.new(Gio.File.new_for_path(str(path)))
+            image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DIALOG)
+            image.set_pixel_size(52)
+            return image
+    return Gtk.Image.new_from_icon_name("atlas-maior", Gtk.IconSize.DIALOG)
+
+
+class Welcome:
+    def __init__(self, app):
+        from gi.repository import Gio, Pango
+
+        self.app = app
+        self.window = styled(Gtk.Window(title=APP), "atlas")
+        self.window.set_default_size(756, 460)
+        self.window.set_position(Gtk.WindowPosition.CENTER)
+        self.css = Gtk.CssProvider()
+        self.settings = self.window.get_settings()
+        self.monitor = Gio.VolumeMonitor.get()
+        self.signals = []
+        self.pending_resize = 0
+        self.sizing = None
+        self.home = str(Path.home())
+        self.theme()
+        Gtk.StyleContext.add_provider_for_screen(self.window.get_screen(), self.css,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        self.layout = layout
+        layout.set_margin_top(18)
+        layout.set_margin_bottom(22)
+        self.window.add(layout)
+        self.header = Gtk.Box(spacing=12)
+        brand = Gtk.Box(spacing=12)
+        brand.pack_start(ship(), False, False, 0)
+        self.brand = styled(Gtk.Label(label=APP, xalign=0), "ship-name")
+        self.brand.set_ellipsize(Pango.EllipsizeMode.END)
+        brand.pack_start(self.brand, True, True, 0)
+        self.header.pack_start(brand, True, True, 0)
+        self.browse = styled(Gtk.Button(), "open")
+        controls = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+        controls.add(Gtk.Image.new_from_icon_name("folder-symbolic", Gtk.IconSize.BUTTON))
+        controls.add(Gtk.Label(label="Open Folder…"))
+        self.browse.add(controls)
+        self.browse.get_accessible().set_name("Open Folder…")
+        self.browse.set_valign(Gtk.Align.CENTER)
+        self.browse.connect("clicked", self.choose)
+        self.header.pack_end(self.browse, False, False, 0)
+        layout.pack_start(self.header, False, False, 0)
+        layout.pack_start(styled(Gtk.Separator(), "rule"), False, False, 0)
+        self.body = Gtk.Box(homogeneous=True)
+        self.locations = self.column("I", "PLACES")
+        self.recent = self.column("II", "RECENT FOLDERS", recent=True)
+        layout.pack_start(self.body, True, True, 0)
+        self.alert = Gtk.Label(xalign=0, wrap=True)
+        self.alert.set_no_show_all(True)
+        layout.pack_end(self.alert, False, False, 0)
+        self.refresh_places()
+        self.refresh_recent()
+        self.window.connect("destroy", self.destroyed)
+        self.window.connect("key-press-event", self.key)
+        self.window.connect("size-allocate", self.schedule_resize)
+        for signal_name in ("mount-added", "mount-removed", "mount-changed"):
+            self.signals.append((self.monitor, self.monitor.connect(signal_name, self.refresh_places)))
+        for prop in ("gtk-theme-name", "gtk-application-prefer-dark-theme"):
+            self.signals.append((self.settings, self.settings.connect("notify::" + prop, self.theme)))
+
+    def theme(self, *args):
+        name = self.settings.get_property("gtk-theme-name").lower()
+        dark = self.settings.get_property("gtk-application-prefer-dark-theme") or "dark" in name
+        ink, paper = ("#f4f2e8", "#121f29") if dark else ("#263943", "#f7f4eb")
+        colors = f"@define-color ink {ink}; @define-color paper {paper};"
+        self.css.load_from_data((colors + WELCOME_CSS).encode("utf-8"))
+
+    def column(self, number, title, recent=False):
+        from gi.repository import Pango
+
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.body.pack_start(panel, True, True, 0)
+        head = styled(Gtk.Box(spacing=10), "column-head")
+        head.set_size_request(-1, 38)
+        head.pack_start(styled(Gtk.Label(label=number), "numeral"), False, False, 0)
+        label = styled(Gtk.Label(xalign=0), "title")
+        label.set_markup(f'<span letter_spacing="1400">{title}</span>')
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        head.pack_start(label, True, True, 0)
+        if recent:
+            self.clear = styled(Gtk.Button(label="Clear"), "clear")
+            self.clear.set_valign(Gtk.Align.CENTER)
+            self.clear.set_no_show_all(True)
+            self.clear.set_tooltip_text("Clear the list without changing any files")
+            self.clear.connect("clicked", self.clear_list)
+            head.pack_end(self.clear, False, False, 0)
+        panel.pack_start(head, False, False, 0)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_min_content_height(74)
+        if not recent:
+            self.first_scroll = scroll
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        scroll.add(rows)
+        panel.pack_start(scroll, True, True, 0)
+        return rows
+
+    def schedule_resize(self, *args):
+        # GTK drops a resize request made from the same size allocation.
+        if not self.pending_resize:
+            self.pending_resize = GLib.idle_add(self.resize)
+
+    def resize(self):
+        self.pending_resize = 0
+        width = self.window.get_allocated_width()
+        title_width = self.brand.get_preferred_width().natural_width
+        compact = width < max(610, title_width * 3)
+        stack = width < title_width + self.browse.get_preferred_width().natural_width + 120
+        if (compact, stack) == self.sizing:
+            return GLib.SOURCE_REMOVE
+        self.sizing = compact, stack
+        self.layout.set_margin_start(16 if compact else 28)
+        self.layout.set_margin_end(16 if compact else 28)
+        self.header.set_orientation(Gtk.Orientation.VERTICAL if stack else Gtk.Orientation.HORIZONTAL)
+        self.body.set_orientation(Gtk.Orientation.VERTICAL if compact else Gtk.Orientation.HORIZONTAL)
+        self.body.set_homogeneous(not compact)
+        left, right = self.body.get_children()
+        self.first_scroll.set_max_content_height(210 if compact else -1)
+        self.first_scroll.set_propagate_natural_height(compact)
+        self.body.set_child_packing(left, not compact, True, 0, Gtk.PackType.START)
+        if compact:
+            left.get_style_context().remove_class("side")
+        else:
+            left.get_style_context().add_class("side")
+        left.set_margin_bottom(10 if compact else 0)
+        for element in left.get_children():
+            element.set_margin_end(0 if compact else 22)
+        right.set_margin_start(0 if compact else 22)
+        return GLib.SOURCE_REMOVE
+
+    def row(self, rows, title, path, icon):
+        from gi.repository import Pango
+
+        display = shown(path)
+        button = styled(Gtk.Button(), "place")
+        button.set_tooltip_text(display)
+        button.get_accessible().set_name(display if title is None else f"{title}  {display}")
+        button.connect("clicked", lambda *_: self.open(Path(path)))
+        line = Gtk.Box(spacing=10)
+        line.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+        if title is None:
+            styled(button, "saved")
+            labels = styled(Gtk.Label(label=display, xalign=0), "recent")
+            labels.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            if display != "/":
+                # Pango indexes the plain label in UTF-8 bytes.
+                parents = Pango.attr_foreground_alpha_new(round(0.7 * 65535))
+                parents.end_index = display.encode("utf-8").rfind(b"/") + 1
+                attributes = Pango.AttrList()
+                attributes.insert(parents)
+                labels.set_attributes(attributes)
+        else:
+            labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            for text, style in ((title, "name"), (display, "path")):
+                label = styled(Gtk.Label(label=text, xalign=0), style)
+                label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+                labels.pack_start(label, True, True, 0)
+        line.pack_start(labels, True, True, 0)
+        arrow = Gtk.Image.new_from_icon_name("go-next-symbolic", Gtk.IconSize.MENU)
+        line.pack_end(styled(arrow, "arrow"), False, False, 0)
+        button.add(line)
+        rows.pack_start(button, False, False, 0)
+
+    def refresh_places(self, *args):
+        for item in self.locations.get_children():
+            item.destroy()
+        for title, path, _, icon in locations(self.home, self.monitor.get_mounts()):
+            self.row(self.locations, title, path, icon)
+        self.locations.show_all()
+
+    def refresh_recent(self):
+        for item in self.recent.get_children():
+            item.destroy()
+        paths = self.app.history.read()
+        self.clear.set_visible(bool(paths))
+        for path in paths:
+            icon = "drive-harddisk-symbolic" if path == "/" else "folder-symbolic"
+            self.row(self.recent, None, path, icon)
+        if not paths:
+            empty = styled(Gtk.Label(label="Folders you open will appear here.", xalign=0, wrap=True), "empty")
+            empty.set_margin_top(19)
+            self.recent.pack_start(empty, False, False, 0)
+        self.recent.show_all()
+
+    def clear_list(self, *args):
+        if self.app.history.update():
+            self.refresh_recent()
+            self.alert.hide()
+            self.browse.grab_focus()
+        else:
+            self.error("Could not clear recent folders. Check access to your local settings.")
+
+    def error(self, text):
+        self.alert.set_text(text)
+        self.alert.show()
+
+    def present(self):
+        self.window.show_all()
+        self.window.present()
+        self.browse.grab_focus()
+
+    def choose(self, *args):
+        path = choose_folder(self.window)
+        if path is not None and not self.app.quitting:
+            self.open(path)
+
+    def open(self, path):
+        self.app.open(path, from_welcome=True)
+
+    def key(self, widget, event):
+        mods = event.state & Gtk.accelerator_get_default_mod_mask()
+        key = Gdk.keyval_to_lower(event.keyval)
+        if not mods and key == Gdk.KEY_Escape:
+            self.window.destroy()
+        elif mods == Gdk.ModifierType.CONTROL_MASK and key == Gdk.KEY_o:
+            self.choose()
+        elif mods == Gdk.ModifierType.CONTROL_MASK and key == Gdk.KEY_w:
+            self.window.destroy()
+        elif mods == Gdk.ModifierType.CONTROL_MASK and key == Gdk.KEY_q:
+            self.app.quit()
+        else:
+            return False
+        return True
+
+    def destroyed(self, *args):
+        if self.pending_resize:
+            GLib.source_remove(self.pending_resize)
+        for owner, handle in self.signals:
+            owner.disconnect(handle)
+        Gtk.StyleContext.remove_provider_for_screen(self.window.get_screen(), self.css)
+        self.app.welcome = None
+        self.app.maybe_quit()
+
+
+def message(text):
+    dialog = Gtk.MessageDialog(
+        transient_for=None, modal=True, message_type=Gtk.MessageType.ERROR,
+        buttons=Gtk.ButtonsType.CLOSE, text=APP,
+    )
+    dialog.format_secondary_text(text)
+    try:
+        dialog.run()
+    finally:
+        dialog.destroy()
+
+
+def decide(view, decision, kind, origin, request_action):
+    policy = WebKit2.PolicyDecisionType
+    if kind == policy.NAVIGATION_ACTION:
+        action = decision.get_navigation_action()
+        request = action.get_request()
+        uri = request.get_uri()
+        if allowed_page(origin, uri):
+            decision.use()
+            return True
+        if (isinstance(uri, str) and uri.startswith(origin + "/.maior/places/")
+                and action.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED
+                and action.is_user_gesture() and not action.is_redirect()
+                and not action.get_frame_name() and request.get_http_method() == "GET"
+                and action.get_mouse_button() in (0, 1)
+                and not (action.get_modifiers() & Gtk.accelerator_get_default_mod_mask())):
+            decision.ignore()
+            request_action(uri)
+            return True
+    elif kind == policy.RESPONSE:
+        uri = decision.get_response().get_uri()
+        if (isinstance(uri, str) and uri.startswith(origin + "/") and decision.is_mime_type_supported()
+                and (not decision.is_main_frame_main_resource() or allowed_page(origin, uri))):
+            decision.use()
+            return True
+    decision.ignore()
+    return True
+
+
+def deny_permission(view, request):
+    request.deny()
+    return True
+
+
+def private_view(origin):
+    context = WebKit2.WebContext.new_ephemeral()
+    context.get_website_data_manager().set_network_proxy_settings(WebKit2.NetworkProxyMode.NO_PROXY, None)
+    context.connect("download-started", lambda ctx, download: download.cancel())
+    view = WebKit2.WebView.new_with_context(context)
+    settings = view.get_settings()
+    settings.set_enable_developer_extras(False)
+    settings.set_javascript_can_open_windows_automatically(False)
+    settings.set_javascript_can_access_clipboard(False)
+    settings.set_allow_file_access_from_file_urls(False)
+    settings.set_allow_universal_access_from_file_urls(False)
+    view.connect("permission-request", deny_permission)
+    view.connect("create", lambda *args: None)
+    view.connect("context-menu", lambda *args: True)
+    view.connect("script-dialog", lambda *args: True)
+    # WebKit normalizes a path before policy checks. Reject rewritten hrefs and
+    # synthetic clicks in the original document as well.
+    view.get_user_content_manager().add_script(WebKit2.UserScript.new("""
+        window.addEventListener("click", event => {
+            const link = event.target.closest?.("a[href]");
+            if (!link || !link.pathname.startsWith("/.maior/")) return;
+            const raw = link.getAttribute("href");
+            if (!event.isTrusted || !link.closest("#home-page") || link.hasAttribute("target")
+                || (raw !== link.pathname && raw !== location.origin + link.pathname))
+                event.preventDefault();
+        }, true);
+    """, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
+    return view
+
+
+SWITCH_SAFE = 'document.querySelector("#app[data-home-open=true][data-switch-safe=true]")'
+MAP_READY = 'document.querySelector("#app[data-home-ready=true]")'
+
+
+class MapSession:
+    """One helper and one private WebKit context. A replacement starts behind the current map."""
+
+    def __init__(self, owner, root):
+        self.owner = owner
+        self.root = root
+        self.origin = None
+        self.loaded = False
+        self.poll = 0
+        self.child = None
+        self.view = None
+        self.timer = 0
+        self.watch = 0
+        self.buffer = bytearray()
+        self.closed = False
+
+    def start(self):
+        self.child = subprocess.Popen(
+            [str(program()), "serve", "--desktop", "--", str(self.root)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            bufsize=0, close_fds=True,
+        )
+        fd = self.child.stdout.fileno()
+        os.set_blocking(fd, False)
+        self.watch = GLib.io_add_watch(
+            fd, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_ERR | GLib.IO_HUP, self.read,
+        )
+        self.timer = GLib.timeout_add_seconds(45, self.timeout)
+
+    def timeout(self):
+        self.timer = 0
+        self.fail()
+        return GLib.SOURCE_REMOVE
+
+    def read(self, fd, condition):
+        try:
+            part = os.read(fd, 16384)
+            if not part:
+                raise EOFError()
+            self.buffer.extend(part)
+            if len(self.buffer) > MAX_EVENT:
+                raise ValueError("Oversized startup event")
+            while b"\n" in self.buffer:
+                line, _, self.buffer = self.buffer.partition(b"\n")
+                event = event_from(line, self.root, self.view is not None)
+                if event["event"] == "reused":
+                    self.watch = 0
+                    self.owner.reused(self)
+                    return GLib.SOURCE_REMOVE
+                if event["event"] == "ready":
+                    self.origin = origin_of(event["url"])
+                    self.view = private_view(self.origin)
+                    self.view.connect("decide-policy", decide, self.origin, self.request_action)
+                    self.view.connect("load-changed", self.load_changed)
+                    self.view.connect("load-failed", self.load_failed)
+                    self.view.connect("web-process-terminated", self.fail)
+                    self.owner.attach(self)
+                    self.view.load_uri(event["url"])
+                elif self is self.owner.current:
+                    self.owner.resume()
+        except BlockingIOError:
+            return GLib.SOURCE_CONTINUE
+        except (ValueError, EOFError, OSError, RuntimeError, AttributeError, TypeError, GLib.Error):
+            self.watch = 0
+            self.fail()
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    def request_action(self, uri):
+        if self is self.owner.current and self.loaded and not self.closed:
+            self.owner.request_action(uri)
+
+    def trusted(self):
+        return (not self.closed and self.loaded and self.view is not None
+                and allowed_page(self.origin, self.view.get_uri()))
+
+    def send(self, script):
+        if self.trusted():
+            self.view.evaluate_javascript(script, -1, None, None, None, None, None)
+
+    def probe(self, expression, reply):
+        if not self.trusted():
+            reply(False)
+            return
+
+        def done(view, result, _):
+            try:
+                allowed = view.evaluate_javascript_finish(result).to_boolean()
+            except GLib.Error:
+                allowed = False
+            if not self.closed:
+                reply(allowed and self.trusted())
+
+        script = ("Boolean(window === window.top && window.frames.length === 0 && "
+                  "location.pathname === '/' && location.origin === " + json.dumps(self.origin)
+                  + " && " + expression + ")")
+        self.view.evaluate_javascript(script, -1, None, None, None, done, None)
+
+    def load_changed(self, view, event):
+        if self.closed:
+            return
+        if event == WebKit2.LoadEvent.STARTED:
+            self.loaded = False
+            if self is self.owner.current:
+                self.owner.cancel_switch()
+        if event != WebKit2.LoadEvent.FINISHED:
+            return
+        if not allowed_page(self.origin, view.get_uri()):
+            self.fail()
+            return
+        self.loaded = True
+        if self is self.owner.current:
+            self.finish_loading()
+            self.owner.opened()
+        else:
+            self.wait_for_map()
+
+    def wait_for_map(self):
+        self.poll = 0
+
+        def checked(ready):
+            if ready:
+                self.owner.replace_if_safe(self)
+            elif not self.closed and self.loaded:
+                self.poll = GLib.timeout_add(100, self.wait_for_map)
+
+        self.probe(MAP_READY, checked)
+        return GLib.SOURCE_REMOVE
+
+    def finish_loading(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+
+    def load_failed(self, view, event, uri, error):
+        if error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED):
+            return True
+        if error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE):
+            return True
+        self.fail()
+        return True
+
+    def fail(self, *args):
+        if not self.closed:
+            self.owner.failed(self)
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        self.finish_loading()
+        if self.poll:
+            GLib.source_remove(self.poll)
+        if self.watch:
+            GLib.source_remove(self.watch)
+            self.watch = 0
+        self.buffer.clear()
+        if self.view:
+            self.view.destroy()
+            self.view = None
+        if self.child is not None:
+            self.child.stdin.close()
+            self.child.stdout.close()
+            self.owner.app.reap(self.child)
+
+
+class MapWindow:
+    def __init__(self, app, root, from_welcome):
+        self.app = app
+        self.from_welcome = from_welcome
+        self.closed = False
+        self.current = MapSession(self, root)
+        self.pending = None
+        self.busy = False
+        self.generation = 0
+        self.actions = {}
+        self.stack = Gtk.Stack()
+        self.window = Gtk.Window(title=f"{APP} — {shown(root)}")
+        display = self.window.get_display()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        if monitor:
+            area = monitor.get_workarea()
+            self.window.set_default_size(min(1280, area.width * 9 // 10), min(800, area.height * 9 // 10))
+        else:
+            self.window.set_default_size(1024, 700)
+        self.window.connect("destroy", self.destroyed)
+        self.window.connect("key-press-event", self.key)
+        self.window.set_titlebar(self.header())
+        self.window.add(self.stack)
+
+    @property
+    def root(self):
+        return self.current.root
+
+    @property
+    def view(self):
+        return self.current.view
+
+    def start(self):
+        self.current.start()
+
+    def attach(self, session):
+        self.stack.add(session.view)
+        session.view.show()
+        if session is self.current:
+            self.window.show_all()
+            self.present()
+
+    def present(self):
+        self.window.deiconify()
+        self.window.present()
+        self.view.grab_focus()
+
+    def header(self):
+        bar = Gtk.HeaderBar(title=shown(self.root.name) or APP, subtitle=shown(self.root), show_close_button=True)
+        bar.set_tooltip_text(shown(self.root))
+        actions = Gtk.Menu()
+        for title, action in (
+            ("Open another folder…", self.open_folder),
+            ("Copy scanned root", self.copy_root),
+            ("Close window", self.close),
+        ):
+            item = Gtk.MenuItem(label=title)
+            item.connect("activate", action)
+            actions.append(item)
+        actions.show_all()
+        menu = Gtk.MenuButton()
+        menu.set_image(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.MENU))
+        menu.set_tooltip_text("Window menu")
+        menu.set_popup(actions)
+        bar.pack_end(menu)
+        return bar
+
+    def key(self, widget, event):
+        modifiers = event.state & Gtk.accelerator_get_default_mod_mask()
+        if modifiers != Gdk.ModifierType.CONTROL_MASK:
+            return False
+        key = Gdk.keyval_to_lower(event.keyval)
+        if key == Gdk.KEY_o:
+            self.open_folder()
+        elif key == Gdk.KEY_w:
+            self.close()
+        elif key == Gdk.KEY_q:
+            self.app.quit()
+        else:
+            return False
+        return True
+
+    def open_folder(self, *args):
+        if not self.busy:
+            self.snapshot()
+            self.current.send('window.dispatchEvent(new Event("maior:home"))')
+
+    def resume(self):
+        self.cancel_switch()
+        self.present()
+        self.snapshot()
+        self.current.send('window.dispatchEvent(new Event("maior:resume"))')
+
+    def copy_root(self, *args):
+        clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        clipboard.set_text(str(self.root), -1)
+
+    def snapshot(self, error=None):
+        if not self.current.trusted():
+            return
+        self.generation += 1
+        data, self.actions = home_choices(self.generation, str(Path.home()), current_mounts(),
+                                         self.app.history.read(), self.busy, error)
+        self.current.send('window.dispatchEvent(new CustomEvent("maior:places",{detail:'
+                          + json.dumps(data, separators=(",", ":")) + '}))')
+
+    def opened(self):
+        if self.from_welcome:
+            self.from_welcome = False
+            self.app.history.update(self.root)
+            if self.app.welcome:
+                self.app.welcome.refresh_recent()
+        self.snapshot()
+
+    def request_action(self, uri):
+        if self.busy or self.closed:
+            return
+        key = home_action(self.current.origin, uri, self.generation, self.actions)
+        if key is None:
+            return
+        generation = self.generation
+        self.busy = True
+
+        def checked(allowed):
+            if not self.busy or generation != self.generation:
+                return
+            if not allowed:
+                self.cancel_switch()
+                return
+            if key == "clear":
+                self.cancel_switch()
+                self.snapshot(None if self.app.history.update() else "clear")
+                return
+            target = self.actions[key]
+            self.snapshot()
+            self.choose(target)
+
+        self.current.probe(SWITCH_SAFE, checked)
+
+    def choose(self, path):
+        generation = self.generation
+        try:
+            if path is None:
+                path = choose_folder(self.window)
+            if self.closed or generation != self.generation or not self.busy:
+                return
+            if path is None:
+                self.cancel_switch()
+                self.snapshot()
+                return
+            root = canonical_folder(path)
+            if root == self.root:
+                self.resume()
+                return
+            # The picker runs a nested GTK loop. A pending action can start there.
+            def start(allowed):
+                if self.closed or generation != self.generation or not self.busy:
+                    return
+                if not allowed:
+                    self.cancel_switch()
+                    self.snapshot()
+                    return
+                self.pending = MapSession(self, root)
+                try:
+                    self.pending.start()
+                except (OSError, ValueError, RuntimeError, GLib.Error):
+                    self.failed(self.pending)
+
+            self.current.probe(SWITCH_SAFE, start)
+        except (OSError, ValueError, RuntimeError, GLib.Error):
+            self.cancel_switch()
+            self.snapshot("open")
+
+    def replace_if_safe(self, session):
+        def checked(allowed):
+            if self.pending is not session:
+                return
+            if not allowed or not session.trusted() or session.child.poll() is not None:
+                self.cancel_switch()
+                self.snapshot("open")
+                return
+            previous = self.current
+            self.current, self.pending = session, None
+            self.busy = False
+            session.finish_loading()
+            self.stack.set_visible_child(self.view)
+            self.window.set_title(f"{APP} — {shown(self.root)}")
+            bar = self.window.get_titlebar()
+            bar.set_title(shown(self.root.name) or APP)
+            bar.set_subtitle(shown(self.root))
+            bar.set_tooltip_text(shown(self.root))
+            previous.close()
+            self.from_welcome = True
+            self.opened()
+            self.view.grab_focus()
+
+        self.current.probe(SWITCH_SAFE, checked)
+
+    def cancel_switch(self):
+        self.busy = False
+        if self.pending:
+            self.pending.close()
+            self.pending = None
+
+    def reused(self, session):
+        if self.pending is session:
+            self.cancel_switch()
+            self.snapshot()
+        else:
+            self.opened()
+            self.close()
+
+    def failed(self, session):
+        if self.pending is session:
+            self.cancel_switch()
+            self.snapshot("open")
+            return
+        if self.from_welcome:
+            self.app.failed_start(True)
+        else:
+            self.app.failed = True
+            GLib.idle_add(self.app.failed_start, False)
+        self.close()
+
+    def close(self, *args):
+        if not self.closed:
+            self.window.destroy()
+
+    def destroyed(self, *args):
+        self.closed = True
+        self.cancel_switch()
+        self.current.close()
+        self.app.windows.discard(self)
+        self.app.maybe_quit()
+
+
+class Atlas:
+    def __init__(self):
+        self.windows = set()
+        self.stopping = set()
+        self.welcome = None
+        self.history = RecentFolders()
+        self.failed = False
+        self.quitting = False
+
+    def show_welcome(self):
+        if not self.welcome:
+            self.welcome = Welcome(self)
+        else:
+            self.welcome.refresh_recent()
+        self.welcome.present()
+
+    def open(self, path, from_welcome=False):
+        window = None
+        try:
+            root = canonical_folder(path)
+            window = MapWindow(self, root, from_welcome)
+            self.windows.add(window)
+            window.start()
+            if from_welcome and self.welcome:
+                self.welcome.window.destroy()
+        except (OSError, ValueError, RuntimeError):
+            self.failed_start(from_welcome)
+            if window:
+                window.close()
+
+    def failed_start(self, from_welcome):
+        if self.quitting:
+            return GLib.SOURCE_REMOVE
+        if from_welcome:
+            self.show_welcome()
+            self.welcome.error("Could not open this map. Check folder access or choose another folder.")
+        else:
+            self.failed = True
+            message(HELPER_ERROR)
+        return GLib.SOURCE_REMOVE
+
+    def reap(self, child):
+        self.stopping.add(child)
+        deadline = GLib.get_monotonic_time() + 12_000_000
+
+        def check():
+            if child.poll() is not None:
+                self.stopping.discard(child)
+                self.maybe_quit()
+                return GLib.SOURCE_REMOVE
+            if GLib.get_monotonic_time() >= deadline:
+                child.kill()
+                self.failed = True
+            return GLib.SOURCE_CONTINUE
+
+        GLib.timeout_add(50, check)
+
+    def maybe_quit(self):
+        if not self.welcome and not self.windows and not self.stopping and Gtk.main_level():
+            Gtk.main_quit()
+
+    def quit(self):
+        self.quitting = True
+        if self.welcome:
+            self.welcome.window.destroy()
+        for window in list(self.windows):
+            window.close()
+        self.maybe_quit()
+        return GLib.SOURCE_REMOVE
+
+
+def main(args):
+    global Gdk, GLib, Gtk, WebKit2
+    if args and (len(args) != 2 or args[0] != "--" or not Path(args[1]).is_absolute()):
+        print("Usage: atlas-maior [-- /absolute/folder]", file=sys.stderr)
+        return 2
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        print("No graphical display. Use maior scan <path> or maior serve --no-open <path>.", file=sys.stderr)
+        return 2
+    try:
+        Gdk, GLib, Gtk, WebKit2 = load_desktop()
+    except (ImportError, ValueError):
+        print(RUNTIME_ERROR, file=sys.stderr)
+        return 1
+    GLib.set_prgname("atlas-maior")
+    Gdk.set_program_class("AtlasMaior")
+    if not Gtk.init_check()[0]:
+        print("Cannot open the display. Use maior scan <path> or maior serve --no-open <path>.", file=sys.stderr)
+        return 2
+    GLib.set_application_name(APP)
+    Gtk.Window.set_default_icon_name("atlas-maior")
+    app = Atlas()
+    if args:
+        app.open(Path(args[1]))
+    else:
+        app.show_welcome()
+    if app.windows or app.welcome:
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, app.quit)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, app.quit)
+        Gtk.main()
+    return 1 if app.failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

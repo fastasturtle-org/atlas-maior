@@ -1,0 +1,223 @@
+[group]
+id = "jetbrains"
+title = "JetBrains"
+description = "JetBrains IDEs, JetBrains Client and Toolbox."
+draft = true
+
+# Names of IDE products in their folder names (the "paths selector" of the IDE).
+[lookup.product]
+IntelliJIdea = "IntelliJ IDEA"
+IdeaIC = "IntelliJ IDEA CE"
+PyCharm = "PyCharm"
+PyCharmCE = "PyCharm CE"
+WebStorm = "WebStorm"
+CLion = "CLion"
+GoLand = "GoLand"
+Rider = "Rider"
+RustRover = "RustRover"
+PhpStorm = "PhpStorm"
+RubyMine = "RubyMine"
+DataGrip = "DataGrip"
+DataSpell = "DataSpell"
+AndroidStudio = "Android Studio"
+JetBrainsGateway = "JetBrains Gateway"
+JetBrainsLight = "JetBrains Light"
+JetBrainsClient = "JetBrains Client"
+MPS = "MPS"
+
+[[rule]]
+id = "caches-root"
+title = "JetBrains caches"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains", "~/.cache/JetBrains"]
+explain = "Local JetBrains data organized by product and version."
+
+[[rule]]
+id = "ide-system"
+title = "IDE version folder"
+kind = "folder"
+path = [
+  "~/Library/Caches/JetBrains/*20??.*",
+  "~/Library/Caches/JetBrains/JetBrainsGo",
+  "~/.cache/JetBrains/*20??.*",
+  "~/.cache/JetBrains/JetBrainsGo",
+]
+explain = "Indexes, caches, downloaded agents and local file history for one IDE version."
+[rule.entity]
+split = "{product:letters}{version:version?}"
+name = "{product} {version} · system"
+fallback = "{folder} · system"
+
+[[rule]]
+id = "thin-client"
+title = "JetBrains Client build folder"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/JetBrainsClient*", "~/.cache/JetBrains/JetBrainsClient*"]
+explain = "System data for one build of the JetBrains remote development client."
+[rule.entity]
+split = "{product:letters}{version:version}"
+name = "{product} {version} · system"
+fallback = "{folder}"
+family = "JetBrains Client"
+unit = "builds"
+
+[[rule]]
+id = "ide-index"
+title = "IDE indexes and caches"
+kind = "folder"
+path = [
+  "~/Library/Caches/JetBrains/*20??.*/index",
+  "~/Library/Caches/JetBrains/*20??.*/caches",
+  "~/Library/Caches/JetBrains/JetBrainsGo/index",
+  "~/Library/Caches/JetBrains/JetBrainsGo/caches",
+  "~/.cache/JetBrains/*20??.*/index",
+  "~/.cache/JetBrains/*20??.*/caches",
+  "~/.cache/JetBrains/JetBrainsGo/index",
+  "~/.cache/JetBrains/JetBrainsGo/caches",
+]
+explain = "Project indexes and file caches used by this version of the IDE."
+
+[[rule]]
+id = "ide-agents"
+title = "IDE agent downloads"
+kind = "folder"
+path = [
+  "~/Library/Caches/JetBrains/*20??.*/acp-agents",
+  "~/Library/Caches/JetBrains/JetBrainsGo/acp-agents",
+  "~/.cache/JetBrains/*20??.*/acp-agents",
+  "~/.cache/JetBrains/JetBrainsGo/acp-agents",
+]
+explain = "Downloaded coding agents and their runtimes."
+
+[[rule]]
+id = "ide-local-history"
+title = "IDE local history"
+kind = "folder"
+path = [
+  "~/Library/Caches/JetBrains/*20??.*/LocalHistory",
+  "~/Library/Caches/JetBrains/JetBrainsGo/LocalHistory",
+  "~/.cache/JetBrains/*20??.*/LocalHistory",
+  "~/.cache/JetBrains/JetBrainsGo/LocalHistory",
+]
+explain = "Local History stores earlier versions of files edited in this IDE."
+
+[[rule]]
+id = "ide-config"
+title = "IDE settings and plugins"
+kind = "folder"
+path = ["~/Library/Application Support/JetBrains/*20??.*", "~/.config/JetBrains/*20??.*"]
+explain = "Preferences, keymaps and plugins for one version of a JetBrains IDE."
+[rule.entity]
+split = "{product:letters}{version:version}"
+name = "{product} {version} · settings"
+fallback = "{folder} · settings"
+family = "{product} settings"
+unit = "versions"
+
+[[rule]]
+id = "ide-plugins"
+title = "IDE plugins"
+kind = "folder"
+path = "~/.local/share/JetBrains/*20??.*"
+explain = "Plugins installed for one IDE version on Linux."
+[rule.entity]
+split = "{product:letters}{version:version}"
+name = "{product} {version} · plugins"
+fallback = "{folder} · plugins"
+family = "{product} plugins"
+unit = "versions"
+
+[[rule]]
+id = "toolbox"
+title = "Toolbox app"
+kind = "folder"
+path = [
+  "~/Library/Application Support/JetBrains/Toolbox",
+  "~/Library/Caches/JetBrains/Toolbox",
+  "~/.local/share/JetBrains/Toolbox",
+  "~/.cache/JetBrains/Toolbox",
+]
+explain = "Toolbox application data, installed IDEs, downloads and backups."
+entity = { name = "Toolbox", key = "jetbrains-toolbox" }
+
+# The two observed Toolbox locations. The suffix has the shape of a UUID.
+[[rule]]
+id = "toolbox-idea-channel"
+title = "IntelliJ IDEA Toolbox channel"
+kind = "folder"
+path = [
+  "~/Library/Application Support/JetBrains/IDEA-U-????????-????-????-????-????????????",
+  "~/Library/Caches/JetBrains/IDEA-U-????????-????-????-????-????????????",
+]
+explain = "Product-specific system data, settings and plugins for an IDE installation managed by Toolbox."
+
+[[rule]]
+id = "local-data"
+title = "JetBrains local application data"
+kind = "folder"
+path = "~/Library/Application Support/JetBrains/Local"
+explain = "Local application data for JetBrains tools. The NugetLocalRestore subdirectory contains NuGet package restore data."
+
+[[rule]]
+id = "build-cache"
+title = "JetBrains build cache"
+kind = "folder"
+path = "~/Library/Application Support/JetBrains/BuildCache"
+explain = "Build data stored in the JetBrains application support directory."
+
+[[rule]]
+id = "daemon"
+title = "JetBrains Daemon"
+kind = "folder"
+path = [
+  "~/Library/Application Support/JetBrains/Daemon",
+  "~/Library/Caches/JetBrains/Daemon",
+  "~/.local/share/JetBrains/Daemon",
+  "~/.cache/JetBrains/Daemon",
+]
+explain = "JetBrains Daemon stores program bundles and service data here, separately from its cache."
+
+[[rule]]
+id = "daemon-bundles"
+title = "JetBrains Daemon bundles"
+kind = "folder"
+path = ["~/Library/Application Support/JetBrains/Daemon/bundles", "~/.local/share/JetBrains/Daemon/bundles"]
+explain = "Program bundles used by JetBrains Daemon services."
+
+[[rule]]
+id = "remote-dev"
+title = "JetBrains remote development"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/RemoteDev", "~/.cache/JetBrains/RemoteDev"]
+explain = "Local data for active and recent remote projects, including downloaded and user-supplied IDE distributions."
+
+[[rule]]
+id = "remote-dev-dist"
+title = "Downloaded remote IDEs"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/RemoteDev/dist", "~/.cache/JetBrains/RemoteDev/dist"]
+explain = "IDE backends downloaded for remote development sessions."
+
+[[rule]]
+id = "platform-system"
+title = "IntelliJ Platform system folder"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/IJ-Platform", "~/.cache/JetBrains/IJ-Platform"]
+explain = "IntelliJ Platform system data for installations without a product-specific directory, including remote and WSL targets."
+
+[[rule]]
+id = "ide-logs"
+title = "IDE logs"
+kind = "folder"
+path = "~/Library/Logs/JetBrains"
+explain = "IDE log files organized by product version."
+
+# Not next to the marker of the monorepo: there jetbrains-internal/monorepo-out decides.
+[[rule]]
+id = "community-out"
+title = "IntelliJ community build output"
+kind = "folder"
+name = "out"
+next_to = ["intellij.idea.community.main.iml"]
+not_next_to = [".ultimate.root.marker"]
+explain = "Compiled classes and build artifacts from an IntelliJ community checkout."

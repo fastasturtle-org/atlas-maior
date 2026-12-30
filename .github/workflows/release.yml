@@ -1,0 +1,168 @@
+# Manual CLI archive check only. Desktop packages are assembled and tested separately.
+name: Private CLI archive check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-archive-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '26'
+  PNPM_VERSION: '12.3.4'
+  LINUX_PACKAGES: g++-15 cmake ninja-build ccache git ca-certificates zstd
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  web:
+    name: Web UI and version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Version
+        id: version
+        run: |
+          version=0.0.0-dev.${GITHUB_SHA::7}
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version: $version"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install, test, build
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm exec tsc --noEmit
+          pnpm build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  linux:
+    name: Linux ${{ matrix.arch }} (static)
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # Static glibc of Ubuntu 26.04: the binary needs no library on the host.
+    container: ubuntu:26.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.web.outputs.version }}
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends $LINUX_PACKAGES
+          useradd --create-home tester
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: web-dist
+      - run: echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+      # Only reads the cache of the CI builds on main; -static changes only the link.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .ccache
+          key: ccache-linux-${{ matrix.arch }}-release-${{ github.sha }}
+          restore-keys: ccache-linux-${{ matrix.arch }}-release-
+      - name: Configure
+        run: >-
+          cmake --preset release -DCMAKE_CXX_COMPILER=g++-15 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DMAIOR_WEB_DIST="$PWD/web-dist" -DMAIOR_STATIC=ON -DMAIOR_STATIC_RUNTIME=ON
+          -DMAIOR_VERSION="$VERSION"
+      - name: Build
+        run: cmake --build --preset release
+      - name: Test
+        run: |
+          chown -R tester: build/release
+          runuser -u tester -- env HOME=/home/tester \
+            ctest --preset release -j "$(nproc)"
+      - name: Check the binary
+        run: |
+          bin=build/release/src/maior
+          if readelf -d "$bin" | grep -q NEEDED; then
+            readelf -d "$bin"
+            echo "::error::maior is not static"
+            exit 1
+          fi
+          test "$("$bin" --version)" = "maior $VERSION"
+          ls -l "$bin"
+      - name: Package
+        run: scripts/package-release.sh build/release/src/maior "$VERSION" linux "${{ matrix.arch }}" dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
+  macos:
+    name: macOS arm64
+    needs: web
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.web.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: web-dist
+      - name: Use the newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -n 1)
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcrun clang++ --version
+      - name: Install Ninja
+        run: command -v ninja || HOMEBREW_NO_AUTO_UPDATE=1 brew install ninja
+      - name: Configure
+        run: cmake --preset release -DMAIOR_WEB_DIST="$PWD/web-dist" -DMAIOR_VERSION="$VERSION"
+      - name: Build
+        run: cmake --build --preset release
+      - name: Test
+        run: ctest --preset release -j "$(sysctl -n hw.ncpu)"
+      - name: Check the binary
+        run: |
+          bin=build/release/src/maior
+          test "$("$bin" --version)" = "maior $VERSION"
+          lipo -archs "$bin"
+          vtool -show-build "$bin"
+      - name: Package
+        run: scripts/package-release.sh build/release/src/maior "$VERSION" macos arm64 dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-macos-arm64
+          path: dist/*.tar.gz
+          retention-days: 7
+          if-no-files-found: error

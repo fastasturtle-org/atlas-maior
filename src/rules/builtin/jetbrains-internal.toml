@@ -1,0 +1,283 @@
+[group]
+id = "jetbrains-internal"
+title = "JetBrains internal"
+description = "Tools, workspaces and build data associated with the IntelliJ monorepo."
+draft = true
+
+[[rule]]
+id = "monorepo-bazel"
+title = "Monorepo Bazel folder"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/MonorepoBazel", "~/.cache/JetBrains/MonorepoBazel"]
+explain = "Bazel data for the monorepo, including an output base per checkout, installations and downloaded repositories."
+entity = true
+
+[[rule]]
+id = "monorepo-bazel-output"
+title = "Monorepo Bazel output (per checkout)"
+kind = "folder"
+path = [
+  "~/Library/Caches/JetBrains/MonorepoBazel/????????????????????????????????",
+  "~/.cache/JetBrains/MonorepoBazel/????????????????????????????????",
+]
+explain = "Build output and external code for one checkout. Bazel derives the directory name from the checkout path."
+[rule.entity]
+probe = "line-file"
+file = "DO_NOT_BUILD_HERE"
+name = "Bazel output · {probe}"
+gone_name = "Bazel output · {probe} (checkout is gone)"
+fallback = "Bazel output"
+
+[[rule]]
+id = "monorepo-bazel-install"
+title = "Monorepo Bazel binaries"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/MonorepoBazel/install", "~/.cache/JetBrains/MonorepoBazel/install"]
+explain = "Bazel installations extracted from the launcher, grouped by Bazel version."
+
+[[rule]]
+id = "monorepo-bazel-repo-cache"
+title = "Monorepo Bazel download cache"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/MonorepoBazel/cache", "~/.cache/JetBrains/MonorepoBazel/cache"]
+explain = "External repositories downloaded for monorepo builds."
+
+[[rule]]
+id = "monorepo-bazel-disk-cache"
+title = "Monorepo Bazel disk cache"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/monorepo-bazel-cache", "~/.cache/JetBrains/monorepo-bazel-cache"]
+explain = "Cached results of Bazel build actions shared across checkouts."
+entity = { name = "Bazel disk cache · monorepo" }
+
+[[rule]]
+id = "monorepo-bazelisk"
+title = "Monorepo Bazelisk downloads"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/monorepo-bazelisk", "~/.cache/JetBrains/monorepo-bazelisk"]
+explain = "Bazelisk executables used by monorepo builds, grouped by version."
+
+[[rule]]
+id = "monorepo-tools"
+title = "Monorepo tool downloads"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/monorepo-tools", "~/.cache/JetBrains/monorepo-tools"]
+explain = "Tools downloaded by monorepo scripts, including accio, Node.js, uv and ripgrep. Each tool has a directory per version."
+entity = true
+
+[[rule]]
+id = "monorepo-tool-version"
+title_from = "monorepo-tools"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/monorepo-tools/*/*", "~/.cache/JetBrains/monorepo-tools/*/*"]
+explain = "One version of a tool downloaded by the monorepo build scripts."
+
+[[rule]]
+id = "java-cmd"
+title = "Build JDK downloads"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/java-cmd", "~/.cache/JetBrains/java-cmd"]
+explain = "Java development kits downloaded by the java.cmd build launcher."
+
+[[rule]]
+id = "private-packages-authorizer"
+title = "Private package sign-in cache"
+kind = "folder"
+path = [
+  "~/Library/Caches/JetBrains/private-packages-authorizer",
+  "~/.cache/JetBrains/private-packages-authorizer",
+]
+explain = "Sign-in tokens used by the private package authorizer to fetch packages during a build."
+
+[[rule]]
+id = "macos-vm-ui-tests"
+title = "macOS virtual machine UI tests"
+kind = "folder"
+path = "~/Library/Application Support/JetBrains/macos-vm-ui-tests"
+explain = "This directory appears to contain data from UI tests on macOS virtual machines."
+
+[[rule]]
+id = "accio"
+title = "accio data"
+kind = "folder"
+path = "~/.cache/accio"
+explain = "The accio workspace, with per-checkout indexes, a shared store and the query log."
+entity = true
+
+[[rule]]
+id = "accio-index"
+title = "accio index (per tree)"
+kind = "folder"
+path = "~/.cache/accio/????????????????"
+inside = ["meta.json"]
+explain = "The accio search index for one checkout or worktree."
+[rule.entity]
+probe = "json-key"
+file = "meta.json"
+json_key = "root"
+name = "accio index · {probe}"
+gone_name = "accio index · {probe} (tree is gone)"
+fallback = "accio index"
+
+[[rule]]
+id = "accio-store"
+title = "accio shared cache"
+kind = "folder"
+path = [
+  "~/.cache/accio/store",
+  "~/.cache/accio/derived-v1",
+  "~/.cache/accio/derived-held-v1",
+  "~/.cache/accio/token-tables",
+]
+explain = "Shared data used by accio indexes."
+
+[[rule]]
+id = "accio-history"
+title = "accio query log"
+kind = "folder"
+path = "~/.cache/accio/history"
+explain = "Previous queries shown by the accio log command."
+
+[[rule]]
+id = "idecli"
+title = "IDE CLI"
+kind = "folder"
+path = ["~/Library/Application Support/idecli", "~/.local/state/idecli"]
+explain = "Local state for the ide command, including sessions, preferences, consent records, logs and search indexes."
+entity = { name = "IDE CLI" }
+
+[[rule]]
+id = "idecli-search"
+title = "IDE CLI search index"
+kind = "folder"
+path = ["~/Library/Application Support/idecli/fsp/shards", "~/.local/state/idecli/fsp/shards"]
+explain = "Text search indexes created by IDE CLI for the directories it has searched."
+entity = true
+
+[[rule]]
+id = "idecli-shard"
+title = "IDE CLI folder index"
+kind = "folder"
+path = ["~/Library/Application Support/idecli/fsp/shards/*", "~/.local/state/idecli/fsp/shards/*"]
+explain = "The IDE CLI search index for one directory."
+
+[[rule]]
+id = "code-engine"
+title = "Code Engine (IDE CLI backends)"
+kind = "folder"
+path = ["~/Library/Application Support/JetBrains/CodeEngine", "~/.local/state/JetBrains/CodeEngine"]
+explain = "Code Engine Host manages versions of the language backends used by IDE CLI."
+entity = true
+
+[[rule]]
+id = "code-engine-backend"
+title = "Code Engine backend version"
+kind = "folder"
+path = [
+  "~/Library/Application Support/JetBrains/CodeEngine/services/*/*",
+  "~/.local/state/JetBrains/CodeEngine/services/*/*",
+]
+explain = "One downloaded build of a language backend for IDE CLI."
+
+[[rule]]
+id = "code-engine-service-data"
+title = "Code Engine service data"
+kind = "folder"
+path = [
+  "~/Library/Application Support/JetBrains/CodeEngine/services/*/data",
+  "~/Library/Application Support/JetBrains/CodeEngine/services/*/cache",
+  "~/.local/state/JetBrains/CodeEngine/services/*/data",
+  "~/.local/state/JetBrains/CodeEngine/services/*/cache",
+]
+explain = "Persistent data shared across versions of a Code Engine backend."
+
+[[rule]]
+id = "code-engine-download"
+title = "Code Engine partial download"
+kind = "file"
+path = [
+  "~/Library/Application Support/JetBrains/CodeEngine/downloads/*.part",
+  "~/.local/state/JetBrains/CodeEngine/downloads/*.part",
+]
+explain = "An incomplete download with state used to resume the transfer."
+
+[[rule]]
+id = "language-server"
+title = "IntelliJ language server data"
+kind = "folder"
+path = ["~/Library/Caches/JetBrains/IntelliJServer", "~/.cache/JetBrains/IntelliJServer"]
+explain = "The IntelliJ language server provides code analysis to IDE CLI and other clients. It stores workspace indexes under workspaces and process data under instances."
+entity = true
+
+[[rule]]
+id = "language-server-workspace"
+title_from = "language-server"
+kind = "folder"
+path = [
+  "~/Library/Caches/JetBrains/IntelliJServer/workspaces/*",
+  "~/.cache/JetBrains/IntelliJServer/workspaces/*",
+]
+explain = "Index databases for one workspace. Server instances that open the same workspace share this data."
+
+[[rule]]
+id = "language-server-instance"
+title_from = "language-server"
+kind = "folder"
+path = [
+  "~/Library/Caches/JetBrains/IntelliJServer/instances/*",
+  "~/.cache/JetBrains/IntelliJServer/instances/*",
+]
+explain = "Settings, system data and a lock for one language server process. The directory name corresponds to its workspace."
+
+[[rule]]
+id = "monorepo-out"
+title = "Monorepo build output"
+kind = "folder"
+name = "out"
+next_to = [".ultimate.root.marker"]
+explain = "Compiled classes, build artifacts and the development JAR cache of the IntelliJ monorepo."
+entity = { name = "Build output · {parent}" }
+
+[[rule]]
+id = "dev-jar-cache"
+title = "Dev build jar cache"
+kind = "folder"
+name = "jar-cache"
+ancestor_name = ["dev-run"]
+ancestor_has = [".ultimate.root.marker"]
+explain = "JAR files assembled by development builds of the monorepo."
+
+[[rule]]
+id = "monorepo-sandbox"
+title = "Monorepo dev IDE caches"
+kind = "folder"
+name = ["system", "test-system"]
+next_to = [".ultimate.root.marker"]
+explain = "System directories, indexes and caches of IDEs and tests launched from the checkout."
+
+[[rule]]
+id = "monorepo-sandbox-config"
+title = "Monorepo dev IDE settings"
+kind = "folder"
+name = ["config", "test-config"]
+next_to = [".ultimate.root.marker"]
+explain = "Settings for IDE instances launched by this checkout's run configurations."
+
+[[rule]]
+id = "branch-deck-pool"
+title = "Branch Deck worktree pool"
+kind = "folder"
+path = "~/.branch-deck/pool"
+explain = "Git worktrees assigned to Branch Deck sessions, organized by repository. Each worktree can contain local edits."
+entity = true
+
+[[rule]]
+id = "branch-deck-repo-pool"
+title_from = "branch-deck-pool"
+kind = "folder"
+path = "~/.branch-deck/pool/*"
+explain = "Branch Deck worktrees for one repository. A suffix distinguishes repositories with the same name."
+[rule.entity]
+split = "{repo}-{id:hex}"
+name = "Branch Deck pool · {repo}"
+fallback = "Branch Deck pool · {folder}"

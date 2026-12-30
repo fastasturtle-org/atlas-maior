@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Atlas Maior
+GenericName=Disk Usage Map
+Comment=Explore folder sizes and review marked items
+Exec=/usr/bin/atlas-maior
+TryExec=/usr/bin/atlas-maior
+Icon=atlas-maior
+Terminal=false
+StartupNotify=true
+StartupWMClass=AtlasMaior
+Categories=Utility;Filesystem;
+Keywords=disk;space;folders;storage;

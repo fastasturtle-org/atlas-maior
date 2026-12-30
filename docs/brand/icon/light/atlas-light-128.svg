@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 224 224" stroke-linejoin="round" stroke-linecap="round">
+<title>Atlas Maior</title>
+<defs><linearGradient id="sea" x2="0" y2="1">
+<stop stop-color="#25465d"/><stop offset="1" stop-color="#132839"/>
+</linearGradient></defs>
+<rect width="224" height="224" rx="50" fill="url(#sea)"/>
+<g transform="translate(112 115) scale(0.88) translate(-112 -112)">
+<g fill="none" stroke="#f6f3e9" stroke-width="2">
+<path d="M111 20L17 163M111 20L203 157" stroke-width="1.25" opacity=".66"/>
+<path d="M103 46C83 96 55 131 27 150C51 151 83 149 104 145C96 110 99 74 103 46Z" fill="#98bed1"/>
+<defs><clipPath id="maior-sail"><path d="M118 38C121 69 163 128 194 146C172 147 148 144 119 142C128 107 118 62 118 38Z"/></clipPath></defs>
+<g clip-path="url(#maior-sail)" stroke="none">
+<path d="M110 32H200V150H110Z" fill="#fffdf6"/>
+<path d="M110 117H200V151H110Z" fill="#98bed1"/>
+<path d="M152 117H200V151H152Z" fill="#a2aacc"/>
+<path d="M152 117H174V133H152Z" fill="#e2b675"/>
+<path d="M110 117H189M152 78V154M174 116V134H152M153 98H111M134 98V117" stroke="#203d50"/>
+</g>
+<path d="M118 38C121 69 163 128 194 146C172 147 148 144 119 142C128 107 118 62 118 38Z"/>
+<path d="M44 145Q76 125 99 63M60 144Q86 116 98 77M81 143Q93 117 98 89" stroke-width="1" opacity=".62"/>
+<path d="M111 20L113 166" stroke-width="3.7"/>
+<path d="M111 20C131 8 153 36 178 19C150 50 130 26 111 34Z" fill="#fa7965" stroke="none"/>
+<path d="M15 164C54 170 150 164 207 156L177 179C140 188 66 188 47 181Z" fill="#f6f3e9" stroke="none"/>
+<path d="M32 170Q108 176 193 164" stroke="#172c3e"/>
+<path d="M23 185h44m87 0h52M50 191h108m-65 7h43" stroke-width="1.7"/>
+</g>
+</g>
+</svg>

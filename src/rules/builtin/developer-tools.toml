@@ -1,0 +1,228 @@
+[group]
+id = "developer-tools"
+title = "Developer tools"
+description = "Build artifacts, package caches and local data used by developer tools."
+
+[[rule]]
+id = "node-modules"
+title = "Node packages (node_modules)"
+kind = "folder"
+name = "node_modules"
+next_to = ["package.json"]
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "Packages installed for the adjacent JavaScript project, including dependencies of other packages."
+
+[[rule]]
+id = "git"
+title = "Git history (.git)"
+kind = "folder"
+name = ".git"
+explain = "Git stores repository objects, branch references, stashes and local configuration in this directory."
+
+[[rule]]
+id = "git-checkout"
+title = "Git checkout"
+kind = "folder"
+inside = [".git"]
+folder_holds = [".git/HEAD"]
+home_child = true
+label = "name"
+explain = "A Git working copy containing the project's files and any local edits. Its .git entry points to the repository data."
+
+[[rule]]
+id = "cargo-target"
+title = "Cargo build output"
+kind = "folder"
+name = "target"
+next_to = ["Cargo.toml"]
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "Build artifacts for the adjacent Cargo project, including compiled dependencies."
+
+[[rule]]
+id = "maven-target"
+title = "Maven build output"
+kind = "folder"
+name = "target"
+next_to = ["pom.xml"]
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "Classes, packages and other output from Maven builds of this project."
+
+[[rule]]
+id = "cmake-build"
+title = "CMake build folder"
+kind = "folder"
+inside = ["CMakeCache.txt"]
+not_inside = ["CMakeLists.txt", ".git"]
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "A configured CMake build directory with object files, binaries and CMakeCache.txt."
+
+[[rule]]
+id = "gradle-build"
+title = "Gradle build output"
+kind = "folder"
+name = "build"
+next_to = ["build.gradle*"]
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "Build artifacts produced by Gradle tasks for the adjacent project."
+
+[[rule]]
+id = "gradle-project-cache"
+title = "Gradle project cache"
+kind = "folder"
+name = ".gradle"
+next_to = ["settings.gradle*"]
+explain = "Gradle's project-specific state and cached task data."
+
+[[rule]]
+id = "gradle-caches"
+title = "Gradle caches"
+kind = "folder"
+path = "~/.gradle/caches"
+explain = "Gradle dependency and build caches shared across projects."
+
+[[rule]]
+id = "gradle-wrapper"
+title = "Gradle wrapper downloads"
+kind = "folder"
+path = "~/.gradle/wrapper/dists"
+explain = "Gradle distributions downloaded by the wrapper for different project versions."
+
+[[rule]]
+id = "maven-home"
+title = "Maven home"
+kind = "folder"
+path = "~/.m2"
+explain = "Maven stores its local artifact repository and user settings here. settings.xml can contain credentials for private repositories."
+
+[[rule]]
+id = "m2-repository"
+title = "Maven repository"
+kind = "folder"
+path = "~/.m2/repository"
+explain = "Local Maven artifacts, including downloaded dependencies and packages installed by local builds."
+
+[[rule]]
+id = "next-build"
+title = "Next.js build output"
+kind = "folder"
+name = ".next"
+next_to = ["package.json"]
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "Compiled pages, bundles and cache data for the adjacent Next.js application."
+
+[[rule]]
+id = "js-dist"
+title = "JavaScript dist folder"
+kind = "folder"
+name = "dist"
+next_to = ["package.json"]
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "A dist folder next to package.json typically contains the project's compiled distribution."
+
+[[rule]]
+id = "npm-cache"
+title = "npm cache"
+kind = "folder"
+path = "~/.npm"
+explain = "Cached package data from npm installs."
+
+[[rule]]
+id = "pnpm-store"
+title = "pnpm store"
+kind = "folder"
+path = "~/Library/pnpm/store"
+explain = "A content-addressed store shared by pnpm projects. Project dependencies can link to files here."
+
+[[rule]]
+id = "yarn-cache"
+title = "Yarn cache"
+kind = "folder"
+path = "~/Library/Caches/Yarn"
+explain = "Package data cached by Yarn."
+
+[[rule]]
+id = "dot-cache"
+title = "Command-line tool caches"
+kind = "folder"
+path = "~/.cache"
+explain = "Command-line and desktop applications use this directory for per-tool caches."
+
+[[rule]]
+id = "tool-cache"
+title_from = "dot-cache"
+kind = "folder"
+path = "~/.cache/*"
+explain = "Cached data used by the tool named by this directory."
+
+[[rule]]
+id = "pip-cache"
+title = "pip cache"
+kind = "folder"
+path = "~/Library/Caches/pip"
+explain = "Python distributions that pip has downloaded or built."
+
+[[rule]]
+id = "uv-cache"
+title = "uv cache"
+kind = "folder"
+path = ["~/.cache/uv", "~/Library/Caches/uv"]
+explain = "Python packages and interpreters managed by uv. Virtual environments can link to this store."
+
+[[rule]]
+id = "poetry-cache"
+title = "Poetry cache"
+kind = "folder"
+path = "~/Library/Caches/pypoetry"
+explain = "Python packages and virtual environments managed by Poetry."
+
+[[rule]]
+id = "pycache"
+title = "Compiled Python files"
+kind = "folder"
+name = "__pycache__"
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "Compiled Python bytecode for modules in the parent directory."
+
+[[rule]]
+id = "venv"
+title = "Python virtual environment"
+kind = "folder"
+name = [".venv", "venv"]
+inside = ["pyvenv.cfg"]
+not_ancestor_name = ["testData", "testdata", "test-data", "test_data"]
+explain = "A Python environment with its own interpreter links, packages and scripts."
+
+[[rule]]
+id = "homebrew-cache"
+title = "Homebrew downloads"
+kind = "folder"
+path = "~/Library/Caches/Homebrew"
+explain = "Homebrew downloads, including binary packages and source archives."
+
+[[rule]]
+id = "go-modules"
+title = "Go module cache"
+kind = "folder"
+path = "~/go/pkg/mod"
+explain = "Go module sources shared across projects."
+
+[[rule]]
+id = "cargo-registry"
+title = "Cargo registry"
+kind = "folder"
+path = "~/.cargo/registry"
+explain = "Package indexes and crates downloaded by Cargo."
+
+[[rule]]
+id = "docker-disk"
+title = "Docker disk image"
+kind = "file"
+path = "~/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw"
+explain = "The virtual disk used by Docker Desktop for images, container layers and volumes."
+
+[[rule]]
+id = "bazel-output"
+title = "Bazel build output and caches"
+kind = "folder"
+path = "/private/var/tmp/_bazel_*"
+explain = "Bazel stores build outputs and caches for the user's workspaces here."

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Atlas Maior</title>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <div id="app" class="app" data-layout="dock" data-panel="open" data-sheet="disk">
+      <nav id="rail" class="rail" aria-label="Views"></nav>
+      <header class="topbar">
+        <div class="folio-brand">
+          <svg aria-hidden="true" viewBox="0 0 224 224" stroke-linecap="round" stroke-linejoin="round">
+            <g fill="none" stroke="currentColor" stroke-width="3.5">
+              <path d="M111 20L17 163M111 20L203 157" stroke-width="3" opacity=".66"/>
+              <path d="M103 46C83 96 55 131 27 150C51 151 83 149 104 145C96 110 99 74 103 46Z" fill="#98bed1"/>
+              <defs>
+                <clipPath id="maior-sail">
+                  <path d="M118 38C121 69 163 128 194 146C172 147 148 144 119 142C128 107 118 62 118 38Z"/>
+                </clipPath>
+              </defs>
+              <g clip-path="url(#maior-sail)" stroke="none">
+                <path d="M110 32H200V150H110Z" fill="#fffdf6"/>
+                <path d="M110 117H200V151H110Z" fill="#98bed1"/>
+                <path d="M152 117H200V151H152Z" fill="#a2aacc"/>
+                <path d="M152 117H174V133H152Z" fill="#e2b675"/>
+                <path d="M110 117H189M152 78V154M174 116V134H152M153 98H111M134 98V117" stroke="#203d50"/>
+              </g>
+              <path d="M118 38C121 69 163 128 194 146C172 147 148 144 119 142C128 107 118 62 118 38Z"/>
+              <path d="M111 20L113 166" stroke-width="6"/>
+              <path d="M111 20C131 8 153 36 178 19C150 50 130 26 111 34Z" fill="var(--c-accent)" stroke="none"/>
+              <path d="M15 164C54 170 150 164 207 156L177 179C140 188 66 188 47 181Z" fill="currentColor" stroke="none"/>
+              <path d="M34 195h79m14 0h54" stroke-width="4"/>
+            </g>
+          </svg>
+          <span>Atlas Maior</span>
+        </div>
+        <button id="up" type="button" class="parent-folder" aria-label="Open parent folder" hidden>
+          <span data-icon="up"></span><span>../</span>
+        </button>
+        <div class="folio-context">
+          <button type="button" class="scan-root" id="scan-root" hidden><span>Scanned folder</span><bdi dir="ltr"></bdi></button>
+          <div class="folio-notices">
+            <button type="button" class="link-button scan-access" id="scan-access" aria-haspopup="dialog" hidden></button>
+            <span id="status-scan" class="status-scan"></span>
+            <span id="status-message" class="status-message" role="status"></span>
+            <span id="status-map" class="status-map"></span>
+          </div>
+        </div>
+        <button type="button" id="review-marks" class="review-marks" hidden>
+          <span class="review-label">Review<span> &amp; delete</span></span><b></b><span aria-hidden="true">→</span>
+        </button>
+        <section id="legend" class="legend-band" aria-label="Legend">
+          <div class="legend-controls">
+            <div id="key-mode" class="key-mode" role="group" aria-label="Colour of the map"></div>
+            <button id="names" class="names-toggle" type="button" aria-pressed="true"><span class="check" aria-hidden="true"></span>Names<kbd>L</kbd></button>
+          </div>
+          <ul id="key-classes" class="key-classes"></ul>
+          <ul id="key-signs" class="key-signs"></ul>
+        </section>
+        <div class="actions">
+          <div id="edition" class="edition" hidden></div>
+          <button id="rescan" class="find rescan" type="button"><span data-icon="rescan"></span><span class="find-label">Rescan</span></button>
+          <button id="commands" class="find" type="button">
+            <span data-icon="search"></span><span class="find-label">Find</span><kbd></kbd>
+          </button>
+          <button id="panel-toggle" class="icon-button is-drawer-only" type="button" aria-controls="panel"><span data-icon="panel"></span></button>
+          <button id="more" class="icon-button is-overflow-menu" type="button" aria-haspopup="menu" aria-expanded="false"><span data-icon="more"></span></button>
+        </div>
+        <div id="scan-line" class="scan-line" aria-hidden="true"><span class="scan-line-bar"></span></div>
+      </header>
+      <main id="body" class="body">
+        <section id="map" class="map" aria-label="Map of the folder" aria-description="Use Ctrl or Command with the wheel to zoom. Drag the enlarged map to pan."></section>
+        <div
+          id="panel-edge"
+          class="panel-edge"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Side panel width"
+          aria-controls="panel"
+          tabindex="0"
+        ></div>
+        <aside id="panel" class="panel" aria-label="Side panel">
+          <div id="grabber" class="grabber" role="button" tabindex="0" aria-label="Side panel height" aria-controls="panel">
+            <span class="grabber-bar"></span>
+          </div>
+          <div id="sheet-head" class="panel-head">
+            <div class="panel-title-row">
+              <h2 id="list-title" class="panel-title"></h2>
+              <div id="sheet-switch" class="sheet-switch is-sheet-only" role="group" aria-label="Views"></div>
+              <button id="panel-close" class="icon-button is-drawer-only" type="button" aria-label="Close the side panel">
+                <span data-icon="close"></span>
+              </button>
+            </div>
+            <div id="list-summary" class="panel-summary"></div>
+            <div id="sheet-status" class="sheet-status" role="status"></div>
+          </div>
+          <section id="review-root" class="set-sheet" aria-labelledby="review-title" hidden></section>
+          <div class="panel-body">
+            <section id="place" class="place" aria-label="Selected item" hidden></section>
+            <section class="index" aria-label="In this folder">
+              <header class="head">
+                <h2>On this map</h2>
+                <button class="link-button index-back" type="button" hidden>Back to map names</button>
+              </header>
+              <ol id="list" class="list" role="listbox" aria-label="Items by size" tabindex="0"></ol>
+              <button id="list-more" class="button is-quiet more" type="button" hidden></button>
+            </section>
+            <figure id="key-scale" class="key-scale" aria-label="Area scale"></figure>
+          </div>
+        </aside>
+      </main>
+      <footer id="status" class="status">
+        <span id="path-host" class="path-host" hidden></span>
+        <nav id="path" class="path" aria-label="Path"></nav>
+        <button id="reset-zoom" type="button" class="reset-zoom" aria-label="Reset map zoom" title="Show the whole map" hidden></button>
+        <span id="status-free" class="status-free" hidden></span>
+      </footer>
+      <section id="home-page" class="home-page" aria-label="Home" hidden></section>
+    </div>
+    <div id="screen" class="screen" hidden></div>
+    <div id="menu" class="menu" role="menu" hidden></div>
+    <div id="commands-root" class="commands-root" hidden></div>
+    <div id="matches-root" class="review-root" hidden></div>
+    <div id="host-root" class="review-root" hidden></div>
+    <div id="access-root" class="review-root" hidden></div>
+    <div id="drive-review-root" class="review-root" hidden></div>
+  </body>
+</html>

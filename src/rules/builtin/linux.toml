@@ -1,0 +1,12 @@
+[group]
+id = "linux"
+title = "Linux"
+description = "Per-user application data on Linux desktops."
+draft = true
+
+[[rule]]
+id = "trash"
+title = "Trash"
+kind = "folder"
+path = "~/.local/share/Trash"
+explain = "Files moved to the desktop Trash and records of their original locations."

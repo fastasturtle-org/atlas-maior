@@ -1,0 +1,9 @@
+/build/
+/bench/results/
+/web/dist/
+__pycache__/
+*.pyc
+.cache/
+.env
+.env.*
+.DS_Store
