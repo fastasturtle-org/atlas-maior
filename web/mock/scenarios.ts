@@ -30,6 +30,7 @@ interface SshScenario {
   scanMs: number;
   /** As `--allow-delete` on the host; without it, the delete of this computer's scenario. */
   delete?: MockDeleteOptions;
+  viewOnly?: boolean;
 }
 
 /** The SSH config of the ssh scenarios. */
@@ -428,6 +429,11 @@ export const SCENARIOS: Record<string, Scenario> = {
     },
     setup: (server) => server.finishScan(),
   },
+  "ssh-no-bundle": {
+    description: "local build without a Linux helper",
+    options: { sshBundleMissing: true },
+    setup: (server) => server.finishScan(),
+  },
   "ssh-local": ssh(
     "this computer can open SSH hosts (build-host and nas in the SSH config); a host connects in 1.5 s, checks in 1.5 s, then scans for 2 s",
     { connectMs: 1500, checkMs: 1500 },
@@ -435,8 +441,9 @@ export const SCENARIOS: Record<string, Scenario> = {
   ),
   "ssh-connect": ssh("build-host is open: it connects for 8 s, checks Atlas Maior for 8 s, then shows its map", { connectMs: 8000, checkMs: 8000 }),
   "ssh-connect-fast": ssh("the same in 0.6 s and 0.6 s, for tests", { connectMs: 600, checkMs: 600 }),
+  "ssh-install": ssh("copy a matching Linux helper before opening a view-only map", { connectMs: 300, installMs: 2200, checkMs: 500 }, { viewOnly: true }),
   "ssh-client-missing": ssh("Windows OpenSSH Client is absent", { connectMs: 300, checkMs: 300, problem: "client_missing" }),
-  "ssh-missing": ssh("build-host is open; Atlas Maior is not installed there (with the command that installs it)", { connectMs: 300, checkMs: 300, problem: "missing" }),
+  "ssh-missing": ssh("build-host is open but has no matching Linux helper", { connectMs: 300, checkMs: 300, problem: "missing" }),
   "ssh-version": ssh("build-host is open; it has another version of Atlas Maior", { connectMs: 300, checkMs: 300, problem: "version" }),
   "ssh-auth": ssh("build-host is open; it asks for a password", { connectMs: 300, checkMs: 300, problem: "auth" }),
   "ssh-host-key": ssh("build-host is open; its host key is not known", { connectMs: 300, checkMs: 300, problem: "host_key" }),
@@ -518,7 +525,7 @@ function hostsOf(plan: SshScenario, local: MockServer, base: ScenarioBase): Mock
         scanMs: Math.max(1, plan.scanMs),
         now,
         noReveal: true,
-        delete: plan.delete ?? DELETE,
+        delete: plan.viewOnly ? undefined : plan.delete ?? DELETE,
         makeTree: (n, deleted) => generateTree({ rootPath: HOST_ROOT, nodes: 3000, seed: 23, sizeSpread: base.sizeSpread, chainShare: 0.1, topNames: HOST_TOP, omit: deleted, idOffset: (n - 1) * 1_000_003 }),
       });
       if (plan.scanMs === 0) server.finishScan();

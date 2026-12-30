@@ -1174,7 +1174,7 @@ ul {
 
 /*
  * The connection sheet of a host (views/hostsheet.ts): the title block of a
- * first scan, with the step or the problem, the command and two links.
+ * first scan, with the step or the problem and two links.
  */
 .host-sheet .tb-box {
   pointer-events: auto;
@@ -1192,19 +1192,6 @@ ul {
 
 .hs-message {
   margin-top: var(--sp-5);
-}
-
-.hs-command {
-  margin-top: var(--sp-3);
-}
-
-.hs-command code {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.host-sheet .hs-command-note {
-  margin-top: var(--sp-2);
 }
 
 .hs-actions {
@@ -2338,10 +2325,12 @@ ul {
 .review.host-dialog {
   width: min(440px, 100%);
   gap: var(--sp-1);
+  overflow-y: auto;
 }
 
 .host-form {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--sp-1);
   margin: 0;
@@ -2373,6 +2362,7 @@ ul {
   overflow-wrap: anywhere;
 }
 
+.host-install,
 .host-error {
   margin: var(--sp-2) 0 0;
   overflow-wrap: anywhere;
@@ -2713,6 +2703,20 @@ ul {
   grid-template-columns: var(--icon) minmax(0, 1fr) auto auto;
 }
 
+.menu.is-more .menu-item:has(.menu-detail),
+.commands-item[aria-disabled="true"] {
+  height: auto;
+  min-height: 40px;
+  padding-block: var(--sp-1);
+}
+
+.menu-detail,
+.commands-item[aria-disabled="true"] .commands-detail {
+  grid-column: 2 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .commands-section {
   padding: var(--sp-2) var(--sp-2) var(--sp-1);
 }
@@ -2912,19 +2916,6 @@ ul {
   .matches .review-actions .button { padding-inline: 8px; }
   .matches .review-title { font-size: 21px; }
 }
-
-.host-command {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-}
-
-.host-command .icon-button {
-  width: 24px;
-  height: 22px;
-}
-
 
 /* The pale map of the last scan (views/shapemap.ts): in the box of the map, under the title block. */
 .map-surface.shape-map {

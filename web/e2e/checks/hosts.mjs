@@ -1,6 +1,6 @@
 // SSH hosts from the page (mock only): "Open SSH host…" in the command box, a refusal in the dialog,
 // Connect, the connection sheet, the map of the host with its name before the path, Back to this
-// computer, Go to the host, Close; a problem sheet with the command and Copy; the host name on a phone.
+// computer, Go to the host, Close, helper availability and installation, the host name on a phone.
 import { join } from "node:path";
 import { CTRL, META, launch, sleep, until } from "../cdp.mjs";
 
@@ -49,6 +49,7 @@ export default async function hosts(ctx) {
     await until(() => p.js(`document.querySelectorAll('.host-choice').length === 2`), { timeout: 3000 });
     const names = await p.js(`[...document.querySelectorAll('.host-choice')].map((e) => e.textContent)`);
     if (JSON.stringify(names) !== JSON.stringify(["build-host", "nas"])) fail(`the names of the SSH config are ${JSON.stringify(names)}`);
+    if (!(await p.text("#host-install"))?.includes("Linux")) fail("no Linux installation notice before Connect");
     await p.shot(join(ctx.out, "dialog.png"));
 
     p.step = "a bad host";
@@ -109,16 +110,36 @@ export default async function hosts(ctx) {
 
   p = await launch({ w: 1280, h: 800, headed: ctx.headed });
   try {
+    p.step = "SSH disabled without a Linux helper";
+    await p.nav(ctx.with({ theme: "dark" }, await ctx.scenario("ssh-no-bundle")));
+    if (!(await p.waitReady())) return { failures: [...failures, "no local map without a Linux helper"], notes };
+    await command(p, "ssh");
+    if (!(await p.visible('#commands-list [aria-disabled="true"]')) || (await p.visible(".host-dialog"))) fail("Enter opened a disabled SSH action");
+    await p.key("Escape");
+    await p.key("h");
+    if (!(await until(() => p.visible(".home-hosts button:disabled"), { timeout: 2000 }))) fail("no disabled SSH action on Home");
+    if (await p.js("performance.getEntriesByType('resource').some(r => /\\/api\\/v1\\/(sources|ssh|trees)/.test(r.name))")) fail("a disabled action sent a host request");
+    await p.shot(join(ctx.out, "ssh-disabled.png"));
+
+    p.step = "a matching Linux helper";
+    const installation = await ctx.scenario("ssh-install");
+    const installingId = await hostId(ctx.origin, "ssh-install");
+    await p.nav(`${ctx.with({ theme: "light" }, installation)}#@${installingId}/`);
+    if (!(await until(async () => /Installing Atlas Maior/.test((await sheetText(p)) ?? ""), { timeout: 5000 }))) fail("no installation step");
+    if (await p.visible("#rescan")) fail("Rescan during installation");
+    await p.shot(join(ctx.out, "installing.png"));
+    if (!(await p.waitReady(10000))) fail("no map after installation");
+
     p.step = "a problem sheet";
     const url = await ctx.scenario("ssh-missing");
     const id = await hostId(ctx.origin, "ssh-missing");
     await p.nav(`${ctx.with({ theme: "dark" }, url)}#@${id}/`);
     await until(async () => /Not installed/i.test((await sheetText(p)) ?? ""), { timeout: 8000 });
     const text = (await sheetText(p)) ?? "";
-    for (const part of ["Atlas Maior is not installed on build-host.", "scripts/install-remote.sh build-host", "Connect again", "Back to this computer"]) {
+    for (const part of ["Atlas Maior is not installed on build-host.", "Connect again", "Back to this computer"]) {
       if (!text.includes(part)) fail(`the sheet of missing has no "${part}": ${JSON.stringify(text)}`);
     }
-    if (!(await p.visible(".hs-command .icon-button"))) fail("no Copy button by the command");
+    if (await p.visible("#host-sheet code")) fail("the failure offered an installation command");
     if (await p.visible("#rescan")) fail("Rescan is in the top bar of the connection sheet");
     if (await p.js(`document.querySelector('.map-surface canvas')?.width > 10 && !document.getElementById('host-sheet').hidden && document.getElementById('app').dataset.tree === 'shown'`)) fail("a map under the problem sheet");
     await p.shot(join(ctx.out, "missing.png"));
@@ -146,7 +167,7 @@ export default async function hosts(ctx) {
     for (const part of ["OpenSSH Client", "Optional features", "Connect again", "Back to this computer"]) {
       if (!text.includes(part)) fail(`Windows recovery is missing "${part}": ${JSON.stringify(text)}`);
     }
-    if (await p.visible(".hs-command .icon-button")) fail("a missing client offered a host installation command");
+    if (await p.visible("#host-sheet code")) fail("a missing client offered a host installation command");
     await p.shot(join(ctx.out, "client-missing.png"));
     for (const e of errorsOf(p)) fail(`${e.kind} ${e.text?.slice(0, 160) ?? e.status}`);
   } finally {

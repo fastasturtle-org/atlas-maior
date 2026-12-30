@@ -1,7 +1,10 @@
 import { ApiError } from "./errors.ts";
 
-/** The steps of a host tree: the ssh connection, the check of Atlas Maior there, a map, or a problem. */
-export type RemoteState = "connecting" | "checking" | "ready" | "failed";
+export type RemoteState = "connecting" | "installing" | "checking" | "ready" | "failed";
+
+export function hostBusy(state: RemoteState | "gone"): boolean {
+  return state === "connecting" || state === "installing" || state === "checking";
+}
 
 export type RemoteProblem = "client_missing" | "missing" | "version" | "auth" | "host_key" | "unreachable" | "timeout" | "dropped";
 
@@ -15,8 +18,6 @@ export interface RemoteStatus {
   message: string;
   /** The version of Atlas Maior on this computer, for a problem of the version. */
   localVersion: string | null;
-  /** The command that installs Atlas Maior on the host, for `missing` and `version`. */
-  command: string | null;
 }
 
 /** An open host of `GET sources`. */
@@ -42,7 +43,6 @@ export interface WireRemote {
   problem?: RemoteProblem | null;
   message?: string | null;
   local_version?: string | null;
-  command?: string | null;
 }
 
 export interface WireSource {
@@ -62,7 +62,6 @@ export function toRemote(r: WireRemote): RemoteStatus {
     problem: r.problem ?? null,
     message: r.message ?? "",
     localVersion: r.local_version ?? null,
-    command: r.command ?? null,
   };
 }
 

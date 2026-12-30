@@ -27,7 +27,7 @@ const CHECKS = {
   named: "map names and index, row hover without a repaint, same-name folders, keyboard focus and browsing all items",
   matches: "recognized items, rule switches and navigation leave marks alone in all three access modes (mock only)",
   climb: "Up and Down along the trail: the selection moves, the path line and the plate follow, nothing moves; each level of the path line shows its size on pointer and focus",
-  hosts: "SSH hosts (mock only): the dialog and a refusal, Connect, the sheet, the host before the path, Back, Go to, Close, a problem with Copy, a phone, the delete text",
+  hosts: "SSH hosts (mock only): unavailable build, Connect, helper installation, host identity, Back, Go to, Close, a failure, a phone, the delete text",
   keys: "shortcuts in other layouts: the Russian L and Mod+K act, a Russian letter goes into Find, the Dvorak n on the place of L does nothing",
   home: "Home and the live scan, selection, zoom, theme, native snapshots, SSH and phone (mock only)",
   "drive-marks": "Windows drive ownership, selection, M, row actions and single-child folders (mock only)",

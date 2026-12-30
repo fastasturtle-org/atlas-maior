@@ -7,7 +7,7 @@ import { safeText } from "../format/names.ts";
 import { currentDriveReview, driveReviewTarget, reviewableDriveFolder } from "../model/drivereview.ts";
 import { nativePath } from "../model/platform.ts";
 import { placeState, setMove } from "../model/setstate.ts";
-import { DELETE_OFF_TEXT, markRefusal, outcomeKey, reviewPhase, WAIT_TEXT } from "../views/setmodel.ts";
+import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
 import { anyDeleteRuns, deleteRuns, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 
@@ -301,7 +301,7 @@ export class SetActions {
     if (!canReview(state.status)) {
       if (tell && !this.offTold) {
         this.offTold = true;
-        this.host.notify(DELETE_OFF_TEXT);
+        this.host.notify(reviewUnavailable(state.status));
       }
       return false;
     }

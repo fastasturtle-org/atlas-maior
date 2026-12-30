@@ -1,38 +1,30 @@
+import { hostBusy } from "../api/hosts.ts";
 import type { Controller } from "../app/controller.ts";
 import { safeText } from "../format/names.ts";
 import { hostSheetModel } from "../model/hosts.ts";
 import { hostName, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
-import { icon } from "./icons.ts";
 
 /**
  * The connection sheet of a host tree: in the map frame, in the place and the
- * type of the title block of a first scan. The step while it connects; the
- * problem, the command with Copy, "Connect again" and "Back to this computer".
+ * type of the title block of a first scan. "Back to this computer" leaves
+ * the connection open. "Connect again" is only for a failed connection.
  */
 export function mountHostSheet(pane: HTMLElement, store: Store<AppState>, controller: Controller): void {
   const label = el("p", { class: "tb-label" });
   const name = el("h1", { class: "tb-name" });
   const folder = el("p", { class: "tb-folder hs-folder" });
   const rule = el("div", { class: "tb-rule hs-rule", attrs: { "aria-hidden": "true" } }, el("span", { class: "hs-rule-run" }));
-  const step = el("p", { class: "tb-estimate hs-step" });
-  const note = el("p", { class: "tb-note is-error hs-message" });
-  const code = el("code", { class: "hs-code" });
-  const copy = el("button", { class: "icon-button", title: "Copy the command", attrs: { type: "button", "aria-label": "Copy the command" } }, icon("copy"));
-  const command = el("p", { class: "host-command hs-command" }, code, copy);
-  const commandNote = el("p", { class: "tb-note hs-command-note" });
+  const step = el("p", { class: "tb-estimate hs-step", attrs: { role: "status" } });
+  const note = el("p", { class: "tb-note is-error hs-message", attrs: { role: "status" } });
   const again = el("button", { class: "tb-action", text: "Connect again", attrs: { type: "button" } });
   const back = el("button", { class: "tb-action", text: "Back to this computer", attrs: { type: "button" } });
   const actions = el("p", { class: "tb-row hs-actions" }, again, back);
-  const box = el("div", { class: "tb-box" }, label, name, folder, rule, step, note, command, commandNote, actions);
+  const box = el("div", { class: "tb-box" }, label, name, folder, rule, step, note, actions);
   const sheet = el("section", { class: "title-block host-sheet", attrs: { id: "host-sheet", "aria-label": "Connection", hidden: "" } }, box);
   pane.append(sheet);
 
-  copy.addEventListener("click", () => {
-    const text = hostSheetModel(store.get())?.command;
-    if (text) void controller.copyText(text, "Command copied. It runs only when you run it.");
-  });
   again.addEventListener("click", () => void controller.hosts.reconnect());
   back.addEventListener("click", () => controller.hosts.back());
 
@@ -41,7 +33,7 @@ export function mountHostSheet(pane: HTMLElement, store: Store<AppState>, contro
     sheet.hidden = model === null;
     if (!model) return;
     sheet.dataset.kind = model.kind;
-    const busy = model.kind === "connecting" || model.kind === "checking";
+    const busy = hostBusy(model.kind);
     sheet.setAttribute("aria-busy", String(busy));
     setText(label, model.label);
     setText(name, safeText(model.host));
@@ -49,14 +41,10 @@ export function mountHostSheet(pane: HTMLElement, store: Store<AppState>, contro
     setText(folder, safeText(model.folder));
     folder.hidden = model.folder === "";
     rule.hidden = !busy;
-    setText(step, model.step);
+    setText(step, safeText(model.step));
     step.hidden = model.step === "";
-    setText(note, model.message);
+    setText(note, safeText(model.message));
     note.hidden = model.message === "";
-    setText(code, model.command ?? "");
-    command.hidden = model.command === null;
-    setText(commandNote, model.commandNote);
-    commandNote.hidden = model.commandNote === "";
     again.hidden = !model.actions.includes("reconnect");
     back.hidden = !model.actions.includes("back");
   };

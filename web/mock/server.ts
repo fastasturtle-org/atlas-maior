@@ -31,6 +31,7 @@ export interface MockServerOptions {
   /** Scan numbers that fail instead of giving a tree. */
   failingScans?: readonly number[];
   system?: ScanSystem;
+  sshBundleMissing?: boolean;
   firstReadErrors?: { count: number; denied?: number; items: ReadError[] };
   onReveal?: (path: string) => void;
   /** As a server on Linux: no Reveal. */
@@ -869,7 +870,7 @@ export class MockServer {
           ? { finished_unix_ms: this.startedAt - this.options.shape.agoMs, named: this.now() - this.startedAt >= this.options.shape.namesMs }
           : null,
       last_scan_saved: this.shapeSaved,
-      ...(this.hosts ? { ssh_sources: true } : {}),
+      ...(this.options.sshBundleMissing ? { ssh_sources: false, ssh_bundle_missing: true } : this.hosts ? { ssh_sources: true } : {}),
     };
   }
 

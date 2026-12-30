@@ -34,7 +34,11 @@ export function mountHostDialog(root: HTMLElement, store: Store<AppState>, contr
   const choices = el("p", { class: "host-choices" });
   const error = el("p", { class: "host-error", attrs: { role: "alert" } });
   const cancel = el("button", { class: "button is-quiet", text: "Cancel", attrs: { type: "button" } });
-  const connect = el("button", { class: "button is-solid", text: "Connect", attrs: { type: "submit" } });
+  const connect = el("button", { class: "button is-solid", text: "Connect", attrs: { type: "submit", "aria-describedby": "host-install" } });
+  const install = el("p", {
+    class: "host-install", attrs: { id: "host-install" },
+    text: "On Linux, Connect copies a matching version of Atlas Maior to your home folder (~) if needed. No sudo or compiler required.",
+  });
   const form = el(
     "form",
     { class: "host-form", attrs: { novalidate: "" } },
@@ -43,12 +47,13 @@ export function mountHostDialog(root: HTMLElement, store: Store<AppState>, contr
     choices,
     el("label", { class: "host-label", text: "Folder", attrs: { for: "host-path" } }),
     pathInput,
+    install,
     error,
     el("footer", { class: "review-actions" }, cancel, connect),
   );
   const box = el(
     "section",
-    { class: "review host-dialog", attrs: { role: "dialog", "aria-modal": "true", "aria-labelledby": "host-title", tabindex: "-1" } },
+    { class: "review host-dialog", attrs: { role: "dialog", "aria-modal": "true", "aria-labelledby": "host-title", "aria-describedby": "host-install", tabindex: "-1" } },
     el("header", { class: "review-head" }, el("h2", { class: "review-title", text: "Open SSH host", attrs: { id: "host-title" } }), close),
     form,
   );
@@ -107,6 +112,8 @@ export function mountHostDialog(root: HTMLElement, store: Store<AppState>, contr
     }
     setText(error, dialog.error ?? "");
     error.hidden = dialog.error === null;
+    hostInput.readOnly = pathInput.readOnly = dialog.busy;
+    choices.inert = dialog.busy;
     connect.disabled = dialog.busy;
     setText(connect, dialog.busy ? "Connecting…" : "Connect");
     box.setAttribute("aria-busy", String(dialog.busy));

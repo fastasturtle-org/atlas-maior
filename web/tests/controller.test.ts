@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOSTILE_NAMES } from "../mock/scenarios.ts";
 import { generateTree, type MockNode } from "../mock/tree.ts";
 import { ApiError } from "../src/api/errors.ts";
-import { Kind } from "../src/api/types.ts";
+import { Kind, type ScanStatus } from "../src/api/types.ts";
 import { CHILDREN_PAGE, Controller, DEFAULT_TIMING, keptChildren, type HashHistory } from "../src/app/controller.ts";
 import { BuildWatch } from "../src/app/build.ts";
 import { keyTarget } from "../src/model/keytarget.ts";
@@ -199,6 +199,7 @@ describe("Controller start", () => {
   it("ends access on a background refusal even when the host list normally ignores errors", async () => {
     const api = new ApiClient({ token: "expired", fetch: async () => new Response(null, { status: 403 }) });
     const store = createStore(initialState("light"));
+    store.update({ status: { sshSources: true } as ScanStatus });
     const c = new Controller(api, store, { hash: () => "", push: vi.fn(), replace: vi.fn() });
     controllers.push(c);
     await c.hosts.loadSources();

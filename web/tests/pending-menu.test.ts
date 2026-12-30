@@ -60,7 +60,7 @@ describe("while a map menu is loading", () => {
   });
 
   it("does not cover a host dialog or a list of recognized items", async () => {
-    const host = pending();
+    const host = pending({ status: { sshSources: true } as AppState["status"] });
     host.controller.hosts.openDialog();
     await host.finish();
     expect(host.store.get().hostDialog?.names).toEqual(["test-host"]);

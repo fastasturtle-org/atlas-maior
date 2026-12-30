@@ -145,6 +145,7 @@ export class ApiClient {
       shape: s.shape ? { finishedUnixMs: s.shape.finished_unix_ms, named: s.shape.named } : null,
       lastScanSaved: s.last_scan_saved ?? false,
       sshSources: s.ssh_sources ?? false,
+      ...(this.tree === null && s.ssh_bundle_missing === true ? { sshBundleMissing: true } : {}),
       remote: s.remote ? toRemote(s.remote) : null,
     };
   }
@@ -556,6 +557,7 @@ interface WireStatus {
   shape?: { finished_unix_ms: number; named: boolean } | null;
   last_scan_saved?: boolean;
   ssh_sources?: boolean;
+  ssh_bundle_missing?: boolean;
   remote?: WireRemote;
 }
 

@@ -13,7 +13,7 @@ import { mountScanAccess, scanAccess } from "../src/views/scanaccess.ts";
 import { titleBlockModel } from "../src/views/titleblock.ts";
 import { makeServer } from "./helpers.ts";
 
-const remote: RemoteStatus = { host: "studio", path: "/demo", state: "ready", command: null, localVersion: null, message: "", problem: null };
+const remote: RemoteStatus = { host: "studio", path: "/demo", state: "ready", localVersion: null, message: "", problem: null };
 
 function partial(system: ScanSystem = "macOS"): ScanStatus {
   const rootPath = system === "Windows" ? "C:/Studio" : "/demo";

@@ -7,7 +7,7 @@ import type { Scheme } from "../theme/inputs.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { ariaShortcut, shortcutLabel, type Action } from "./keys.ts";
-import { DELETE_OFF_TEXT, deleteOutcome, outcomeText } from "./setmodel.ts";
+import { deleteOutcome, outcomeText, reviewUnavailable } from "./setmodel.ts";
 
 /**
  * One tab of the rail. A tab is quiet when its sheet has nothing to show:
@@ -42,7 +42,7 @@ function diskSum(state: AppState): string {
 function setSum(state: AppState): { sum: string; sign: boolean; quiet: RailTab["quiet"]; about: string } {
   const status = state.phase === "no-token" ? null : state.status;
   if (!status) return { sum: "", sign: false, quiet: "empty", about: "" };
-  if (!canReview(status)) return { sum: "off", sign: false, quiet: "off", about: DELETE_OFF_TEXT };
+  if (!canReview(status)) return { sum: "off", sign: false, quiet: "off", about: reviewUnavailable(status) };
   if (state.setDeletion?.phase === "removing") return { sum: "deleting", sign: true, quiet: null, about: "The marked items are being deleted." };
   const outcome = deleteOutcome(state.setDeletion, status.rootPath, status.state === "scanning");
   if (outcome) return { sum: outcome.sum, sign: outcome.left.size > 0, quiet: null, about: outcomeText(outcome) };

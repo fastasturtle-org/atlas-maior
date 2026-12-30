@@ -33,7 +33,7 @@ describe("Rescan in the top row", () => {
     store.update({ status });
     expect(rescan.disabled).toBe(false);
     // A host tree that connects: the connection sheet has no Rescan.
-    const remote = { host: "build-host", path: "~", state: "connecting" as const, problem: null, message: "", localVersion: null, command: null };
+    const remote = { host: "build-host", path: "~", state: "connecting" as const, problem: null, message: "", localVersion: null };
     store.update({ tree: "h-0123456789", phase: "waiting", status: null, remote });
     expect(rescan.hidden).toBe(true);
     store.update({ phase: "ready", status, remote: { ...remote, state: "ready" } });

@@ -300,8 +300,9 @@ export function hasTree(state: AppState): boolean {
 }
 
 /** "Open SSH host…" is offered: this computer's server can open hosts (a host tree is one of them). */
-export function canOpenHosts(state: Pick<AppState, "tree" | "status">): boolean {
-  return state.tree !== null || state.status?.sshSources === true;
+export function canOpenHosts(state: Pick<AppState, "tree" | "status" | "remote">): boolean {
+  if (state.tree !== null) return !!state.remote && state.remote.state !== "gone";
+  return state.status?.sshSources === true && !state.status.sshBundleMissing;
 }
 
 /** The host of a host tree, for the texts that name it; null on the local tree. */

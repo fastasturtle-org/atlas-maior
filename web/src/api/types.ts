@@ -113,6 +113,8 @@ export interface ScanStatus {
   lastScanSaved?: boolean;
   /** This computer's server can open SSH hosts (only in the status of the local tree). */
   sshSources?: boolean;
+  /** A local build without an embedded Linux helper. Other modes omit this. */
+  sshBundleMissing?: boolean;
   /** The connection of a host tree; null or absent on the local tree. */
   remote?: RemoteStatus | null;
 }

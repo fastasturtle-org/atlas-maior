@@ -173,8 +173,13 @@ export function mountHome(page: HTMLElement, store: Store<AppState>, controller:
     const key = JSON.stringify(moves);
     if (hostKey !== key) {
       hostKey = key;
-      hosts.replaceChildren(...moves.map((m) => action(safeText(m.label), m.kind === "back" ? "back" : "host",
-        () => controller.hosts.run(m))));
+      hosts.replaceChildren(...moves.map((m) => {
+        const button = action(safeText(m.label), m.kind === "back" ? "back" : "host", () => controller.hosts.run(m));
+        if (!m.disabled) return button;
+        button.disabled = true;
+        button.setAttribute("aria-describedby", "home-ssh-note");
+        return el("div", {}, button, el("span", { class: "home-detail", text: m.detail, attrs: { id: "home-ssh-note" } }));
+      }));
     }
     if (refreshed || entering || enabled !== wasSafe) {
       for (const group of [commands, hosts, lists]) group.inert = !enabled;

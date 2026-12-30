@@ -8,7 +8,7 @@ import { ItemDelete } from "./delete.ts";
 import { SetActions, type NoticeAction } from "./deleteset.ts";
 import { RulesActions } from "./rules.ts";
 import { HostActions } from "./hosts.ts";
-import type { RemoteStatus } from "../api/hosts.ts";
+import { hostBusy, type RemoteStatus } from "../api/hosts.ts";
 import { NO_RULES } from "../api/rules.ts";
 import { SEARCH_LIMIT } from "./search.ts";
 import { createPalette } from "../colors/palette.ts";
@@ -350,13 +350,13 @@ export class Controller {
   private hostWaits(remote: RemoteStatus | null): void {
     const state = this.store.get();
     if (state.tree === null) return;
-    this.waitDelay = remote && (remote.state === "connecting" || remote.state === "checking") ? this.timing.pollWaitingMs : this.timing.pollIdleMs;
+    this.waitDelay = remote && hostBusy(remote.state) ? this.timing.pollWaitingMs : this.timing.pollIdleMs;
     if (state.status !== null) {
       this.stop();
       this.go(state.tree);
       return;
     }
-    const view = remote ?? { host: state.remote?.host ?? "", path: state.remote?.path ?? "", state: "gone" as const, problem: null, message: "", localVersion: null, command: null };
+    const view = remote ?? { host: state.remote?.host ?? "", path: state.remote?.path ?? "", state: "gone" as const, problem: null, message: "", localVersion: null };
     this.store.update({ phase: "waiting", remote: view, error: null });
   }
 
@@ -1648,7 +1648,7 @@ function isRemoteDown(e: ApiError): boolean {
 
 /** The sheet of a host whose requests fail with 502 before its status says so. */
 function droppedRemote(remote: RemoteStatus | { host: string; path: string }, e: ApiError): RemoteStatus {
-  return { host: remote.host, path: remote.path, state: "failed", problem: e.code === "remote_timeout" ? "timeout" : "dropped", message: "", localVersion: null, command: null };
+  return { host: remote.host, path: remote.path, state: "failed", problem: e.code === "remote_timeout" ? "timeout" : "dropped", message: "", localVersion: null };
 }
 
 /** The value of a promise if it settles within `ms`. */

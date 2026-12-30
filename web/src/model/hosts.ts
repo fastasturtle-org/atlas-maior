@@ -1,6 +1,6 @@
 import type { RemoteProblem } from "../api/hosts.ts";
 import { safeText } from "../format/names.ts";
-import type { AppState, RemoteView } from "../state/app-state.ts";
+import { canOpenHosts, type AppState, type RemoteView } from "../state/app-state.ts";
 
 /** A refusal of "Open SSH host" in plain words, by the error code of the server; null for a code that is not a refusal. */
 export function refusalText(code: string): string | null {
@@ -56,11 +56,11 @@ export type HostSheetAction = "reconnect" | "back";
 
 /**
  * The connection sheet of a host tree that is not ready: in the map frame, as
- * the title block of a first scan. A step while it connects; the problem, the
- * command that helps and "Connect again" when it failed.
+ * the title block of a first scan. An installation step appears only when
+ * the server needs to copy a matching helper.
  */
 export interface HostSheetModel {
-  kind: "connecting" | "checking" | "failed" | "gone";
+  kind: Exclude<RemoteView["state"], "ready">;
   label: string;
   host: string;
   /** "Folder ~/work", or empty. */
@@ -68,9 +68,6 @@ export interface HostSheetModel {
   /** "Connecting to build-host…", or empty after a failure. */
   step: string;
   message: string;
-  command: string | null;
-  /** Under the command: where to run it. */
-  commandNote: string;
   actions: HostSheetAction[];
 }
 
@@ -88,10 +85,12 @@ export function hostWaiting(state: Pick<AppState, "tree" | "remote">): boolean {
 function sheetOf(remote: RemoteView): HostSheetModel {
   const host = remote.host;
   const folder = remote.path ? `Folder ${remote.path}` : "";
-  const base = { host, folder, command: null, commandNote: "", message: "" };
+  const base = { host, folder, message: "" };
   switch (remote.state) {
     case "connecting":
       return { ...base, kind: "connecting", label: "Connecting", step: `Connecting to ${host}…`, actions: ["back"] };
+    case "installing":
+      return { ...base, kind: "installing", label: "Installing", step: `Installing Atlas Maior on ${host}…`, actions: ["back"] };
     case "checking":
       return { ...base, kind: "checking", label: "Checking", step: `Checking Atlas Maior on ${host}…`, actions: ["back"] };
     case "gone":
@@ -106,15 +105,12 @@ function sheetOf(remote: RemoteView): HostSheetModel {
       };
     default: {
       const problem = remote.problem ?? "unreachable";
-      const command = (problem === "missing" || problem === "version") && remote.command ? remote.command : null;
       return {
         ...base,
         kind: "failed",
         label: PROBLEM_LABEL[problem],
         step: "",
         message: remote.message.trim() || problemText(problem, host),
-        command,
-        commandNote: command ? "For a Linux host, run this from the source folder in a shell with rsync. Then connect again." : "",
         actions: ["reconnect", "back"],
       };
     }
@@ -132,19 +128,25 @@ export interface HostMove {
   label: string;
   /** The tree of "go". */
   id: string | null;
-  /** The folder of "go", for the second column. */
+  /** The folder of "go" or a short explanation for an unavailable action. */
   detail: string;
+  disabled?: boolean;
 }
 
-/** The host commands of the page: none unless this computer's server can open hosts. */
+/** Only local builds missing the helper explain an unavailable SSH action. */
 export function hostMoves(state: Pick<AppState, "tree" | "remote" | "status" | "hosts">): HostMove[] {
-  if (state.tree === null && state.status?.sshSources !== true) return [];
-  const moves: HostMove[] = [{ kind: "open", label: "Open SSH host…", id: null, detail: "" }];
+  const open: HostMove = { kind: "open", label: "Open SSH host…", id: null, detail: "" };
+  if (state.tree === null && state.status?.sshBundleMissing) {
+    return [{ ...open, disabled: true, detail: "This build has no Linux helper." }];
+  }
+  const enabled = canOpenHosts(state);
+  const moves: HostMove[] = enabled ? [open] : [];
   if (state.tree !== null) {
     moves.push({ kind: "back", label: "Back to this computer", id: null, detail: "" });
     const remote = state.remote;
     if (remote && remote.state !== "gone" && remote.host !== "") moves.push({ kind: "close", label: `Close ${remote.host}`, id: state.tree, detail: "" });
   }
+  if (!enabled) return moves;
   for (const h of state.hosts) {
     if (h.id !== state.tree) moves.push({ kind: "go", label: `Go to ${h.host}`, id: h.id, detail: h.path });
   }

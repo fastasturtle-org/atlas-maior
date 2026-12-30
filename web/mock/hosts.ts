@@ -5,10 +5,11 @@ import type { MockRequest, MockResponse, MockServer } from "./server.ts";
  * SSH hosts of a local mock server (spec ssh-source and map-api): the routes
  * `sources`, `sources/open`, `sources/close`, `ssh/hosts`, and each host tree
  * under `trees/<id>/`, served by a mock server of its own with the same code.
- * The connection is simulated by time: connecting, checking, then ready or a problem.
+ * The simulated connection can install a helper before checking the host.
  */
 export interface MockHostPlan {
   connectMs: number;
+  installMs?: number;
   checkMs: number;
   /** The connection fails: auth, host_key, unreachable and timeout after connecting; missing and version after the check. */
   problem?: Exclude<RemoteProblem, "dropped">;
@@ -96,9 +97,11 @@ class MockHost {
     if (t < plan.connectMs) return { state: "connecting", problem: null };
     const early = plan.problem === "client_missing" || plan.problem === "auth" || plan.problem === "host_key" || plan.problem === "unreachable" || plan.problem === "timeout";
     if (plan.problem && early) return { state: "failed", problem: plan.problem };
-    if (t < plan.connectMs + plan.checkMs) return { state: "checking", problem: null };
+    const installed = plan.connectMs + (plan.installMs ?? 0);
+    if (t < installed) return { state: "installing", problem: null };
+    if (t < installed + plan.checkMs) return { state: "checking", problem: null };
     if (plan.problem) return { state: "failed", problem: plan.problem };
-    if (plan.dropAfterMs !== undefined && !this.dropped && t >= plan.connectMs + plan.checkMs + plan.dropAfterMs) {
+    if (plan.dropAfterMs !== undefined && !this.dropped && t >= installed + plan.checkMs + plan.dropAfterMs) {
       this.dropped = true;
       this.failedSince = this.hosts.now();
       return { state: "failed", problem: "dropped" };
@@ -114,7 +117,6 @@ class MockHost {
 
   remote(): Record<string, unknown> {
     const { state, problem } = this.state();
-    const command = problem === "missing" || problem === "version" ? `scripts/install-remote.sh ${this.host}` : null;
     return {
       host: this.host,
       path: this.path,
@@ -122,7 +124,7 @@ class MockHost {
       problem,
       message: problem ? problemMessage(problem, this.host) : "",
       local_version: LOCAL_VERSION,
-      command,
+      command: null,
     };
   }
 }

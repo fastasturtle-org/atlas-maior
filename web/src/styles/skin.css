@@ -1655,10 +1655,6 @@ button.key-row:hover .key-name {
   }
 }
 
-.hs-command-note {
-  color: var(--c-text-3);
-}
-
 /* "Open SSH host" */
 
 .host-label {
@@ -1687,6 +1683,12 @@ button.key-row:hover .key-name {
   color: var(--c-text);
   font-size: var(--fs-13);
   font-weight: var(--fw-medium);
+}
+
+.host-install {
+  color: var(--c-text-2);
+  font-size: var(--fs-13);
+  line-height: 1.4;
 }
 
 /* The host before the path line: in the sans of the line, a step quieter than the folders. */
@@ -1747,7 +1749,7 @@ button.key-row:hover .key-name {
   font-size: var(--fs-13);
 }
 
-.menu-item:hover,
+.menu-item:hover:not(:disabled),
 .menu-item:focus-visible,
 .commands-item[aria-selected="true"] {
   background: var(--c-control-hover);
@@ -1758,6 +1760,11 @@ button.key-row:hover .key-name {
   color: var(--c-text-2);
 }
 
+.menu-item:disabled,
+.commands-item[aria-disabled="true"] {
+  cursor: default;
+  color: var(--c-text-disabled);
+}
 
 
 .chain-row {
@@ -1982,6 +1989,7 @@ button.key-row:hover .key-name {
   font-weight: var(--fw-medium);
 }
 
+.menu-detail,
 .commands-detail {
   color: var(--c-text-2);
   font-size: var(--fs-12);
@@ -2049,8 +2057,7 @@ button.key-row:hover .key-name {
 }
 
 /* A command stays in the sans (three type styles); a hairline box sets it apart. */
-.cross-option,
-.host-command code {
+.cross-option {
   padding: 0 4px;
   border: var(--hairline) solid var(--c-hairline);
   border-radius: 3px;

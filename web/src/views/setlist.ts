@@ -12,7 +12,7 @@ import { anyDeleteRuns, hostName, isScanning, type AppState } from "../state/app
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { causeLine, deleteOutcome, DELETE_OFF_TEXT, EMPTY_SET_TEXT, REVIEW_ONLY_TEXT, reviewPhase, LARGE_BYTES, MANY_FILES, type DeleteOutcome, type ReviewPhase } from "./setmodel.ts";
+import { causeLine, deleteOutcome, EMPTY_SET_TEXT, REVIEW_ONLY_TEXT, reviewPhase, reviewUnavailable, LARGE_BYTES, MANY_FILES, type DeleteOutcome, type ReviewPhase } from "./setmodel.ts";
 import { placeSign } from "./setsign.ts";
 import { mapReference, NO_REFERENCE } from "./sheetframe.ts";
 import { cutNames, cutSpan, keepNamesCut } from "./midcut.ts";
@@ -208,7 +208,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
 /** Why sheet II has no place to show: delete off, or an empty set; its one home is the column of the list. */
 export function setSheetNote(state: Pick<AppState, "sheet" | "phase" | "status" | "deleteSet">): string | null {
   if (state.sheet !== "set" || state.phase !== "ready" || !state.status) return null;
-  if (!canReview(state.status)) return DELETE_OFF_TEXT;
+  if (!canReview(state.status)) return reviewUnavailable(state.status);
   const places = state.deleteSet ? state.deleteSet.places : state.status.set?.places;
   if (!state.status.deleteEnabled) return places === 0 ? `${REVIEW_ONLY_TEXT} Press M to mark an item.` : REVIEW_ONLY_TEXT;
   return places === 0 ? EMPTY_SET_TEXT : null;

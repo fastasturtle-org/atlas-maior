@@ -26,6 +26,7 @@ export interface Command {
   icon: IconName;
   shortcut: Action | null;
   section: "Actions" | "Go to" | "On this map" | "On this disk";
+  disabled?: boolean;
   run: () => void;
   /** The cells of the row, when it is not icon, label, detail and key. */
   cells?: () => Node[];
@@ -208,6 +209,7 @@ function hostCommands(state: AppState, controller: Controller): Command[] {
     id: move.kind === "go" ? `host:${move.id}` : `host-${move.kind}`,
     label: safeText(move.label),
     detail: safeText(move.detail),
+    disabled: move.disabled,
     icon: HOST_ICONS[move.kind],
     shortcut: null,
     section: "Actions",
@@ -315,7 +317,7 @@ export function mountCommands(
   const close = () => controller.setCommandsOpen(false);
   const run = (i: number) => {
     const command = shown[i];
-    if (!command) return;
+    if (!command || command.disabled) return;
     if (command.section !== "Actions") opener = mapFocusTarget(root.ownerDocument) ?? opener;
     close();
     command.run();
@@ -355,6 +357,7 @@ export function mountCommands(
         el("span", { class: "commands-detail", text: command.detail }),
         el("kbd", { class: "menu-key", text: command.shortcut ? shortcutLabel(command.shortcut, mac) : "" }),
       );
+      if (command.disabled) option.setAttribute("aria-disabled", "true");
       if (command.cells) {
         option.classList.add("commands-found");
         option.replaceChildren(...command.cells());
@@ -399,7 +402,8 @@ export function mountCommands(
     // Saving a preview can finish after the map and its commands are already visible.
     if (state.commandsOpen && prev.commandsOpen &&
         (state.deleteSet !== prev.deleteSet || state.selection !== prev.selection || state.hosts !== prev.hosts ||
-         state.layout !== prev.layout || state.status?.lastScanSaved !== prev.status?.lastScanSaved)) renderList(true);
+         state.layout !== prev.layout || state.status?.lastScanSaved !== prev.status?.lastScanSaved ||
+         state.status?.sshSources !== prev.status?.sshSources || state.status?.sshBundleMissing !== prev.status?.sshBundleMissing)) renderList(true);
     if (state.commandsOpen === prev.commandsOpen) return;
     root.hidden = !state.commandsOpen;
     search.reset();

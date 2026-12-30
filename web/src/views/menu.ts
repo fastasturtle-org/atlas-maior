@@ -16,6 +16,7 @@ export interface MenuItem {
   /** Shown in the shortcut column. */
   shortcut: Action | null;
   disabled?: boolean;
+  detail?: string;
   run: () => void;
 }
 
@@ -57,6 +58,8 @@ export function moreItems(context: MoreContext, controller: Controller): MenuIte
     ...hostMoves(state).map(
       (move): MenuItem => ({
         label: safeText(move.label),
+        disabled: move.disabled,
+        detail: move.disabled ? move.detail : undefined,
         icon: move.kind === "back" ? "back" : move.kind === "close" ? "close" : "host",
         shortcut: null,
         run: done(() => controller.hosts.run(move)),
@@ -169,7 +172,8 @@ export function mountMenu(
     ) {
       chain.repaint(state);
     }
-    if (state.menu === prev.menu) return;
+    if (state.menu === prev.menu && !(state.menu?.kind === "more" &&
+        (state.status?.sshSources !== prev.status?.sshSources || state.status?.sshBundleMissing !== prev.status?.sshBundleMissing))) return;
     const menu = state.menu;
     if (!menu) {
       // Asked before the rows go: a removed row takes the key with it.
@@ -186,13 +190,14 @@ export function mountMenu(
     }
     box.classList.remove("is-chain");
     box.classList.toggle("is-more", menu.kind === "more");
-    opener = document.activeElement;
+    if (!prev.menu) opener = document.activeElement;
     const buttons = menuItems(menu, controller, { state, toggleTheme }).map((item) => {
       const button = el(
         "button",
         { class: "menu-item", attrs: { type: "button", role: "menuitem" } },
         el("span", { class: "menu-icon" }, item.icon ? icon(item.icon) : null),
         el("span", { class: "menu-label", text: item.label }),
+        item.detail && el("span", { class: "menu-detail", text: item.detail }),
         el("kbd", { class: "menu-key", text: item.shortcut ? shortcutLabel(item.shortcut, mac) : "" }),
       );
       button.disabled = item.disabled ?? false;

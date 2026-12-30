@@ -25,18 +25,22 @@ export class HostActions {
     private readonly host: HostsHost,
   ) {
     store.subscribe((state, prev) => {
+      if (!canOpenHosts(state)) {
+        if (state.hostDialog) this.closeDialog();
+        return;
+      }
       const opened = (state.commandsOpen && !prev.commandsOpen) || (state.menu?.kind === "more" && prev.menu?.kind !== "more") ||
         (state.homeOpen && !prev.homeOpen);
-      const offered = canOpenHosts(state) && !canOpenHosts(prev);
-      if ((opened && canOpenHosts(state)) || offered) void this.loadSources();
+      if (opened || !canOpenHosts(prev)) void this.loadSources();
     });
   }
 
   /** The open hosts, for "Go to <host>". A server without hosts has none. */
   async loadSources(): Promise<void> {
+    if (!canOpenHosts(this.store.get())) return;
     try {
       const hosts = await this.api.sources();
-      this.store.update({ hosts });
+      if (canOpenHosts(this.store.get())) this.store.update({ hosts });
     } catch {
       // A server without the route, or a moment without connection: the commands keep the list they had.
     }
@@ -44,6 +48,7 @@ export class HostActions {
 
   /** A command of hostMoves. */
   run(move: HostMove): void {
+    if (move.disabled) return;
     if (move.kind === "open") this.openDialog();
     else if (move.kind === "back") this.back();
     else if (move.kind === "close") void this.close();
@@ -51,6 +56,7 @@ export class HostActions {
   }
 
   openDialog(): void {
+    if (!canOpenHosts(this.store.get()) || this.store.get().hostDialog) return;
     this.store.update({ hostDialog: { names: [], busy: false, error: null }, commandsOpen: false, menu: null });
     const asked = ++this.asked;
     this.api.sshHosts().then(
@@ -69,21 +75,28 @@ export class HostActions {
   /** Opens the host (or finds it open) and goes to its tree; a refusal stays in the dialog. */
   async connect(hostText: string, pathText: string): Promise<void> {
     const dialog = this.store.get().hostDialog;
-    if (!dialog || dialog.busy) return;
+    if (!dialog || dialog.busy || !canOpenHosts(this.store.get())) return;
     const host = hostText.trim();
     const path = pathText.trim() || "~";
     if (host === "") {
       this.store.update({ hostDialog: { ...dialog, error: "Type the name of a host." } });
       return;
     }
+    const asked = this.asked;
     this.store.update({ hostDialog: { ...dialog, busy: true, error: null } });
     try {
       const opened = await this.api.openHost(host, path);
+      // A newer dialog may have reused this host before the first reply.
+      if (asked !== this.asked || !canOpenHosts(this.store.get())) return;
+      if (!this.store.get().hostDialog) {
+        if (opened.created) await this.api.closeHost(opened.id);
+        return;
+      }
       this.host.go(opened.id);
     } catch (e) {
       const now = this.store.get().hostDialog;
       const text = (e instanceof ApiError && refusalText(e.code)) || errorText(e);
-      if (now) this.store.update({ hostDialog: { ...now, busy: false, error: text } });
+      if (now && asked === this.asked) this.store.update({ hostDialog: { ...now, busy: false, error: text } });
     }
   }
 

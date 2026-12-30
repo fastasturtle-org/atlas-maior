@@ -10,6 +10,11 @@ import { shownPlace } from "./placemodel.ts";
 
 export const REVIEW_ONLY_TEXT = "Review only. File deletion is off for this session.";
 export const DELETE_OFF_TEXT = "Delete is off. Start the server with --allow-delete to mark and delete.";
+
+export function reviewUnavailable(status: ScanStatus | null): string {
+  return status?.remote ? "View only. Marking and deletion are off for this host." : DELETE_OFF_TEXT;
+}
+
 /** The one notice of every try to change the marks while a delete runs. */
 export const WAIT_TEXT = "Wait for the delete to finish to mark items.";
 /** The notice of a try to start a delete while one runs. */
@@ -134,7 +139,7 @@ export function reviewModel(state: AppState): ReviewModel {
   const kept = (set?.members ?? []).reduce((sum, m) => sum + (m.id === null ? 0 : m.kept.filter((k) => k.id !== null).length), 0);
   const off = state.status !== null && !canReview(state.status);
   const summary = off
-    ? DELETE_OFF_TEXT
+    ? reviewUnavailable(state.status)
     : state.status?.deleteEnabled === false
       ? REVIEW_ONLY_TEXT
       : present === 0
