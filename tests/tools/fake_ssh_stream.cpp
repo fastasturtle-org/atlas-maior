@@ -36,6 +36,7 @@ int run(const fs::path& home, std::string_view program, const std::string& host,
   fs::create_directories(record);
   test::write_text(record / "pid", std::to_string(os::process_id()));
   if (host == "missing") return ssh::kRemoteMissing;
+  if (host == "fresh" && !fs::exists(record / "installed")) return ssh::kRemoteMissing;
   if (host == "version") return ssh::kRemoteOtherVersion;
   if (host == "old") {
     std::fputs("unexpected argument '--ssh-stdio'\n", stderr);
@@ -171,11 +172,14 @@ int main(int argc, char** argv) {
   if (host.empty() || host.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos)
     return 2;
   std::string args;
-  for (int i = 1; i < argc; ++i) args += std::string(argv[i]) + ' ';
-  if (args.contains("token") || args.contains("local-sentinel") || args.contains("-L ") ||
-      args.contains("--port ") || !args.contains("StrictHostKeyChecking=yes") ||
-      !args.contains("ForwardAgent=no") || !args.contains("ClearAllForwardings=yes") ||
-      !args.contains("--ssh-stdio") ||
+  for (int i = 1; i < argc; ++i) {
+    // Test the SSH option itself. The remote shell also uses "test -L" for links.
+    if (i < argc - 3 && std::string_view(argv[i]).starts_with("-L")) return 2;
+    args += std::string(argv[i]) + ' ';
+  }
+  if (args.contains("token") || args.contains("local-sentinel") || args.contains("--port ") ||
+      !args.contains("StrictHostKeyChecking=yes") || !args.contains("ForwardAgent=no") ||
+      !args.contains("ClearAllForwardings=yes") || !args.contains("--ssh-stdio") ||
       args.contains("--allow-delete") != args.contains("--confirm-remote"))
     return 2;
   return run(home, argv[0], host, argv[argc - 1]);

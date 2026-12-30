@@ -211,6 +211,14 @@ class CheckPackages(unittest.TestCase):
             with self.assertRaisesRegex(Invalid, "private reference"):
                 CHECK["clean"](data)
 
+    def test_embedded_helper_keeps_separate_c_strings_and_detects_wide_paths(self):
+        CHECK["clean"](b"/home\0/hiberfil.sys\0~/AppData/Local/Temp\0")
+        for encoding in ("utf-8", "utf-16le", "utf-16be"):
+            for name in ("/home/test account/files", "/Users/test/project", r"C:\Users\test\files"):
+                with self.subTest(encoding=encoding, path=name):
+                    with self.assertRaisesRegex(Invalid, "private reference"):
+                        CHECK["clean"](b"\x07" + name.encode(encoding) + b"\0\0")
+
     def test_mixed_version_and_incomplete_checksums(self):
         folder = self.platforms["linux"]
         linux_files(folder)

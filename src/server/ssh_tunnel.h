@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -22,7 +23,7 @@
 namespace maior::server {
 
 // Connecting starts SSH, checking waits for host status, ready serves requests.
-enum class TunnelState { connecting, checking, ready, failed };
+enum class TunnelState { connecting, installing, checking, ready, failed };
 enum class TunnelProblem {
   none,
   client_missing,
@@ -52,6 +53,9 @@ struct TunnelTimes {
                                                  std::chrono::milliseconds(8'000)};
 };
 
+using HostInstaller = std::function<std::expected<void, std::string>(
+    const std::string& ssh, const std::string& host, std::stop_token stop)>;
+
 struct TunnelOptions {
   std::string host;  // checked (ssh/checks.h)
   std::string path;  // checked
@@ -63,6 +67,7 @@ struct TunnelOptions {
   TunnelTimes times;
   std::function<std::uint16_t()> remote_port;  // null: random in 20000-32767
   std::function<void(std::string_view)> log;   // a line for the server log; null: none
+  HostInstaller install;
 };
 
 struct TunnelStatus {

@@ -2,40 +2,41 @@
 
 Use `maior ssh <host> [path]` to view a folder on a trusted Linux or macOS
 host in a local browser. The desktop map can also [open an SSH host](#open-a-host-from-the-page).
-Clients run on Windows, Linux or macOS. Install matching CLI versions
-on both machines. Verify the host key before connecting.
+Clients run on Windows, Linux or macOS. Verify the host key before
+connecting. Both ends use the same version of `maior`.
 
 ```
                  this machine                         |   <host>
 browser --> 127.0.0.1:<local port> --ssh -L-->  127.0.0.1:<remote port>  maior serve
 ```
 
-## Install on the host
+## What connecting installs
 
-Install the executable at `~/.local/share/maior/bin/maior` on the remote
-account and give that account execute permission. For a macOS host use
-a [matching Mac build](macos-desktop.md#build-a-local-candidate).
+When you choose **Connect** or run `maior ssh`, Atlas Maior checks
+`~/.local/share/maior/bin/maior` first. A compatible manual installation
+takes priority and stays untouched. Next it checks its own copy at
+`~/.local/share/maior/ssh/maior`. A matching version starts immediately.
 
-For a Linux x86-64 host, the optional installation script builds and
-installs the CLI without sudo. The host needs GCC 14 or newer with
-C++23 support, CMake 3.28 or newer, Make and rsync. Run from a trusted
-local Git checkout with a POSIX shell, SSH, rsync, Node.js and pnpm.
-Replace `studio` with your host alias. Choose one command.
+If neither works, Atlas Maior can copy a prebuilt Linux executable from
+the local app over a separate SSH connection. The app selects the image
+for the host processor (`x86_64` or `aarch64`). The host needs a trusted
+SSH key, non-interactive login, a writable home, `flock` and standard
+Linux file tools including `sha256sum` and `timeout`. The transfer needs
+no network access beyond SSH, no compiler and no elevated privileges.
 
-```sh
-scripts/install-remote.sh studio
-scripts/install-remote.sh --tests studio
-```
+The helper directory must be private to the SSH account (mode `0700`).
+The installer refuses symlinked directories and paths open to other
+writers. It checks the SHA-256 digest and version of the temporary file
+before atomically replacing its own copy. A short transfer leaves the
+previous file in place. Sessions using it can finish normally. Atlas
+keeps one managed copy and retries startup once after installation.
+To uninstall it, close the sessions and remove only that managed file.
 
-The script builds the web UI locally, then copies the working versions of
-all tracked files and the built UI to `~/.cache/maior-build/` on the host.
-Review local edits before running it. The script synchronizes the staged
-source directory, so keep unrelated files outside it. With `--tests`, it
-also copies Catch2 from `build/release/_deps/catch2-src` or
-`$MAIOR_CATCH2_SOURCE` and runs CTest remotely.
-
-The script builds with static libstdc++ and libgcc and prints the installed
-version. Repeat the installation when updating your local CLI.
+If the host OS or processor has no matching image, setup stops. For a
+macOS host use a [matching Mac build](macos-desktop.md#build-a-local-candidate)
+at the manual path above. Builds without any Linux images disable
+**Open SSH host** in the UI. The command line can still use an existing
+matching installation. [How to include Linux helpers](../DEVELOPMENT.md#linux-ssh-helpers).
 See [permissions and saved data](permissions.md) for runtime files.
 
 ## Use
@@ -131,12 +132,10 @@ ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10
   lines (the log of the host, ssh errors) go to the log of the local server
   (stderr), with control characters replaced; a line that holds the token is
   left out.
-- States: `connecting` (ssh runs), `checking` (the server on the host printed
-  its URL; its status has not answered through the socket yet), `ready`,
-  `failed` with a problem: `missing` or `version` (run
-  `scripts/install-remote.sh <host>`), `auth`, `host_key`, `unreachable` (the
-  last line of ssh), `timeout` (nothing in 30 s; ssh is stopped), `dropped`.
-  A failed first connect is not tried again; "Connect again" posts
+- Startup goes through `connecting`, optionally `installing`, then
+  `checking` and `ready`. The `failed` state reports `missing`, `version`,
+  `auth`, `host_key`, `unreachable`, `timeout` or `dropped`.
+  Once setup or the second launch fails, **Connect again** posts
   `reconnect`.
 - When a `ready` host drops, the server tries again by itself after 2, 4 and
   8 s; the state is `connecting` (or `checking`) all that time, and tree
@@ -164,10 +163,7 @@ junctions. The desktop window and browser page use the same local API.
   `ssh -a <host>`. The page cannot accept a key.
 - For login failures, configure a key or local agent that works without
   prompts. For connection failures, check the host name, network and SSH config.
-- If the remote helper is missing or incompatible, install a matching executable
-  at `~/.local/share/maior/bin/maior` on the host. The Linux installer above
-  needs a source checkout, a POSIX shell and rsync. For a macOS host use
-  a matching Mac build.
+- If setup stops, check the [host and account requirements](#what-connecting-installs).
 
 One SSH connection carries tree requests and native
 confirmation through private pipes. It inherits only those pipes. Strict
@@ -246,9 +242,8 @@ Keep [rule files](rules.md#files) private and avoid group write access.
 - `ssh -T -o ExitOnForwardFailure=yes -o ServerAliveInterval=15
   -o ControlPath=none -o ForwardAgent=no -o ForwardX11=no
   -L 127.0.0.1:<local>:127.0.0.1:<remote> -- <host> <command>`.
-  One connection: a password or a passphrase is asked once.
-- The command is one `sh -c` script: it checks that
-  `~/.local/share/maior/bin/maior` exists and prints the same `--version`,
+  A matching helper needs one connection. Setup uses a separate non-interactive connection.
+- The remote command checks `--version` at the manual and managed paths,
   then runs `maior serve --no-open --exit-on-eof --port <remote>
   --public-url <local origin> -- <path>`.
 - The remote port is random in 20000–32767; when it is in use, the command

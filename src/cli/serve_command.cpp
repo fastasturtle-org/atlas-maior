@@ -24,6 +24,8 @@
 #include "server/system.h"
 #include "server/token_file.h"
 #include "server/web_assets.h"
+#include "ssh/bundle.h"
+#include "ssh/install.h"
 #include "util/utf8.h"
 
 namespace maior::cli {
@@ -166,6 +168,8 @@ int run_serve(const ServeArgs& args) {
   auto cache = server::last_scan_options(root.generic_string(), args.cross, args.no_cache,
                                          args.from_runner, paths);
   if (cache) cache->log = [](const std::string& line) { std::print(stderr, "maior: {}\n", line); };
+  const bool local_ssh = os::kFeatures.ssh_sources && !args.exit_on_eof;
+  const bool bundled = !ssh::linux_images().empty();
   server::MapServerOptions options{
       .root = root.generic_string(),
       .scan =
@@ -186,10 +190,12 @@ int run_serve(const ServeArgs& args) {
               .paths = std::move(paths),
               .log = [](const std::string& line) { std::print(stderr, "maior: {}\n", line); }},
       // A server that is itself the host end of maior ssh opens no host.
-      .ssh = {.enabled = os::kFeatures.ssh_sources && !args.exit_on_eof,
+      .ssh = {.enabled = local_ssh && bundled,
               .allow_delete = args.allow_delete && !args.confirm_remote,
               .confirmation = confirmation,
-              .log = [](std::string_view line) { std::print(stderr, "maior: {}\n", line); }},
+              .log = [](std::string_view line) { std::print(stderr, "maior: {}\n", line); },
+              .install = local_ssh && bundled ? ssh::install_linux : nullptr,
+              .bundle_missing = local_ssh && !bundled},
       .agent_review_enabled = pending != nullptr,
   };
   if (args.ssh_stdio) {

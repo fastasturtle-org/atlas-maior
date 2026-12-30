@@ -469,6 +469,25 @@ TEST_CASE("the status of a local server says that it opens hosts", "[posix]") {
         R"({"hosts":[{"name":"build-host","from":"config"},{"name":"box","from":"config"}]})");
 }
 
+TEST_CASE("a missing Linux helper is installed before retrying the original connection",
+          "[posix]") {
+  const Host host;
+  FakeRemote remote;
+  auto options = to(remote);
+  std::atomic<int> installs = 0;
+  options.install = [&](const auto&, const auto& name,
+                        std::stop_token) -> std::expected<void, std::string> {
+    ++installs;
+    if (name != "box") return std::unexpected("wrong host");
+    host.install_fake();
+    return {};
+  };
+  Local local(std::move(options));
+  const std::string id = local.open("kind=ssh&host=box&path=/example");
+  REQUIRE(local.reaches(id, "ready"));
+  CHECK(installs == 1);
+}
+
 TEST_CASE("the problems of a host before its server runs", "[posix]") {
   SECTION("no maior on the host") {
     const Host host;
@@ -477,7 +496,9 @@ TEST_CASE("the problems of a host before its server runs", "[posix]") {
     REQUIRE(local.reaches(id, "failed"));
     const JsonValue remote = local.remote(id);
     CHECK(*remote.find("problem")->string() == "missing");
-    CHECK(*remote.find("command")->string() == "scripts/install-remote.sh box");
+    CHECK(remote.find("command")->is_null());
+    CHECK_THAT(*remote.find("message")->string(),
+               ContainsSubstring(std::string(ssh::version_text())));
     CHECK_THAT(*remote.find("message")->string(), ContainsSubstring("box"));
   }
   SECTION("another version") {
@@ -488,7 +509,9 @@ TEST_CASE("the problems of a host before its server runs", "[posix]") {
     REQUIRE(local.reaches(id, "failed"));
     const JsonValue remote = local.remote(id);
     CHECK(*remote.find("problem")->string() == "version");
-    CHECK(*remote.find("command")->string() == "scripts/install-remote.sh box");
+    CHECK(remote.find("command")->is_null());
+    CHECK_THAT(*remote.find("message")->string(),
+               ContainsSubstring(std::string(ssh::version_text())));
   }
   SECTION("no key") {
     const Host host("denied");

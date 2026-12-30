@@ -17,13 +17,23 @@
 #include "removal/confirm_relay.h"
 #include "removal/dialog.h"
 #include "scan/os.h"
+#include "ssh/bundle.h"
+#include "ssh/install.h"
 
 namespace maior::cli {
 namespace {
 
 constexpr int kRetry = -1;
+constexpr int kNeedHelper = -2;
 constexpr int kAttempts = 5;
 constexpr auto kStopWait = std::chrono::seconds(5);
+
+std::string ssh_program() {
+  const char* program = std::getenv("MAIOR_SSH");
+  if (program != nullptr && *program != '\0') return program;
+  if constexpr (os::kFeatures.ssh_stream) return os::windows_ssh_program();
+  return "ssh";
+}
 
 // What the reader thread found in the output of ssh.
 struct SshOutput {
@@ -119,6 +129,14 @@ int attempt(const SshArgs& args, const std::string& ssh, std::uint16_t local_por
       "-o",
       "ExitOnForwardFailure=yes",
       "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "UpdateHostKeys=no",
+      "-o",
+      "PermitLocalCommand=no",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
       "ServerAliveInterval=15",
       "-o",
       "ServerAliveCountMax=3",
@@ -172,30 +190,16 @@ int attempt(const SshArgs& args, const std::string& ssh, std::uint16_t local_por
   // A server that ran ends here when ssh is stopped by a signal (Ctrl-C reaches both).
   if (found.url) return status && status->code ? *status->code : 0;
   if (found.old_url) {
-    std::print(stderr, "maior: update the remote server with scripts/install-remote.sh {}\n",
-               args.host);
+    std::print(stderr, "maior: incompatible remote session. Install {} on {} at ~/{}.\n",
+               version_text(), args.host, kRemoteBinary);
     return 1;
   }
   if (found.port_busy) return kRetry;
   switch (code) {
     case kRemoteMissing:
-      std::print(stderr,
-                 "maior: no maior at ~/{} on {}; install it from the source folder with:\n"
-                 "  scripts/install-remote.sh {}\n",
-                 kRemoteBinary, args.host, args.host);
-      return 1;
     case kRemoteBroken:
-      std::print(stderr,
-                 "maior: the maior on {} does not run; install it again with:\n"
-                 "  scripts/install-remote.sh {}\n",
-                 args.host, args.host);
-      return 1;
     case kRemoteOtherVersion:
-      std::print(stderr,
-                 "maior: this is {}; install the same version on {} with:\n"
-                 "  scripts/install-remote.sh {}\n",
-                 version_text(), args.host, args.host);
-      return 1;
+      return kNeedHelper;
     default:
       std::print(stderr, "maior: ssh to {} ended with code {} before the server started\n",
                  args.host, code);
@@ -240,13 +244,30 @@ int run_ssh(const SshArgs& args) {
   }
   const std::string origin = args.public_origin ? args.public_origin->origin
                                                 : std::format("http://127.0.0.1:{}", local_port);
-  const char* program = std::getenv("MAIOR_SSH");
-  const std::string ssh = program != nullptr && *program != '\0' ? program : "ssh";
+  const std::string ssh = ssh_program();
   std::mt19937 random(std::random_device{}());
   std::uniform_int_distribution<int> ports(20'000, 32'767);
+  bool installed = false;
   for (int i = 0; i < kAttempts; ++i) {
-    const int result =
-        attempt(args, ssh, local_port, static_cast<std::uint16_t>(ports(random)), origin);
+    const auto port = static_cast<std::uint16_t>(ports(random));
+    int result = attempt(args, ssh, local_port, port, origin);
+    // Only the preflight exit codes can get here. A session that ever printed a valid URL
+    // has already returned its final status, including if the remote process later failed.
+    if (result == kNeedHelper && !installed && !ssh::linux_images().empty()) {
+      std::print(stderr, "maior: installing the matching Linux helper on {} over SSH.\n",
+                 args.host);
+      if (auto transfer = ssh::install_linux(ssh, args.host, {}); transfer) {
+        installed = true;
+        result = attempt(args, ssh, local_port, port, origin);
+      } else {
+        std::print(stderr, "maior: {}\n", transfer.error());
+      }
+    }
+    if (result == kNeedHelper) {
+      std::print(stderr, "maior: no compatible helper on {}. Install {} at ~/{}.\n", args.host,
+                 version_text(), kRemoteBinary);
+      return 1;
+    }
     if (result != kRetry) return result;
   }
   std::print(stderr, "maior: {} tries found no free port on {}\n", kAttempts, args.host);

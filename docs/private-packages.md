@@ -7,6 +7,8 @@ It needs no account credentials.
 ## Inputs
 
 Use a single version and the same reviewed checkout for all builds.
+For release builds, use [the same Linux SSH helper set](../DEVELOPMENT.md#linux-ssh-helpers)
+and `MAIOR_SSH_BUNDLE=REQUIRED` (`--require-linux-ssh` on a Mac).
 Record the source revision alongside the private build records. A shared
 version number cannot prove that the binaries came from the same commit.
 

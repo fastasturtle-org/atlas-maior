@@ -42,6 +42,8 @@ def options(argv=None):
     parser.add_argument("--version", default="0.1.0-alpha.4")
     parser.add_argument("--build-number", type=int, default=4)
     parser.add_argument("--out", type=Path, default=ROOT / "build/macos")
+    parser.add_argument("--linux-hosts", type=Path, help="Reuse a matching CMake linux-hosts directory")
+    parser.add_argument("--require-linux-ssh", action="store_true", help="Require both Linux SSH architectures")
     parser.add_argument("--identity", help="Existing Developer ID Application signing identity")
     parser.add_argument("--notary-profile", help="Submit the signed image using this existing Keychain profile")
     parser.add_argument("--check", action="store_true", help="Run the web, native, window and packaged-session checks")
@@ -110,7 +112,10 @@ def build_cli(args):
         run("pnpm", "test", "--maxWorkers=4", cwd=web)
     run("pnpm", "build", cwd=web)
     build = ROOT / "build/macos-cli"
+    ssh_mode = "REQUIRED" if args.require_linux_ssh or args.notary_profile else "AUTO"
+    helpers = args.linux_hosts.resolve() if args.linux_hosts else ""
     run("cmake", "-S", ROOT, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+        f"-DMAIOR_SSH_BUNDLE={ssh_mode}", f"-DMAIOR_SSH_LINUX_DIR={helpers}",
         "-DMAIOR_BUILD_TESTS=" + ("ON" if args.check else "OFF"), "-DMAIOR_WEB=ON", f"-DMAIOR_WEB_DIST={web / 'dist'}",
         f"-DCMAKE_OSX_ARCHITECTURES={ARCH}", f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MINIMUM}",
         f"-DMAIOR_VERSION={args.version}")

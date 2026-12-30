@@ -9,8 +9,9 @@
 
 namespace maior::ssh {
 
-// Where maior looks for maior on the host, below the home folder there.
+// Prefer the user's installation. Only the second location belongs to automatic delivery.
 inline constexpr std::string_view kRemoteBinary = ".local/share/maior/bin/maior";
+inline constexpr std::string_view kManagedBinary = ".local/share/maior/ssh/maior";
 
 // Exit codes of the remote command before the server starts.
 inline constexpr int kRemoteMissing = 127;

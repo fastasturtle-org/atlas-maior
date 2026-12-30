@@ -117,7 +117,9 @@ Verify new or changed host fingerprints independently. The matching
 Names, sizes and other map data travel through SSH to this computer.
 SSH agent forwarding is disabled.
 
-Compatible SSH hosts inherit the original map’s review or removal mode.
+Connecting can [install or update a bundled Linux executable](remote.md#what-connecting-installs)
+at `~/.local/share/maior/ssh/maior` under that account.
+A remote map without removal permission supports viewing only.
 Each remote removal requires one confirmation on this computer.
 The local dialog names the host and targets. Removal happens there.
 A lost connection before approval cancels the question. If the connection

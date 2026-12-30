@@ -189,6 +189,7 @@ std::expected<api::Opened, api::SourceRefusal> SshSources::open(std::string_view
       .times = options_.times,
       .remote_port = options_.remote_port,
       .log = options_.log,
+      .install = options_.install,
   };
   tunnels_.emplace_back(id, std::make_shared<Tunnel>(std::move(tunnel)));
   return api::Opened{.id = id, .created = true};

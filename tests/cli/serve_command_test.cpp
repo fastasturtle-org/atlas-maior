@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "scan/os.h"
+#include "ssh/bundle.h"
 #include "support/files.h"
 #include "support/json_body.h"
 #include "support/ports.h"
@@ -227,7 +228,14 @@ TEST_CASE("Windows serve can mark files locally but refuses remote consent", "[w
   const auto status = client.Get("/api/v1/status", auth);
   REQUIRE(status);
   CHECK(*test::json(*status).find("delete_enabled")->boolean());
-  CHECK(*test::json(*status).find("ssh_sources")->boolean());
+  const auto body = test::json(*status);
+  CHECK(*body.find("ssh_sources")->boolean() == !ssh::linux_images().empty());
+  if (ssh::linux_images().empty()) {
+    REQUIRE(body.find("ssh_bundle_missing"));
+    CHECK(*body.find("ssh_bundle_missing")->boolean());
+  } else {
+    CHECK_FALSE(body.find("ssh_bundle_missing"));
+  }
   const auto set = client.Get("/api/v1/set", auth);
   REQUIRE(set);
   CHECK(set->status == 200);

@@ -192,6 +192,65 @@ TEST_CASE("SSH errors are classified without showing diagnostics or login text")
   }
 }
 
+TEST_CASE("a fresh Linux host installs once and returns to the same map automatically") {
+  Fixture fixture;
+  std::atomic<int> installs = 0;
+  fixture.options.install = [&](const std::string& ssh, const std::string& host,
+                                std::stop_token) -> std::expected<void, std::string> {
+    ++installs;
+    if (ssh != FAKE_SSH_STREAM || host != "fresh") return std::unexpected("wrong host");
+    test::write_text(fixture.home.path() / host / "installed", "yes");
+    return {};
+  };
+  SshSources sources(fixture.options);
+  const auto id = fixture.start(sources, "fresh");
+  REQUIRE(sources.close(id));
+  const auto again = fixture.start(sources, "fresh");
+  CHECK(again == id);
+  CHECK(installs == 1);
+}
+
+TEST_CASE("a failed host setup never loops or runs for an authentication error") {
+  for (const std::string host : {"version", "missing", "key", "auth", "unreachable"}) {
+    INFO(host);
+    Fixture fixture;
+    std::atomic<int> installs = 0;
+    fixture.options.install = [&](const auto&, const auto&,
+                                  std::stop_token) -> std::expected<void, std::string> {
+      ++installs;
+      if (host == "missing") return std::unexpected("Unsupported architecture");
+      return {};  // The host will still report a different version.
+    };
+    SshSources sources(fixture.options);
+    const auto id = fixture.start(sources, host, "failed");
+    CHECK(installs == (host == "version" || host == "missing" ? 1 : 0));
+    if (host == "missing") {
+      const auto info = sources.remote(id);
+      REQUIRE(info);
+      CHECK(info->message == "Unsupported architecture");
+      CHECK_FALSE(info->command);
+    }
+  }
+}
+
+TEST_CASE("closing a host during setup stops the installer and does not reconnect") {
+  Fixture fixture;
+  std::atomic<bool> cancelled = false;
+  fixture.options.install = [&](const auto&, const auto&,
+                                std::stop_token stop) -> std::expected<void, std::string> {
+    const auto end = std::chrono::steady_clock::now() + 4s;
+    while (!stop.stop_requested() && std::chrono::steady_clock::now() < end)
+      std::this_thread::sleep_for(5ms);
+    cancelled = stop.stop_requested();
+    return std::unexpected("Cancelled");
+  };
+  SshSources sources(fixture.options);
+  const auto id = fixture.start(sources, "missing", "installing");
+  REQUIRE(sources.close(id));
+  CHECK(cancelled);
+  CHECK_FALSE(sources.remote(id));
+}
+
 TEST_CASE("missing Windows OpenSSH Client is distinct from a missing host helper") {
   Fixture fixture;
   fixture.options.ssh = (fixture.home.path() / "not-installed" / "ssh.exe").string();

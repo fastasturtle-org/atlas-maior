@@ -30,6 +30,8 @@ struct SshSourceOptions {
   TunnelTimes times;
   std::function<std::uint16_t()> remote_port;  // tests only
   std::function<void(std::string_view)> log;
+  HostInstaller install;
+  bool bundle_missing = false;
 };
 
 // Windows: the system OpenSSH client. Otherwise $MAIOR_SSH, else /usr/bin/ssh when it exists, else
@@ -55,6 +57,7 @@ class SshSources final : public api::Sources {
   ~SshSources() override;
 
   [[nodiscard]] bool enabled() const override { return options_.enabled; }
+  [[nodiscard]] bool bundle_missing() const override { return options_.bundle_missing; }
   [[nodiscard]] std::vector<api::SourceInfo> list() const override;
   [[nodiscard]] std::expected<api::Opened, api::SourceRefusal> open(std::string_view host,
                                                                     std::string_view path) override;

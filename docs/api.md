@@ -165,7 +165,9 @@ HTTP cannot request elevation or change reader selection.
 
 `ssh_sources` is true when the server can open SSH hosts (`sources/open`)
 on macOS, Linux and Windows. A server started with `--exit-on-eof` (the
-host end of `maior ssh` or of another server) reports false.
+host end of `maior ssh` or of another server) reports false. A local
+build without a bundled Linux helper also reports `ssh_bundle_missing`
+as true so the page can explain the disabled control.
 
 `build` is the id of the page files built into the server: 16 hex digits of
 FNV-1a over each file's path and bytes, computed once at start. The same
@@ -1115,10 +1117,10 @@ added.
 
 ```
 {"build":"0f3a9c21d84be706",
- "remote":{"host":"box","path":"~/work","state":"connecting"|"checking"|"ready"|"failed",
+ "remote":{"host":"box","path":"~/work","state":"connecting"|"installing"|"checking"|"ready"|"failed",
            "problem":null|"client_missing"|"missing"|"version"|"auth"|"host_key"|"unreachable"|"timeout"|"dropped",
            "message":null|"<text>","local_version":"maior 0.1.0",
-           "command":null|"scripts/install-remote.sh box"|"ssh box"|"ssh -a box"}}
+           "command":null|"ssh box"|"ssh -a box"}}
 ```
 
 The state is `connecting` until the remote URL or Windows stream handshake
@@ -1136,12 +1138,14 @@ arrives, then `checking` until host status answers. A working connection is
 | `timeout` | Startup or the initial status request took more than 30 s. The child is stopped. |
 | `dropped` | SSH ended after reaching `ready` and reconnect attempts failed. |
 
-For `missing` and `version`, `command` contains the Linux installation
-command `scripts/install-remote.sh <host>`. A host key failure offers
+During an explicit connection, a missing or incompatible executable can
+trigger `installing` once. Atlas sends only a [bundled Linux helper](remote.md#what-connecting-installs)
+and returns to `connecting` after a successful transfer. A failed transfer
+reports `missing` or `version` with a message and no command. A host key failure offers
 `ssh -a <host>` on Windows and `ssh <host>` on Unix. The page runs neither
 command and accepts no passwords or keys.
 
-A failed first connect is not tried again. When a `ready` host drops, the
+When a `ready` host drops, the
 server tries again by itself after 2, 4 and 8 s. In the waits and the tries
 `state` is `connecting` (then `checking` after the URL or handshake), `problem` is null,
 and tree routes answer 502 `remote_down`. A try that gets to `ready` starts

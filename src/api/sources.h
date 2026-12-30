@@ -14,7 +14,7 @@ namespace maior::api {
 struct RemoteInfo {
   std::string host;
   std::string path;
-  std::string state;  // connecting, checking, ready, failed
+  std::string state;  // connecting, installing, checking, ready, failed
   std::optional<std::string> problem;
   std::optional<std::string> message;
   std::string local_version;
@@ -54,6 +54,7 @@ class Sources {
 
   // A server that is itself a host endpoint opens no host.
   [[nodiscard]] virtual bool enabled() const = 0;
+  [[nodiscard]] virtual bool bundle_missing() const { return false; }
   [[nodiscard]] virtual std::vector<SourceInfo> list() const = 0;
   // The path is checked here; an empty path is the home folder.
   [[nodiscard]] virtual std::expected<Opened, SourceRefusal> open(std::string_view host,

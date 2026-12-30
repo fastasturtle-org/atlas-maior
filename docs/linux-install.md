@@ -59,8 +59,10 @@ Extract it in a new directory and use the binary from its top-level folder.
 ```
 
 The last command prints a private loopback URL. Keep it out of logs.
-Ctrl+C stops the server. For the remote end of `maior ssh`, put the
-verified binary at `~/.local/share/maior/bin/maior` for the SSH account,
+Ctrl+C stops the server. When connecting to Linux, the client can install
+or update its bundled helper at `~/.local/share/maior/ssh/maior`. To use
+a manual copy instead, put the verified binary at
+`~/.local/share/maior/bin/maior` for the SSH account,
 with execute permission for that account. The same version is required at
 both ends. The remote host needs a working SSH service. The command on the
 other end is `maior ssh host-alias /absolute/folder`.

@@ -73,9 +73,11 @@ maior open .
 ```
 
 **Remote map.** Replace `studio` with a trusted SSH alias and `/srv/media`
-with the folder you want to inspect. The host needs a matching version of
-`maior`. Keep the startup address private. Press Ctrl+C to disconnect.
-[Set up the host](docs/remote.md)
+with the folder you want to inspect. On first connection, an app with
+the matching Linux helper can copy it to your account over SSH. It updates
+that copy when versions change. No compiler or sudo is needed on the host.
+Keep the startup address private. Press Ctrl+C to disconnect.
+[SSH setup and supported hosts](docs/remote.md)
 
 ```sh
 maior ssh studio /srv/media

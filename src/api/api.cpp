@@ -583,8 +583,8 @@ Response Api::rules_rule(const Request& request) const {
 }
 
 Response Api::status(const Request&) const {
-  return json_response(
-      200, status_body(backend_.status(), build_, sources_ != nullptr && sources_->enabled()));
+  return json_response(200, status_body(backend_.status(), build_, sources_ && sources_->enabled(),
+                                        sources_ && sources_->bundle_missing()));
 }
 
 Response Api::rescan(const Request&) const {

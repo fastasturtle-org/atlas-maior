@@ -55,12 +55,48 @@ when changing the compiler, platform or package configuration.
 | `-DMAIOR_VERSION=1.2.0` | Set the version reported by `maior --version`. The default comes from `CMakeLists.txt`. |
 | `-DMAIOR_STATIC_RUNTIME=ON` | Link libstdc++ and libgcc statically on Linux. |
 | `-DMAIOR_STATIC=ON` | Link the full program statically on Linux. |
+| `-DMAIOR_SSH_BUNDLE=AUTO` | Try to include Linux SSH helpers. This is the desktop default. CLI-only builds default to `OFF`. |
+| `-DMAIOR_SSH_BUNDLE=REQUIRED` | Fail the build unless both Linux SSH architectures are available. Use this for release builds. |
+| `-DMAIOR_SSH_LINUX_DIR=/path/to/linux-hosts` | Use a verified helper set from a trusted build of the same version and source revision. |
 
 The `debug` preset builds without optimization. On macOS and Linux,
 the `asan` preset checks address and undefined behavior errors, and
 `tsan` checks threaded tests. Repeat the three CMake and CTest commands
 above with the desired preset name. Platform-specific tests run only on
 eligible systems.
+
+### Linux SSH helpers
+
+The desktop target builds the local CLI and can embed static Linux
+executables for `x86_64` and `aarch64`. The helpers share the version
+and compiled map of the local build. They contain no nested copies.
+The [connection procedure](docs/remote.md#what-connecting-installs)
+runs entirely from the installed application.
+
+Automatic detection uses Python 3.9+, CMake 3.28+, Ninja and an installed
+Linux GNU C++ toolchain (GCC 14+ with static libraries) per architecture.
+On Linux it can use native G++ and a cross compiler. On Windows it can
+use an existing Ubuntu installation in WSL. Choose a distribution with
+`-DMAIOR_SSH_WSL=Ubuntu` or disable WSL with `-DMAIOR_SSH_WSL=OFF`.
+Use `MAIOR_SSH_TOOLCHAIN_DIR` for an additional directory containing
+the compilers. The build never installs a toolchain or starts Docker.
+Without an image the build warns and the UI disables SSH. A partial set
+supports only the included architectures for automatic installation.
+
+To prepare a release set on Linux, select one version for all platforms.
+
+```sh
+cmake --preset release -B build/hosts -DMAIOR_BUILD_TESTS=OFF -DMAIOR_VERSION=0.1.0-alpha.9 -DMAIOR_SSH_BUNDLE=REQUIRED
+cmake --build build/hosts --target maior-linux-hosts
+```
+
+From `build/hosts/linux-hosts` copy just `manifest.json`,
+`maior-linux-x86_64` and `maior-linux-aarch64` to a trusted directory.
+Use that directory with `MAIOR_SSH_LINUX_DIR` on Windows and Linux or
+`--linux-hosts` with the Mac packager. Set the same version and require
+both helpers. The importer checks ELF headers, architecture, static
+linkage, the embedded UI, version and SHA-256 without running foreign
+code. Verify the origin of the manifest separately.
 
 ### Web checks
 
@@ -157,7 +193,7 @@ test archives for Linux x86-64, Linux arm64 and macOS arm64. It has read-only
 repository access and no publication step. Its macOS CLI has no Developer
 ID signature or notarization. See [the portable CLI guide](docs/portable-cli.md).
 
-For SSH, install matching builds on both computers. See [SSH setup](docs/remote.md).
+For SSH, see [automatic setup and manual installations](docs/remote.md).
 
 ## Commands
 

@@ -79,6 +79,7 @@ target_link_libraries(maior_rules PUBLIC maior_tree PRIVATE maior_scan maior_tom
 add_library(maior_ssh STATIC
   ssh/checks.cpp
   ssh/host_list.cpp
+  ssh/install.cpp
   ssh/remote_command.cpp
 )
 target_include_directories(maior_ssh PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -212,6 +213,8 @@ elseif(MAIOR_WEB)
     VERBATIM
   )
 endif()
+
+include("${PROJECT_SOURCE_DIR}/cmake/linux-hosts.cmake")
 
 add_custom_command(
   OUTPUT "${MAIOR_WEB_SOURCE}"

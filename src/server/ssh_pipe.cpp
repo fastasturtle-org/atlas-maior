@@ -339,6 +339,8 @@ TunnelEnd Tunnel::connect_stream(std::stop_token stop) {
     else
       problem = error;
   }
+  if (problem == TunnelProblem::missing || problem == TunnelProblem::version)
+    return {.problem = problem};
   return {
       .problem = problem,
       .detail = std::format(

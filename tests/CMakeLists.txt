@@ -110,11 +110,16 @@ add_dependencies(server_tests set_writer)
 target_compile_definitions(server_tests PRIVATE MAIOR_WEB=$<BOOL:${MAIOR_WEB}>
   SET_WRITER="$<TARGET_FILE:set_writer>")
 
+add_executable(fake-ssh-install ssh/fake_install.cpp)
+maior_program(fake-ssh-install)
+target_link_libraries(fake-ssh-install PRIVATE maior_warnings)
 maior_add_tests(ssh_tests
   LABEL server
-  SOURCES ssh/checks_test.cpp
+  SOURCES ssh/checks_test.cpp ssh/install_test.cpp
   LIBRARIES maior_server maior_ssh
 )
+target_compile_definitions(ssh_tests PRIVATE FAKE_SSH_INSTALL="$<TARGET_FILE:fake-ssh-install>")
+add_dependencies(ssh_tests fake-ssh-install)
 
 if(WIN32)
   add_executable(fake-ssh-stream tools/fake_ssh_stream.cpp)
@@ -279,8 +284,9 @@ maior_add_tests(cli_tests
   LIBRARIES maior_runner maior_httplib
 )
 target_compile_definitions(cli_tests PRIVATE
+  FAKE_SSH_INSTALL="$<TARGET_FILE:fake-ssh-install>"
   MAIOR_BINARY="$<TARGET_FILE:maior>" MAIOR_VERSION="${MAIOR_VERSION}")
-add_dependencies(cli_tests maior)
+add_dependencies(cli_tests maior fake-ssh-install)
 if(WIN32)
   add_executable(fake-ssh-cli tools/fake_ssh_cli.cpp)
   target_link_libraries(fake-ssh-cli PRIVATE maior_warnings)

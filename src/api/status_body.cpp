@@ -142,7 +142,8 @@ void write_box(JsonWriter& w, const treemap::Rect& box) {
 
 }  // namespace
 
-std::string status_body(const Status& status, std::string_view build, bool ssh_sources) {
+std::string status_body(const Status& status, std::string_view build, bool ssh_sources,
+                        bool ssh_bundle_missing) {
   JsonWriter w(kCompact);
   w.begin_object();
   w.key("state");
@@ -241,6 +242,10 @@ std::string status_body(const Status& status, std::string_view build, bool ssh_s
   w.boolean(status.last_scan_saved);
   w.key("ssh_sources");
   w.boolean(ssh_sources);
+  if (ssh_bundle_missing) {
+    w.key("ssh_bundle_missing");
+    w.boolean(true);
+  }
   w.end_object();
   return w.text();
 }

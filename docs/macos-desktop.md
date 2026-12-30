@@ -3,8 +3,7 @@
 Build the app on Apple silicon (arm64) for macOS 15.0 or later.
 It uses AppKit, SwiftUI, Foundation and WebKit. The adjacent C++ CLI
 contains the production web UI. The built app runs without Node.js,
-pnpm or the optional developer runner. An SSH host needs a matching
-[remote CLI](remote.md).
+pnpm or the optional developer runner. See [SSH host setup](remote.md).
 
 ## Build a local candidate
 
@@ -17,6 +16,11 @@ generated maps to the front.
 ```sh
 python3 packaging/macos/build.py --check
 ```
+
+To include automatic Linux host setup without a local Linux toolchain,
+pass `--linux-hosts /path/to/linux-hosts` and the matching `--version`.
+For a release, include `--require-linux-ssh`. Notarization also requires
+both Linux images. See [building the helpers](../DEVELOPMENT.md#linux-ssh-helpers).
 
 The `--check` run also tests packaging, web code and the native test
 suite, including the no-download thread policy. It runs the private

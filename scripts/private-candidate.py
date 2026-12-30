@@ -30,9 +30,9 @@ WEBVIEW_NOTICES = {
 }
 PRIVATE = re.compile(
     rb"(?i)github\.com/[^/\s]+/dirtree\b|(?:#|\?)token=[a-z0-9_-]{32,}|"
-    rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[a-z0-9]{30,}|"
-    rb"(?:[a-z]:[\\/]+users[\\/]|/(?:home|users)/)[^/\\\s]+[/\\]"
+    rb"-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[a-z0-9]{30,}"
 )
+HOME_PATH = re.compile(rb"(?i)(?:[a-z]:[\\/]+users[\\/]|/(?:home|users)/)[^/\\\0\r\n\t]+[/\\]")
 
 
 class Invalid(ValueError):
@@ -49,7 +49,12 @@ def digest(data):
 
 
 def clean(data):
-    require(not PRIVATE.search(data) and not PRIVATE.search(data.replace(b"\0", b"")),
+    # Adjacent C strings are separate paths. Removing every NUL joined the
+    # Linux rule parser's "/home" with the unrelated Windows "/hiberfil.sys".
+    # Check ASCII path prefixes in both UTF-16 byte lanes, also at odd offsets.
+    require(not PRIVATE.search(data) and not PRIVATE.search(data.replace(b"\0", b""))
+            and not HOME_PATH.search(data) and not HOME_PATH.search(data[::2])
+            and not HOME_PATH.search(data[1::2]),
             "private reference, path or credential detected")
 
 

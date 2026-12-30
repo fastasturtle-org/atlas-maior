@@ -13,6 +13,7 @@
 
 #include "cli/ssh.h"
 #include "scan/os.h"
+#include "ssh/bundle.h"
 #include "support/files.h"
 #include "support/ports.h"
 #include "support/system.h"
@@ -66,6 +67,7 @@ TEST_CASE("the remote command checks the binary and starts serve on the remote p
   const std::string command = ssh_remote_command(args, 23456, "http://127.0.0.1:4100", "maior 1.2");
   CHECK_THAT(command, StartsWith("sh -c '"));
   CHECK_THAT(command, ContainsSubstring("$HOME/.local/share/maior/bin/maior"));
+  CHECK_THAT(command, ContainsSubstring("$HOME/.local/share/maior/ssh/maior"));
   CHECK_THAT(command, ContainsSubstring(" maior-ssh 'maior 1.2' --no-open --exit-on-eof "
                                         "--port 23456 --public-url 'http://127.0.0.1:4100' "
                                         "--threads 3 --token-file ~/'t' -- '/srv/x'"));
@@ -88,6 +90,47 @@ TEST_CASE("each --cross goes to the host as a quoted word, before the path") {
   const SshArgs args{.host = "box", .cross = {"~/work", "/srv/a b", "data;rm -rf x"}};
   const std::string command = ssh_remote_command(args, 23456, "http://x", "v");
   CHECK(command.ends_with(" --cross ~/'work' --cross '/srv/a b' --cross 'data;rm -rf x' -- ~"));
+}
+
+TEST_CASE("SSH helper delivery retries only a failed initial version check") {
+  const test::TempDir h;
+  const test::TempHome home(h.path());
+  const auto images = ssh::linux_images();
+  test::write_text(h.path() / "fake-install", images.empty() ? "x86_64" : images.front().arch);
+  const auto invoke = [&](std::string_view host) {
+    test::write_text(h.path() / "calls", "");
+#if defined(_WIN32)
+    const auto env = std::format("set \"MAIOR_SSH={}\" && ", FAKE_SSH_INSTALL);
+#else
+    const auto env = std::format("MAIOR_SSH={} ", test::quoted(FAKE_SSH_INSTALL));
+#endif
+    return test::run_command(
+        std::format("{}{} ssh {} --port 45679 --no-open", env, test::quoted(MAIOR_BINARY), host));
+  };
+  const auto calls = [&] { return test::read_text(h.path() / "calls"); };
+  for (const auto* host : {"cli-missing", "cli-old", "cli-broken"}) {
+    const auto result = invoke(host);
+    INFO(result.err);
+    if (images.empty()) {
+      CHECK(result.exit_code == 1);
+      CHECK(result.err.contains(kRemoteBinary));
+      CHECK(calls() == "connect\n");
+    } else {
+      CHECK(result.exit_code == 0);
+      CHECK(result.out.starts_with("http://127.0.0.1:45679/#token="));
+      CHECK(calls() == "connect\nupload\nconnect\n");
+    }
+  }
+  CHECK(invoke("cli-compatible").exit_code == 0);
+  CHECK(calls() == "connect\n");
+  CHECK(invoke("cli-running").exit_code == kRemoteMissing);
+  CHECK(calls() == "connect\n");
+  CHECK(invoke("cli-denied").exit_code == 1);
+  CHECK(calls() == "connect\n");
+  CHECK(invoke("cli-refused").exit_code == 1);
+  CHECK(calls() == (images.empty() ? "connect\n" : "connect\nupload\n"));
+  CHECK(invoke("cli-still-old").exit_code == 1);
+  CHECK(calls() == (images.empty() ? "connect\n" : "connect\nupload\nconnect\n"));
 }
 
 #if defined(_WIN32)
@@ -115,7 +158,8 @@ TEST_CASE("Windows ssh forwards opt-in deletion and refuses a malformed question
 struct FakeHost {
   explicit FakeHost(std::string_view before = "") : home_guard(home.path()) {
     test::write_script(dir.path() / "ssh",
-                       std::format(R"(printf '%s\n' "$@" > "$(dirname "$0")/args"
+                       std::format(R"(case "$*" in *"maior-install "*) exit 80 ;; esac
+printf '%s\n' "$@" > "$(dirname "$0")/args"
 forward=
 while [ $# -gt 1 ]; do
   [ "$1" = -L ] && forward=$2
@@ -219,13 +263,15 @@ TEST_CASE("the server on the host stops when the local command is killed") {
   CHECK(port_closed_soon(session.remote_port));
 }
 
-TEST_CASE("ssh names the install script when the host has no maior or another one") {
+TEST_CASE("ssh explains manual recovery when no compatible helper is available") {
   const FakeHost host;
   const auto missing =
       test::run_command(std::format("{} ssh fakehost --no-open", test::quoted(MAIOR_BINARY)));
   CHECK(missing.exit_code == 1);
   CHECK(missing.out.empty());
-  CHECK_THAT(missing.err, ContainsSubstring("scripts/install-remote.sh fakehost"));
+  CHECK(missing.err.contains(kRemoteBinary));
+  CHECK(missing.err.contains(version_text()));
+  CHECK_FALSE(missing.err.contains("install-remote.sh"));
 
   const test::TempDir other;
   test::write_script(other.path() / "maior", "echo 'maior 0.0.1'\n");
@@ -233,8 +279,32 @@ TEST_CASE("ssh names the install script when the host has no maior or another on
   const auto old =
       test::run_command(std::format("{} ssh fakehost --no-open", test::quoted(MAIOR_BINARY)));
   CHECK(old.exit_code == 1);
-  CHECK_THAT(old.err, ContainsSubstring("the host has maior 0.0.1"));
-  CHECK_THAT(old.err, ContainsSubstring("install the same version"));
+  CHECK(old.err.contains(kRemoteBinary));
+  CHECK(old.err.contains(version_text()));
+}
+
+TEST_CASE("a compatible manual SSH helper wins over a managed copy and either can serve") {
+  const FakeHost host;
+  const auto manual = host.home.path() / kRemoteBinary;
+  const auto managed = host.home.path() / ssh::kManagedBinary;
+  const auto script = [](std::string_view version, std::string_view name) {
+    return std::format("if [ \"$1\" = --version ]; then echo '{}'; else echo '{}'; fi", version,
+                       name);
+  };
+  test::write_script(managed, script(version_text(), "managed"));
+  test::write_script(manual, script(version_text(), "manual"));
+  const auto command =
+      ssh_remote_command(SshArgs{.host = "box"}, 22553, "http://x", version_text());
+  CHECK(test::run_command(command).out == "manual\n");
+  test::write_script(manual, script("maior 0.0.1", "manual"));
+  CHECK(test::run_command(command).out == "managed\n");
+  test::write_script(manual, "exit 1");
+  CHECK(test::run_command(command).out == "managed\n");
+  fs::rename(managed.parent_path(), host.home.path() / "redirected");
+  fs::create_directory_symlink(host.home.path() / "redirected", managed.parent_path());
+  const auto redirected = test::run_command(command);
+  CHECK(redirected.exit_code == kRemoteBroken);
+  CHECK(redirected.out.empty());
 }
 
 TEST_CASE("a URL that the host prints before the server is not the URL of the page") {
@@ -247,7 +317,7 @@ TEST_CASE("a URL that the host prints before the server is not the URL of the pa
   CHECK(missing.out.empty());
   CHECK_THAT(missing.err, ContainsSubstring("https://evil.example/login"));
   CHECK_FALSE(missing.err.contains("0123456789abcdef0123456789abcdef"));
-  CHECK_THAT(missing.err, ContainsSubstring("scripts/install-remote.sh fakehost"));
+  CHECK(missing.err.contains(kRemoteBinary));
 
   host.install(MAIOR_BINARY);
   const test::TempDir tree;
@@ -267,7 +337,7 @@ TEST_CASE("an old server URL closes the session without logging its token") {
   CHECK(run.exit_code == 1);
   CHECK(run.out.empty());
   CHECK_FALSE(run.err.contains("0123456789abcdef0123456789abcdef"));
-  CHECK_THAT(run.err, ContainsSubstring("scripts/install-remote.sh fakehost"));
+  CHECK(run.err.contains(kRemoteBinary));
 }
 
 TEST_CASE("ssh lends no keys and no X11 to the host") {
@@ -276,6 +346,7 @@ TEST_CASE("ssh lends no keys and no X11 to the host") {
   const std::string args = test::read_text(host.dir.path() / "args");
   CHECK_THAT(args, ContainsSubstring("-o\nForwardAgent=no\n"));
   CHECK_THAT(args, ContainsSubstring("-o\nForwardX11=no\n"));
+  CHECK_THAT(args, ContainsSubstring("-o\nStrictHostKeyChecking=yes\n"));
   CHECK_THAT(args, ContainsSubstring("-L\n127.0.0.1:"));
   CHECK_THAT(args, ContainsSubstring("\n--\nfakehost\n"));
 }

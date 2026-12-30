@@ -148,14 +148,15 @@ OpenSSH config or enter `user@host`, and choose a remote folder. Leave
 the folder blank to open the remote home. **Back to this computer** leaves
 the host open. **Close** ends its connection.
 
-The host needs a compatible Linux or macOS build. If the Windows client
+Connecting can [install or update the bundled Linux helper](remote.md#what-connecting-installs).
+Mac hosts require a matching manual installation. If the Windows client
 is missing, add **OpenSSH Client** under **Optional features** in Windows
 Settings. Verify the host fingerprint separately and configure key-based
 login before connecting. The page never accepts passwords or host keys.
 
-Hosts inherit the map's permissions. In a map opened from Places,
+In a map opened from Places,
 a single item or reviewed list on a host requires one Windows confirmation
-naming the host and targets. Hosts in a review-only map stay review-only.
+naming the host and targets. A review-only local map opens hosts for viewing only.
 A disconnected host cannot redirect a request to your local files.
 See [SSH setup and recovery](remote.md#open-a-host-from-the-page).
 

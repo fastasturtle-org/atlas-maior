@@ -5,6 +5,10 @@ binary archives or published checksums yet. The [build guide](../DEVELOPMENT.md#
 lists prerequisites for all platforms. Run the commands below from the
 repository root.
 
+Desktop builds try to include [Linux SSH helpers](../DEVELOPMENT.md#linux-ssh-helpers).
+If no helper is available the build warns and the SSH control is disabled.
+Local scanning and review remain available.
+
 [Windows](#windows) · [Ubuntu](#ubuntu) · [macOS](#macos) · [Uninstall](permissions.md#uninstall)
 
 ## Windows

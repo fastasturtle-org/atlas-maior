@@ -219,6 +219,8 @@ std::string_view tunnel_state_name(TunnelState state) {
   switch (state) {
     case TunnelState::connecting:
       return "connecting";
+    case TunnelState::installing:
+      return "installing";
     case TunnelState::checking:
       return "checking";
     case TunnelState::ready:
@@ -357,7 +359,6 @@ void Tunnel::close() {
 void Tunnel::set(TunnelState state, TunnelProblem problem, std::string_view detail) {
   const std::string& host = options_.host;
   TunnelStatus next{.state = state, .problem = problem};
-  const std::string install = std::format("scripts/install-remote.sh {}", host);
   switch (problem) {
     case TunnelProblem::none:
       break;
@@ -367,17 +368,11 @@ void Tunnel::set(TunnelState state, TunnelProblem problem, std::string_view deta
           "Optional features, add OpenSSH Client and connect again.";
       break;
     case TunnelProblem::missing:
-      next.message = std::format(
-          "There is no maior at ~/{} on {}, or it does not run. Install it from the source "
-          "folder: {}",
-          ssh::kRemoteBinary, host, install);
-      next.command = install;
-      break;
     case TunnelProblem::version:
-      next.message =
-          std::format("{} has another version of maior; this is {}. Install this version: {}", host,
-                      ssh::version_text(), install);
-      next.command = install;
+      next.message = detail.empty()
+                         ? std::format("{} needs {}. No compatible copy could be started.", host,
+                                       ssh::version_text())
+                         : short_text(std::string(detail));
       break;
     case TunnelProblem::auth:
       next.message = std::format(
@@ -417,10 +412,26 @@ void Tunnel::set(TunnelState state, TunnelProblem problem, std::string_view deta
 
 void Tunnel::run(std::stop_token stop) {
   bool retrying = false;
+  bool installed = false;
   std::size_t tries = 0;
   while (true) {
     TunnelEnd end = connect_once(stop);
-    if (end.stopped) return;
+    if (end.stopped || stop.stop_requested()) return;
+    // Install only on an explicit Connect, before a server was ever ready. A dropped
+    // session or a failed second launch must never trigger another transfer.
+    if (!retrying && !installed && !end.was_ready && options_.install &&
+        (end.problem == TunnelProblem::missing || end.problem == TunnelProblem::version)) {
+      set(TunnelState::installing);
+      auto result = options_.install(options_.ssh, options_.host, stop);
+      if (stop.stop_requested()) return;
+      if (!result) {
+        set(TunnelState::failed, end.problem, result.error());
+        return;
+      }
+      installed = true;
+      set(TunnelState::connecting);
+      continue;
+    }
     if (end.was_ready) {
       retrying = true;
       tries = 0;

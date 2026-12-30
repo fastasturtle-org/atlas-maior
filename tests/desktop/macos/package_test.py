@@ -25,11 +25,23 @@ class PackageTests(unittest.TestCase):
                 build.build_cli(args)
                 calls = [call.args for call in run.call_args_list]
                 configure = next(c for c in calls if c[:2] == ("cmake", "-S"))
+                self.assertIn("-DMAIOR_SSH_BUNDLE=AUTO", configure)
+                self.assertIn("-DMAIOR_SSH_LINUX_DIR=", configure)
                 self.assertIn("-DMAIOR_BUILD_TESTS=" + ("ON" if check else "OFF"), configure)
                 self.assertEqual(any(c[:2] == ("pnpm", "test") for c in calls), check)
                 self.assertEqual(any(c[0] == "ctest" for c in calls), check)
                 compile_cmd = next(c for c in calls if c[:2] == ("cmake", "--build"))
                 self.assertEqual("--target" in compile_cmd, not check)
+
+    def test_macos_can_require_the_same_linux_images_as_the_other_apps(self):
+        for extra in (["--require-linux-ssh"],
+                      ["--identity", "Developer ID Application: Example", "--notary-profile", "example"]):
+            with self.subTest(extra=extra), patch.object(build, "run") as run:
+                args = build.options(["--linux-hosts", "build/linux-hosts", *extra])
+                build.build_cli(args)
+                configure = next(c.args for c in run.call_args_list if c.args[:2] == ("cmake", "-S"))
+                self.assertIn("-DMAIOR_SSH_BUNDLE=REQUIRED", configure)
+                self.assertIn(f"-DMAIOR_SSH_LINUX_DIR={Path('build/linux-hosts').resolve()}", configure)
 
     def test_test_driver_uses_only_the_application_loopback_policy(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(build, "run") as run:

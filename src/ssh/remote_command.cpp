@@ -44,11 +44,19 @@ std::string shell_word(std::string_view text) {
 }
 
 std::string remote_command(const RemoteServe& serve, std::string_view version) {
+  // A manually installed compatible binary wins, even after a different release installed
+  // its managed copy. A version probe must not read the subsequent SSH protocol from stdin.
   const std::string script = std::format(
-      "b=\"$HOME/{}\"; [ -x \"$b\" ] || exit {}; v=$(\"$b\" --version) || exit {}; "
-      "[ \"$v\" = \"$1\" ] || {{ echo \"maior: the host has $v\" >&2; exit {}; }}; "
-      "shift; exec \"$b\" serve \"$@\"",
-      kRemoteBinary, kRemoteMissing, kRemoteBroken, kRemoteOtherVersion);
+      "result={}; for b in \"$HOME/{}\" \"$HOME/{}\"; do "
+      "if [ \"$b\" = \"$HOME/{}\" ]; then "
+      "for part in .local .local/share .local/share/maior .local/share/maior/ssh {}; do "
+      "[ ! -L \"$HOME/$part\" ] || continue 2; done; fi; "
+      "[ -f \"$b\" ] && [ -x \"$b\" ] || continue; "
+      "result={}; v=$(\"$b\" --version </dev/null 2>/dev/null) || continue; "
+      "result={}; [ \"$v\" = \"$1\" ] || continue; "
+      "shift; exec \"$b\" serve \"$@\"; done; exit \"$result\"",
+      kRemoteMissing, kRemoteBinary, kManagedBinary, kManagedBinary, kManagedBinary, kRemoteBroken,
+      kRemoteOtherVersion);
   std::string command = std::format("sh -c {} maior-ssh {} --no-open --exit-on-eof",
                                     single_quoted(script), single_quoted(version));
   if (serve.stdio) {
