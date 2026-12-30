@@ -261,7 +261,7 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     for (const button of [setToggle, remove]) button.setAttribute("aria-disabled", String(waiting || anyDeleteRuns(state)));
   };
   store.subscribe((state, prev) => {
-    if (state.status?.scanId !== prev.status?.scanId || changed(state, prev, "current", "layout", "phase", "selectionInfo")) guard(state);
+    if (state.current !== prev.current || state.status?.scanId !== prev.status?.scanId || displayedScan(state) !== displayedScan(prev)) guard(state);
     if (held !== undefined) {
       if (state.selection === null && !state.aggregate && state.current === prev.current) return;
       clearTimeout(held);

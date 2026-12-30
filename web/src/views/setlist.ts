@@ -473,7 +473,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   store.subscribe((state, prev) => {
     if (
       changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "selection", "viewport") ||
-      (state.sheet === "set" && changed(state, prev, "layout", "camera", "current")) ||
+      (state.sheet === "set" && (changed(state, prev, "layout", "camera", "current") || displayedScan(state) !== displayedScan(prev))) ||
       state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
       canReview(state.status) !== canReview(prev.status) || state.status?.deleteEnabled !== prev.status?.deleteEnabled
     ) {

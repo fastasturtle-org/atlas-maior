@@ -8,6 +8,7 @@ import { mountChildList } from "../src/views/childlist.ts";
 import { bindKeys } from "../src/views/keys.ts";
 import { mountMenu } from "../src/views/menu.ts";
 import { mountPlace } from "../src/views/place.ts";
+import { mountSetList } from "../src/views/setlist.ts";
 import { placeSign } from "../src/views/setsign.ts";
 import { makeServer, ROOT } from "./helpers.ts";
 
@@ -101,10 +102,32 @@ async function page({ marked = false, select = true, review = false } = {}) {
     await settle();
     untouched();
   };
-  return { api, server, store, id, key, button, clipboard, untouched, tryOldActions };
+  return { api, server, store, id, key, button, list, clipboard, untouched, tryOldActions };
 }
 
 describe("item actions while a new scan replaces the map", () => {
+  it.each(["selectionInfo", "hoverInfo"] as const)("unlocks all views when only %s catches up", async (field) => {
+    const t = await page({ marked: true });
+    const review = document.createElement("section");
+    document.body.append(review);
+    mountSetList(review, t.store, controller);
+    controller.showSheet("set");
+    await settle();
+    const box = review.querySelector<HTMLElement>(".set-list-box")!;
+    const row = review.querySelector(".set-list-main");
+    expect(row).not.toBeNull();
+    controller.hoverList(t.id, true);
+    await settle();
+    expect(review.querySelector(".set-list-main")).toBe(row);
+    const details = t.store.get()[field]!;
+    const blocked = () => [t.button(".delete-now").disabled, t.list.inert, box.inert];
+    t.store.update({ [field]: { ...details, scanId: 0 } });
+    expect(blocked()).toEqual([true, true, true]);
+    t.store.update({ [field]: field === "hoverInfo" ? null : details });
+    expect(blocked()).toEqual([false, false, false]);
+    t.untouched();
+  });
+
   it.each([false, true])("blocks a stale mark or exclusion during a slow replacement (parent marked=%s)", async (marked) => {
     const t = await page({ marked });
     await controller.openChainMenu(t.id, 0, 0);

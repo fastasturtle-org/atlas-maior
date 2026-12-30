@@ -389,7 +389,7 @@ export function mountChildList(
   };
 
   store.subscribe((state, prev) => {
-    if (state.status?.scanId !== prev.status?.scanId || changed(state, prev, "current", "layout", "phase")) {
+    if (state.current !== prev.current || state.status?.scanId !== prev.status?.scanId || displayedScan(state) !== displayedScan(prev)) {
       parts.list.inert = !!state.current && !!state.status && displayedScan(state) === null;
     }
     const signsChanged = setShown(state) !== setShown(prev);
