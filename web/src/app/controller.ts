@@ -29,6 +29,7 @@ import {
   anyDeleteRuns,
   colourModes,
   deleteRuns,
+  displayedScan,
   initialState,
   selectedSlot,
   type AppState,
@@ -219,7 +220,7 @@ export class Controller {
     this.nodes.clear();
     const { selection, current, status } = this.store.get();
     // A new tree comes with them: the page asks its nodes when it shows it.
-    if (status?.scanId !== this.api.scanId) return;
+    if (this.actionScan() === null) return;
     const id = selection ?? current?.id ?? null;
     if (id === null) return;
     this.nodes.get(id).then(
@@ -234,11 +235,12 @@ export class Controller {
 
   /** Show the exact item on Disk. An exclusion notice also belongs to one review revision. */
   async goToPlace(id: number, expectedPath?: string, exclusion?: { scanId: number; revision: number }): Promise<void> {
-    const scan = this.api.scanId;
+    const scan = this.actionScan();
+    if (scan === null) return;
     const intent = this.intent;
     const current = () => {
       const state = this.store.get();
-      return !this.stopped && this.api.scanId === scan && (!exclusion ||
+      return this.actionScan() === scan && (!exclusion ||
         (scan === exclusion.scanId && state.phase === "ready" && state.status?.state === "ready" &&
          state.status.scanId === scan && state.deleteSet?.scanId === scan &&
          state.deleteSet.revision === exclusion.revision && canReview(state.status) && !anyDeleteRuns(state)));
@@ -301,6 +303,7 @@ export class Controller {
       if (status) {
         delay = this.nextPollDelay(status);
         await this.applyStatus(status);
+        if (status.scanId !== null && this.store.get().current?.scanId !== status.scanId) delay = this.timing.retryMs;
       }
     } catch (e) {
       this.handleError(e);
@@ -373,23 +376,53 @@ export class Controller {
 
   private async applyStatus(status: ScanStatus): Promise<void> {
     if (status.scanId === null) {
-      this.api.pinScan(null);
-      this.nodes.setScan(null);
-      this.store.update({ phase: "waiting", current: null, layout: null, children: null, hover: null });
+      this.pinScan(null);
+      this.store.update({ phase: "waiting", current: null, layout: null, children: null, hover: null,
+        selection: null, selectionInfo: null, trail: null });
       return;
     }
-    if (status.scanId === this.api.scanId && this.store.get().current) return;
+    const state = this.store.get();
+    // Pinning starts a load. Only showing the new folder and its rows finishes it.
+    if (status.scanId === this.api.scanId && state.current?.scanId === status.scanId) {
+      if (state.layout && state.layout.scanId !== status.scanId) await this.loadTreemap();
+      return;
+    }
     // An answer sent before a delete gave a newer tree: the page shows that tree already.
     if (this.api.scanId !== null && status.scanId < this.api.scanId) return;
     await this.openScan(status);
   }
 
+  /** While the old frame is visible, no action may resolve its IDs against the new tree. */
+  private actionScan(): number | null {
+    const state = this.store.get();
+    const scan = displayedScan(state);
+    return !this.stopped && state.phase === "ready" && scan === this.api.scanId ? scan : null;
+  }
+
+  private pinScan(scanId: number | null): void {
+    if (this.api.scanId === scanId) return;
+    this.api.pinScan(scanId);
+    this.nodes.setScan(scanId);
+    if (!this.store.get().current) return;
+    // A previous navigation can still be waiting for its layout or breakdown.
+    ++this.intent;
+    this.landed = ++this.navigation;
+    this.heading = null;
+    this.pendingMenuKey = null;
+    this.treemapAbort?.abort();
+    this.childrenAbort?.abort();
+    this.treemapAbort = this.childrenAbort = null;
+    this.dropSetMapRequest();
+    this.store.update({ menu: null, commandsOpen: false, driveReview: null, whatIsOpen: false,
+      hover: null, hoverInfo: null, placeRules: null, layoutLoading: false });
+  }
+
   /** Shows a new ready tree at the directory shown before, or the nearest ancestor that still exists. */
   private async openScan(status: ScanStatus): Promise<void> {
     const before = this.store.get().current?.path ?? pathFromHash(this.history.hash()) ?? status.rootPath;
-    this.api.pinScan(status.scanId);
-    this.nodes.setScan(status.scanId);
+    this.pinScan(status.scanId);
     const node = await this.resolveNearest(before, status.rootPath);
+    if (this.stopped || node.scanId !== this.api.scanId) return;
     this.store.update({ phase: "ready" });
     await this.travel(async () => node, { mode: "replace" });
     // Drop the previous preview before another rescan can start, even if
@@ -450,7 +483,7 @@ export class Controller {
     step: (from: NodeInfo | null) => Promise<NodeInfo | null>,
     { mode = "push", keep = null, relative = false }: { mode?: HistoryMode; keep?: number | null; relative?: boolean } = {},
   ): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || (mode === "push" && this.actionScan() === null)) return;
     const my = ++this.intent;
     this.pendingMenuKey = null;
     const from = this.heading ?? Promise.resolve(this.destination());
@@ -466,7 +499,7 @@ export class Controller {
     } finally {
       if (this.heading === heading) this.heading = null;
     }
-    if (my !== this.intent || !node) return;
+    if (my !== this.intent || !node || node.scanId !== this.api.scanId) return;
     const current = this.store.get().current;
     if (current && node.id === current.id && node.scanId === current.scanId) return;
     await this.show(node, mode, keep);
@@ -595,8 +628,12 @@ export class Controller {
       settledWithin(breakdown, BREAKDOWN_WAIT_MS),
       keptBreakdown ? settledWithin(keptBreakdown, BREAKDOWN_WAIT_MS) : null,
     ]);
-    if (seq !== this.navigation) return;
+    if (seq !== this.navigation || node.scanId !== this.api.scanId) return;
     this.landed = seq;
+    if (page.scanId !== node.scanId || page.id !== node.id || (layout && layout.scanId !== node.scanId)) {
+      this.store.update({ layoutLoading: false });
+      return;
+    }
     const rootPath = this.store.get().status?.rootPath ?? node.path;
     // A folder change by the user is a change of sheet I, so the page shows sheet I.
     const shownSheet: Sheet = mode === "push" ? "disk" : this.store.get().sheet;
@@ -631,12 +668,12 @@ export class Controller {
     this.rules.folderShown();
     if (keptBreakdown && !keptKnown?.done) {
       void keptBreakdown.then((b) => {
-        if (this.store.get().selection === kept!.id) this.store.update({ placeBreakdown: b });
+        if (this.api.scanId === node.scanId && this.store.get().selection === kept!.id) this.store.update({ placeBreakdown: b });
       });
     }
     if (!known.done) {
       void breakdown.then((b) => {
-        if (this.store.get().current?.id === node.id) this.store.update({ sheetBreakdown: b });
+        if (this.api.scanId === node.scanId && this.store.get().current?.id === node.id) this.store.update({ sheetBreakdown: b });
       });
     }
     if (onSet) this.syncSetMap();
@@ -705,7 +742,7 @@ export class Controller {
   async loadTreemap(): Promise<void> {
     if (this.store.get().sheet === "set") return this.syncSetMap(true);
     const { current, viewport } = this.store.get();
-    if (!current || viewport.width < 1 || viewport.height < 1 || this.navigating()) return;
+    if (!current || current.scanId !== this.api.scanId || viewport.width < 1 || viewport.height < 1 || this.navigating()) return;
     this.treemapAbort?.abort();
     const abort = new AbortController();
     this.treemapAbort = abort;
@@ -734,7 +771,7 @@ export class Controller {
   async syncSetMap(again = false): Promise<void> {
     const state = this.store.get();
     const scanId = this.api.scanId;
-    if (state.sheet !== "set" || state.phase !== "ready" || scanId === null) return;
+    if (state.sheet !== "set" || state.phase !== "ready" || scanId === null || state.current?.scanId !== scanId) return;
     const view = setMapView(state);
     const revision = knownSetRevision(state);
     const wanted = (l: TreemapLayout | null): l is TreemapLayout => isSetMapFor(l, view, scanId, revision);
@@ -822,7 +859,7 @@ export class Controller {
   /** The next page of the index; the first page comes with the folder (see show). */
   async loadMoreChildren(): Promise<void> {
     const { children: list, current } = this.store.get();
-    if (!list || !current || list.loading || list.items.length >= list.total) return;
+    if (!list || !current || list.loading || list.items.length >= list.total || this.actionScan() === null) return;
     const offset = list.items.length;
     const abort = new AbortController();
     this.childrenAbort = abort;
@@ -830,7 +867,7 @@ export class Controller {
     try {
       const page = await this.api.children(current.id, offset, CHILDREN_PAGE + CHILDREN_SLACK, abort.signal);
       const now = this.store.get().children;
-      if (this.childrenAbort !== abort || !now || now.dirId !== page.id) return;
+      if (this.childrenAbort !== abort || !now || now.dirId !== page.id || page.scanId !== this.actionScan()) return;
       const got = page.items.slice(0, keptChildren(page.items.length, offset, page.total, CHILDREN_PAGE));
       const items = [...now.items, ...got];
       this.store.update({ children: { dirId: page.id, total: page.total, items, loading: false } });
@@ -846,7 +883,7 @@ export class Controller {
 
   hoverMap(slot: number, pointer: Pointer): void {
     const { layout, hover } = this.store.get();
-    if (!layout || slot < 0) return this.clearHover();
+    if (!layout || slot < 0 || this.actionScan() === null) return this.clearHover();
     const id = layout.id[slot]!;
     const same = hover?.source === "map" && hover.slot === slot;
     this.store.update({
@@ -863,7 +900,7 @@ export class Controller {
     };
     this.nodes.get(infoId).then(
       (info) => {
-        if (stillHovered()) this.store.update({ hoverInfo: info });
+        if (stillHovered() && info.scanId === this.actionScan()) this.store.update({ hoverInfo: info });
       },
       (e) => this.handleError(e),
     );
@@ -871,6 +908,7 @@ export class Controller {
 
   /** An item of a list or of the path line under the pointer. A row of the folder list gets its details as a block does, for its tooltip and keys line. */
   hoverList(id: number, row = false): void {
+    if (this.actionScan() === null) return;
     const layout = this.store.get().layout;
     const slot = layout?.slotOf.get(id) ?? -1;
     this.store.update({ hover: { id, slot, source: "list", pointer: null, ...(row ? { row } : {}) }, hoverInfo: null });
@@ -881,7 +919,7 @@ export class Controller {
     };
     this.nodes.get(id).then(
       (info) => {
-        if (stillHovered()) this.store.update({ hoverInfo: info });
+        if (stillHovered() && info.scanId === this.actionScan()) this.store.update({ hoverInfo: info });
       },
       (e) => this.handleError(e),
     );
@@ -894,6 +932,8 @@ export class Controller {
   select(id: number | null, origin: "direct" | "trail" = "direct"): void {
     const selection = id !== null && id >= 0 ? id : null;
     const state = this.store.get();
+    const scan = state.current?.scanId;
+    if (selection !== null && (scan !== this.api.scanId || (state.layout && state.layout.scanId !== scan))) return;
     if (selection === state.selection && !state.aggregate) {
       if (origin === "direct" && state.trail?.id !== selection && state.selectionInfo?.id === selection) {
         this.store.update({ trail: state.selectionInfo });
@@ -911,14 +951,14 @@ export class Controller {
     const early = this.knownDir(selection) ? this.breakdown(selection) : null;
     this.nodes.get(selection).then(
       async (info) => {
-        if (this.store.get().selection !== selection) return;
+        if (info.scanId !== scan || this.api.scanId !== scan || this.store.get().selection !== selection) return;
         const breakdown = info.kind === Kind.Dir ? (early ?? this.breakdown(selection)) : null;
         const known = breakdown ? await settledWithin(breakdown, BREAKDOWN_WAIT_MS) : { done: true as const, value: null };
-        if (this.store.get().selection !== selection) return;
+        if (this.api.scanId !== scan || this.store.get().selection !== selection) return;
         this.store.update({ selectionInfo: info, placeBreakdown: known.done ? known.value : null, ...(this.store.get().trail ? {} : { trail: info }) });
         if (known.done || !breakdown) return;
         void breakdown.then((b) => {
-          if (this.store.get().selection === selection) this.store.update({ placeBreakdown: b });
+          if (this.api.scanId === scan && this.store.get().selection === selection) this.store.update({ placeBreakdown: b });
         });
       },
       (e) => this.handleError(e),
@@ -941,6 +981,7 @@ export class Controller {
    * clear, so the view can hold the place block first.
    */
   clickSlot(slot: number, clearing: (clear: () => void) => void = (clear) => clear()): void {
+    if (this.actionScan() === null) return;
     const { layout, selection } = this.store.get();
     const repeat = this.clickedLayout === layout;
     this.clickedLayout = layout;
@@ -974,6 +1015,7 @@ export class Controller {
    * selects it (never a folder up the chain): the set toggle of that item.
    */
   shiftClickSlot(slot: number): void {
+    if (this.actionScan() === null) return;
     const { layout, current } = this.store.get();
     this.clickedLayout = layout;
     if (layout?.kind[slot] === Kind.Other) return;
@@ -1012,13 +1054,16 @@ export class Controller {
    * says to wait, as every way to start a delete does.
    */
   async deleteKeyTarget(): Promise<void> {
+    const scan = this.actionScan();
+    if (scan === null) return;
     const state = this.store.get();
     const target = keyTarget(state);
     if (!target || state.status?.deleteEnabled !== true) return;
     if (anyDeleteRuns(state)) return this.notify(WAIT_DELETE_TEXT);
     const info = target.info ?? (await this.nodes.get(target.id).catch(() => null));
     const now = this.store.get();
-    if (!info || info.ancestors.length === 0 || anyDeleteRuns(now) || now.status?.deleteEnabled !== true) return;
+    if (!info || info.scanId !== scan || scan !== this.actionScan() ||
+        info.ancestors.length === 0 || anyDeleteRuns(now) || now.status?.deleteEnabled !== true) return;
     if (!info.deletable) {
       // The selection and the shown folder say nothing, as before; the place block shows no Delete now for them.
       if (target.from !== "pointer") return;
@@ -1057,7 +1102,7 @@ export class Controller {
   }
 
   openMenu(id: number, isDir: boolean, x: number, y: number): void {
-    if (id < 0) return;
+    if (id < 0 || this.actionScan() === null) return;
     this.select(id);
     this.store.update({ menu: { kind: "item", id, isDir, x, y } });
   }
@@ -1068,7 +1113,7 @@ export class Controller {
 
   openGroupMenu(slot: number, x: number, y: number): void {
     const { layout } = this.store.get();
-    if (!layout || layout.kind[slot] !== Kind.Other) return;
+    if (!layout || layout.kind[slot] !== Kind.Other || this.actionScan() === null) return;
     const parent = layout.parent[slot]!;
     if (parent < 0) return;
     const folder = openTarget(layout, parent);
@@ -1101,8 +1146,9 @@ export class Controller {
    * come after, one request per folder.
    */
   async openChainMenu(id: number, x: number, y: number): Promise<void> {
+    const scan = this.actionScan();
     const { current, phase, commandsOpen, hostDialog, matchesOpen } = this.store.get();
-    if (!current || id < 0 || phase !== "ready" || commandsOpen || hostDialog || matchesOpen) return;
+    if (scan === null || !current || id < 0 || phase !== "ready" || commandsOpen || hostDialog || matchesOpen) return;
     const key = ++this.chainKey;
     this.pendingMenuKey = key;
     let info: NodeInfo;
@@ -1121,6 +1167,7 @@ export class Controller {
     }
     if (this.pendingMenuKey !== key) return;
     this.pendingMenuKey = null;
+    if (this.actionScan() !== scan || info.scanId !== scan || shown.scanId !== scan) return;
     const state = this.store.get();
     const rows = chainRows(state.layout, shown, info);
     if (!rows) return;
@@ -1190,9 +1237,12 @@ export class Controller {
    * details: a row the server may not delete says so.
    */
   async deleteListRow(id: number): Promise<void> {
+    const scan = this.actionScan();
+    if (scan === null) return;
     this.select(id);
     const info = await this.nodes.get(id).catch(() => null);
-    if (info && !info.deletable && this.store.get().status?.deleteEnabled) {
+    if (!info || info.id !== id || info.scanId !== scan || this.actionScan() !== scan) return;
+    if (!info.deletable && this.store.get().status?.deleteEnabled) {
       this.notify(`${safeText(info.name)} cannot be deleted${info.protected ? `: ${safeText(info.protected)}` : ""}.`);
       return;
     }
@@ -1229,7 +1279,7 @@ export class Controller {
 
   async reveal(id: number | null = this.store.get().selection): Promise<void> {
     this.closeMenu();
-    if (id === null || id < 0 || !this.canReveal) return;
+    if (id === null || id < 0 || !this.canReveal || this.actionScan() === null) return;
     try {
       await this.api.reveal(id);
     } catch (e) {
@@ -1243,12 +1293,12 @@ export class Controller {
     const status = this.store.get().status;
     if (!status) return false;
     try {
-      this.api.pinScan(scanId);
-      this.nodes.setScan(scanId);
+      this.pinScan(scanId);
       const before = this.store.get().current?.path ?? status.rootPath;
       const node = await this.resolveNearest(before, status.rootPath);
+      if (this.stopped || node.scanId !== scanId || this.api.scanId !== scanId) return false;
       await this.travel(async () => node, { mode: "replace" });
-      return true;
+      return this.store.get().current?.scanId === scanId;
     } catch (e) {
       this.handleError(e);
       return false;
@@ -1389,15 +1439,18 @@ export class Controller {
   }
 
   async copyPath(id: number | null = this.store.get().aggregate ? null : this.store.get().selection ?? this.store.get().current?.id ?? null): Promise<void> {
+    const scan = this.actionScan();
     this.closeMenu();
-    if (id === null || id < 0) return;
+    if (scan === null || id === null || id < 0) return;
     let node: NodeInfo;
     try {
       node = await this.nodes.get(id);
     } catch (e) {
       return this.handleError(e);
     }
-    await this.copyText(nativePath(node.path, this.store.get().status), "Path copied.");
+    if (node.id === id && node.scanId === scan && this.actionScan() === scan) {
+      await this.copyText(nativePath(node.path, this.store.get().status), "Path copied.");
+    }
   }
 
   /** Copies a text, such as a path or a host installation command; the page never runs it. */
@@ -1428,11 +1481,15 @@ export class Controller {
    * the file selected. A result of an older tree is found again by its path.
    */
   async goToFound(item: SearchItem, scanId: number | null): Promise<void> {
+    const scan = this.actionScan();
+    if (scan === null) return;
     try {
       const node = scanId === this.api.scanId ? await this.nodes.get(item.id) : await this.api.resolve(itemPath(item));
+      if (node.scanId !== scan || this.actionScan() !== scan) return;
       const folder = node.kind === Kind.Dir ? node : await this.nodes.get(node.ancestors.at(-1)?.id ?? 0);
+      if (folder.scanId !== scan || this.actionScan() !== scan) return;
       if (folder.id !== this.store.get().current?.id) await this.travel(async () => folder);
-      if (folder !== node) this.select(node.id);
+      if (folder !== node && this.actionScan() === scan) this.select(node.id);
     } catch (e) {
       if (isNotFound(e)) this.notify("That item is not in the last scan any more.");
       else this.handleError(e);
@@ -1536,7 +1593,7 @@ export class Controller {
   }
 
   setCommandsOpen(open: boolean): void {
-    if (open && this.store.get().driveReview) return;
+    if (open && (this.store.get().driveReview || (this.store.get().current && this.actionScan() === null))) return;
     // Find rests while a scan runs with the look of the first scan (add-live-scan-map).
     if (open && findOff(this.store.get())) return;
     this.store.update({ commandsOpen: open, ...(open ? { menu: null } : {}) });

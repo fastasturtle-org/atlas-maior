@@ -8,7 +8,7 @@ import { visibleMap } from "../model/camera.ts";
 import { nativePath } from "../model/platform.ts";
 import { shortcutKey } from "./layoutkey.ts";
 import { ROOT_ID } from "../model/setsheet.ts";
-import { anyDeleteRuns, hostName, isScanning, type AppState } from "../state/app-state.ts";
+import { anyDeleteRuns, displayedScan, hostName, isScanning, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
@@ -279,7 +279,8 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
     const current = () => {
       const now = store.get();
       return scan != null && now.phase === "ready" && now.sheet === "set" &&
-        now.status?.scanId === scan && now.deleteSet?.revision === revision;
+        now.status?.scanId === scan && now.deleteSet?.scanId === scan && now.deleteSet.revision === revision &&
+        (!now.current || displayedScan(now) === scan);
     };
     const native = nativePath(path, state.status);
     const shown = safeText(native);
@@ -367,7 +368,9 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
     drop.disabled = !model.canEdit;
     const revision = state.deleteSet?.revision;
     drop.dataset.control = "group-" + group.rows[0]!.entry;
-    drop.addEventListener("click", () => void controller.set.removeEntries(group.rows.map((r) => r.entry), revision));
+    drop.addEventListener("click", () => {
+      if (list.contains(drop)) void controller.set.removeEntries(group.rows.map((r) => r.entry), revision);
+    });
     drop.addEventListener("keydown", (event) => {
       if (["m", "c", "Backspace", "Delete"].includes(shortcutKey(event))) event.stopPropagation();
     });
@@ -384,6 +387,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   const render = (state: AppState) => {
     root.hidden = state.sheet !== "set";
     if (state.sheet !== "set") return;
+    box.inert = !!state.current && displayedScan(state) === null;
     const model = setListModel(state, sort);
     box.classList.toggle("is-off", model.off || model.empty);
     const words = setSheetNote(state);
@@ -469,7 +473,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   store.subscribe((state, prev) => {
     if (
       changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "selection", "viewport") ||
-      (state.sheet === "set" && changed(state, prev, "layout", "camera")) ||
+      (state.sheet === "set" && changed(state, prev, "layout", "camera", "current")) ||
       state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
       canReview(state.status) !== canReview(prev.status) || state.status?.deleteEnabled !== prev.status?.deleteEnabled
     ) {

@@ -8,7 +8,7 @@ import { labelledAncestor, mapIndex } from "../model/mapindex.ts";
 import { visibleMap } from "../model/camera.ts";
 import type { MapLabel } from "../render/labels.ts";
 import { topLevelSlot } from "../model/layout.ts";
-import type { AppState } from "../state/app-state.ts";
+import { displayedScan, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { revealRow } from "./listscroll.ts";
@@ -372,7 +372,8 @@ export function mountChildList(
   const keepFocus = (state: AppState, prev: AppState, focusedId: number | null) => {
     if (state.current !== prev.current) {
       // Up may pass by folders of a chain: the row is the child that holds the folder we came from.
-      const fromId = prev.current ? [prev.current, ...prev.current.ancestors].map((a) => a.id).find((id) => rows.has(id)) : undefined;
+      const fromId = prev.current && prev.current.scanId === state.current?.scanId
+        ? [prev.current, ...prev.current.ancestors].map((a) => a.id).find((id) => rows.has(id)) : undefined;
       const from = fromId !== undefined ? rows.get(fromId) : undefined;
       if (from) {
         controller.select(fromId!);
@@ -388,6 +389,9 @@ export function mountChildList(
   };
 
   store.subscribe((state, prev) => {
+    if (state.status?.scanId !== prev.status?.scanId || changed(state, prev, "current", "layout", "phase")) {
+      parts.list.inert = !!state.current && !!state.status && displayedScan(state) === null;
+    }
     const signsChanged = setShown(state) !== setShown(prev);
     const indexChanged = !!parts.labels && changed(state, prev, "layout", "camera", "zoomNames", "folderContents", "sheet", "palette");
     if (indexChanged || (!mapped && state.children?.items !== prev.children?.items) || state.current !== prev.current || signsChanged) {

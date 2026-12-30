@@ -145,7 +145,7 @@ export function mountChainMenu(box: HTMLElement, store: Store<AppState>, control
       }, icon("copy"));
       copy.addEventListener("click", (event) => {
         event.stopPropagation();
-        void controller.copyPath(row.id);
+        if (box.contains(copy)) void controller.copyPath(row.id);
       });
       const signs = paths.length > 0 ? rowSigns(state, paths[i] ?? null) : null;
       const line = el(

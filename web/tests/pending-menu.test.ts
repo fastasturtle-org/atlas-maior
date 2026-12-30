@@ -20,13 +20,15 @@ function node(id: number): NodeInfo {
 
 function pending(patch: Partial<AppState> = {}) {
   const { api } = makeServer();
+  api.pinScan(1);
   const replies = new Map<number, { ok(): void; fail(error: Error): void }>();
   api.node = (id) => new Promise((resolve, reject) => {
     replies.set(id, { ok: () => resolve(node(id)), fail: reject });
   });
   api.sshHosts = async () => ["test-host"];
   const store = createStore<AppState>({
-    ...initialState("light"), phase: "ready", current: node(0), layout: sampleLayout(), ...patch,
+    ...initialState("light"), phase: "ready", current: node(0), layout: sampleLayout(),
+    status: { scanId: 1, sshSources: true } as AppState["status"], ...patch,
   });
   const controller = new Controller(api, store, { hash: () => "", push() {}, replace() {} });
   const first = controller.openChainMenu(2, 20, 30);
@@ -60,7 +62,7 @@ describe("while a map menu is loading", () => {
   });
 
   it("does not cover a host dialog or a list of recognized items", async () => {
-    const host = pending({ status: { sshSources: true } as AppState["status"] });
+    const host = pending();
     host.controller.hosts.openDialog();
     await host.finish();
     expect(host.store.get().hostDialog?.names).toEqual(["test-host"]);

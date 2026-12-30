@@ -1,6 +1,6 @@
 import type { Controller } from "../app/controller.ts";
 import { canReview, Kind } from "../api/types.ts";
-import { anyDeleteRuns, hostName, type AppState } from "../state/app-state.ts";
+import { anyDeleteRuns, displayedScan, hostName, type AppState } from "../state/app-state.ts";
 import { deleteNowHint } from "../model/hosts.ts";
 import { changed, type Store } from "../state/store.ts";
 import { cutHash, safeText } from "../format/names.ts";
@@ -129,7 +129,7 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     setToggle.title = model.title;
     setToggle.setAttribute("aria-pressed", String(model.pressed));
     // Off while a delete runs: it stays in view, and a press gives the notice why.
-    setToggle.setAttribute("aria-disabled", String(model.off));
+    setToggle.setAttribute("aria-disabled", String(setToggle.disabled || model.off));
     setText(setLabel, model.label);
     signBox.className = signClass(model);
   };
@@ -140,7 +140,7 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     if (!selectionPending(state)) {
       const waits = !model.canDelete && anyDeleteRuns(state) && deleteTarget({ ...state, deletion: null, setDeletion: null }) !== null;
       remove.hidden = !model.canDelete && !waits;
-      remove.setAttribute("aria-disabled", String(waits));
+      remove.setAttribute("aria-disabled", String(remove.disabled || waits));
       remove.title = waits ? WAIT_DELETE_TEXT : shown ? deleteNowHint(shown.name, hostName(state), shortcutLabel("delete", mac)) : "";
     }
     const line = model.line;
@@ -254,7 +254,14 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     renderDelete(state);
     fitReveal();
   };
+  const guard = (state: AppState) => {
+    const waiting = !!state.current && !!state.status && displayedScan(state) === null;
+    if (setToggle.disabled === waiting) return;
+    setToggle.disabled = remove.disabled = reveal.disabled = review.disabled = crossCopy.disabled = waiting;
+    for (const button of [setToggle, remove]) button.setAttribute("aria-disabled", String(waiting || anyDeleteRuns(state)));
+  };
   store.subscribe((state, prev) => {
+    if (state.status?.scanId !== prev.status?.scanId || changed(state, prev, "current", "layout", "phase", "selectionInfo")) guard(state);
     if (held !== undefined) {
       if (state.selection === null && !state.aggregate && state.current === prev.current) return;
       clearTimeout(held);
@@ -293,6 +300,7 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     }
     if (painted) fitReveal();
   });
+  guard(store.get());
   render(store.get());
   renderDelete(store.get());
   renderSet(store.get());

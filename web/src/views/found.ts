@@ -86,7 +86,7 @@ export function foundCommands(
       run: () => void controller.goToFound(row.item, view.scanId),
       cells: () => {
         const name = safeText(row.item.name) + (row.item.kind === Kind.Dir ? "/" : "");
-        const sign = state && setShown(state) ? placeSign(state, itemPath(row.item), { controller, id: row.item.id, name }) : null;
+        const sign = state && setShown(state) ? placeSign(state, itemPath(row.item), { controller, id: row.item.id, name, scanId: view.scanId }) : null;
         return foundCells(row, labels[i]!, sign);
       },
     }),

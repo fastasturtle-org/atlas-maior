@@ -8,7 +8,7 @@ import { currentDriveReview, driveReviewTarget, reviewableDriveFolder } from "..
 import { nativePath } from "../model/platform.ts";
 import { placeState, setMove } from "../model/setstate.ts";
 import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
-import { anyDeleteRuns, deleteRuns, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
+import { anyDeleteRuns, deleteRuns, displayedScan, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 
 /** A button of a notice, such as Undo or Show folder. */
@@ -116,15 +116,16 @@ export class SetActions {
    * touches a folder above the place; under a kept item it changes nothing and
    * says which kept folder decides.
    */
-  toggle(id: number | null): Promise<void> {
-    if (id === null || id < 0 || this.store.get().driveReview || !this.open()) return Promise.resolve();
+  toggle(id: number | null, scan = displayedScan(this.store.get())): Promise<void> {
+    if (id === null || id < 0 || scan === null || scan !== this.api.scanId || this.store.get().driveReview || !this.open()) return Promise.resolve();
     return this.pending(() => this.togglePlace(id));
   }
 
   reviewDriveFolder(id: number): void {
     const state = this.store.get();
     const review = driveReviewTarget(state);
-    if (this.stopped || state.driveReview || !review || review.id !== id || review.scanId !== this.api.scanId) return;
+    if (this.stopped || state.driveReview || !review || review.id !== id || review.scanId !== this.api.scanId ||
+        displayedScan(state) !== review.scanId) return;
     this.store.update({ driveReview: review });
   }
 
@@ -136,7 +137,7 @@ export class SetActions {
     const state = this.store.get();
     if (state.driveReview !== review) return;
     this.dismissDriveReview();
-    if (this.stopped || !state.selectionInfo || review.scanId !== this.api.scanId ||
+    if (this.stopped || !state.selectionInfo || review.scanId !== this.api.scanId || displayedScan(state) !== review.scanId ||
         !currentDriveReview(this.store.get(), review)) return;
     const node = state.selectionInfo;
     await this.pending(() => this.add(node, state,
@@ -165,7 +166,7 @@ export class SetActions {
       return this.refused(e);
     }
     if (!this.open()) return;
-    if (set.scanId !== this.api.scanId) return this.refresh();
+    if (node.id !== id || node.scanId !== set.scanId || set.scanId !== this.api.scanId) return this.refresh();
     const name = safeText(node.name);
     const move = setMove(placeState(set, node.path));
     switch (move.kind) {
@@ -297,7 +298,9 @@ export class SetActions {
    */
   private open(tell = true): boolean {
     const state = this.store.get();
-    if (!state.status) return false;
+    if (this.stopped || state.phase !== "ready" || !state.status) return false;
+    const scan = displayedScan(state);
+    if (scan === null || scan !== this.api.scanId || (state.deleteSet && state.deleteSet.scanId !== scan)) return false;
     if (!canReview(state.status)) {
       if (tell && !this.offTold) {
         this.offTold = true;
@@ -353,7 +356,7 @@ export class SetActions {
     this.host.dropNotice();
     this.store.update({ setDeletion: { phase: "asking", progress: null, message: null } });
     try {
-      if (deleteSet.scanId === null || deleteSet.scanId !== status.scanId || deleteSet.scanId !== this.api.scanId) {
+      if (deleteSet.scanId === null || deleteSet.scanId !== displayedScan(this.store.get()) || deleteSet.scanId !== this.api.scanId) {
         throw new StaleScanError(status.scanId);
       }
       await this.api.deleteTheSet(deleteSet.scanId, deleteSet.revision);

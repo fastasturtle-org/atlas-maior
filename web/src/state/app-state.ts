@@ -299,6 +299,16 @@ export function hasTree(state: AppState): boolean {
   return state.phase === "ready" && state.current !== null;
 }
 
+/** IDs are local to one scan. A previous frame can still be visible while the next tree loads. */
+export function displayedScan(state: AppState): number | null {
+  const scan = state.status?.scanId;
+  if (scan == null || state.current?.scanId !== scan ||
+      (state.layout && state.layout.scanId !== scan) ||
+      (state.selectionInfo && state.selectionInfo.scanId !== scan) ||
+      (state.hoverInfo && state.hoverInfo.scanId !== scan)) return null;
+  return scan;
+}
+
 /** "Open SSH host…" is offered: this computer's server can open hosts (a host tree is one of them). */
 export function canOpenHosts(state: Pick<AppState, "tree" | "status" | "remote">): boolean {
   if (state.tree !== null) return !!state.remote && state.remote.state !== "gone";

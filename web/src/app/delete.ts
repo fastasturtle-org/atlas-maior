@@ -1,7 +1,7 @@
 import type { ApiClient } from "../api/client.ts";
 import { errorText, isForbidden, NotReadyError, StaleScanError } from "../api/errors.ts";
 import type { DeleteProgress, NodeInfo } from "../api/types.ts";
-import { deleteRuns, type AppState, type Deletion } from "../state/app-state.ts";
+import { deleteRuns, displayedScan, type AppState, type Deletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { deleteTarget } from "../views/placemodel.ts";
 import { WAIT_DELETE_TEXT } from "../views/setmodel.ts";
@@ -50,7 +50,8 @@ export class ItemDelete {
     const { status, deletion, setDeletion } = this.store.get();
     // Every way to start a delete while one runs (a key, a menu, a sign, a command) gets one notice.
     if (status?.deleteEnabled && (deleteRuns(deletion) || deleteRuns(setDeletion))) return this.host.notify(WAIT_DELETE_TEXT);
-    if (id === null || !this.idle()) return;
+    const scan = displayedScan(this.store.get());
+    if (id === null || scan === null || scan !== this.api.scanId || !this.idle()) return;
     let info: NodeInfo;
     try {
       info = await this.known(id);
@@ -58,7 +59,8 @@ export class ItemDelete {
       return this.host.handleError(e);
     }
     // The scan root is never deleted; a delete that started meanwhile goes first.
-    if (!info.deletable || info.ancestors.length === 0 || !this.idle()) return;
+    if (info.id !== id || info.scanId !== scan || displayedScan(this.store.get()) !== scan || this.api.scanId !== scan ||
+        !info.deletable || info.ancestors.length === 0 || !this.idle()) return;
     this.host.dropNotice();
     const base = { name: info.name, path: info.path, progress: null, message: null };
     this.store.update({ deletion: { ...base, phase: "asking" } });
@@ -75,8 +77,8 @@ export class ItemDelete {
   }
 
   private idle(): boolean {
-    const { status, deletion, setDeletion } = this.store.get();
-    return !!status?.deleteEnabled && !deleteRuns(deletion) && !deleteRuns(setDeletion);
+    const { status, deletion, setDeletion, phase } = this.store.get();
+    return !this.stopped && phase === "ready" && !!status?.deleteEnabled && !deleteRuns(deletion) && !deleteRuns(setDeletion);
   }
 
   /** The details the page has already (the selection, the shown folder), else from the cache. */

@@ -201,7 +201,9 @@ export function mountMenu(
         el("kbd", { class: "menu-key", text: item.shortcut ? shortcutLabel(item.shortcut, mac) : "" }),
       );
       button.disabled = item.disabled ?? false;
-      button.addEventListener("click", item.run);
+      button.addEventListener("click", () => {
+        if (box.contains(button) && store.get().menu === menu) item.run();
+      });
       return button;
     });
     const heading = menu.kind === "group" ? [el("div", { class: "menu-group-title", text: "Small items" })] : [];

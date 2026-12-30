@@ -32,14 +32,14 @@ export function paintSign(sign: HTMLElement, state: AppState): void {
  * A sign of one place. With `controller` and `id` a click on it is the set
  * toggle of that place (the row under it does not get the click).
  */
-export function placeSign(state: AppState, path: string, toggle?: { controller: Controller; id: number; name: string }): HTMLElement {
+export function placeSign(state: AppState, path: string, toggle?: { controller: Controller; id: number; name: string; scanId: number | null }): HTMLElement {
   const sign = el("span", { class: "set-sign", attrs: { "data-path": path, role: "img" } });
   if (toggle) {
     sign.dataset.name = toggle.name;
     sign.addEventListener("click", (event) => {
       event.stopPropagation();
       event.preventDefault();
-      void toggle.controller.set.toggle(toggle.id);
+      void toggle.controller.set.toggle(toggle.id, toggle.scanId);
     });
     sign.addEventListener("dblclick", (event) => event.stopPropagation());
   }
