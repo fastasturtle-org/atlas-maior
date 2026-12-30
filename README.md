@@ -9,7 +9,12 @@ See what takes up space on a drive. Atlas Maior draws files and folders as
 rectangles sized by their disk usage. Zoom into a build cache, compare
 folders by age or trace a large file back through its parent folders.
 
-[▶ Watch the film on YouTube (2:00)](https://youtu.be/DFUj9xVF_kk) · [Behind the film](#behind-the-film)
+<p align="center">
+  <a href="https://youtu.be/DFUj9xVF_kk">
+    <img src="docs/brand/film.jpg" alt="A lighthouse shines across a disk map as a sailboat heads out to sea."><br>
+    ▶ Watch the film on YouTube (2:00)
+  </a>
+</p>
 
 **Source preview.** Build the [command line and browser map](DEVELOPMENT.md#build-and-test)
 or a desktop window for [Windows](docs/downloads.md#windows),
@@ -86,14 +91,6 @@ maior status --tree . --json
 maior set add --tree . --json -- ./Drafts
 maior set list --tree . --json
 ```
-
-## Behind the film
-
-[![Watch Atlas Maior. A lighthouse shines across a disk map as a sailboat heads out to sea.](docs/brand/film.jpg)](https://youtu.be/DFUj9xVF_kk)
-
-In the film, a cartographer clears two build caches to open a channel for a
-sailboat. The [film’s source code](https://github.com/fastasturtle/atlas-maior-film)
-draws every frame and generates the music, waves and keystrokes.
 
 ## Help and reference
 
