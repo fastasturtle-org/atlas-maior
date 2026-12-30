@@ -62,6 +62,17 @@ void write_counts(JsonWriter& w, std::string_view key, std::uint64_t files, std:
   w.end_object();
 }
 
+void write_attempt(JsonWriter& w, std::uint64_t attempt, bool busy) {
+  if (attempt) {
+    w.key("attempt");
+    w.integer(attempt);
+  }
+  if (busy) {
+    w.key("busy");
+    w.boolean(true);
+  }
+}
+
 }  // namespace
 
 std::string_view delete_state_name(DeleteState state) {
@@ -126,6 +137,7 @@ std::string progress_body(const DeleteProgress& progress) {
   w.begin_object();
   w.key("state");
   w.string(delete_state_name(progress.state));
+  write_attempt(w, progress.attempt, progress.busy);
   w.key("id");
   if (idle) {
     w.null();
@@ -316,6 +328,7 @@ std::string set_progress_body(const SetDeleteProgress& progress) {
   w.begin_object();
   w.key("state");
   w.string(delete_state_name(progress.state));
+  write_attempt(w, progress.attempt, progress.busy);
   w.key("scan_id");
   if (idle) {
     w.null();

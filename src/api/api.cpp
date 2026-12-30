@@ -30,6 +30,9 @@ namespace {
 using tree::NodeRef;
 using tree::Tree;
 
+// Zero means the page did not tag its request. Positive values must round-trip through JS.
+constexpr std::uint64_t kMaxAttempt = (std::uint64_t{1} << 53) - 1;
+
 Response bad_parameter(const Params& params) { return error(400, "bad_parameter", params.error()); }
 
 Response no_node() { return error(404, "not_found", "no such item"); }
@@ -412,8 +415,13 @@ Response Api::start_delete(const Request& request) const {
   Params params(request);
   const auto id = params.count("id", 0, tree::kNoNode.value() - 1);
   const auto scan = params.count("scan", 0, UINT64_MAX);
+  const auto attempt = params.count("attempt", 1, kMaxAttempt, 0);
   if (!params.ok()) return bad_parameter(params);
-  const auto started = backend_.start_delete(scan, NodeRef(static_cast<std::uint32_t>(id)));
+  if (request.params.size() != (attempt ? 3u : 2u)) {
+    return error(400, "bad_parameter", "supply id, scan and optional attempt once each");
+  }
+  const auto started =
+      backend_.start_delete(scan, NodeRef(static_cast<std::uint32_t>(id)), attempt);
   if (!started) return delete_refused(started.error());
   return json_response(202, R"({"started":true})");
 }
@@ -513,11 +521,12 @@ Response Api::set_delete(const Request& request) const {
   Params params(request);
   const auto scan = params.count("scan", 0, UINT64_MAX);
   const auto revision = params.count("revision", 0, UINT64_MAX);
+  const auto attempt = params.count("attempt", 1, kMaxAttempt, 0);
   if (!params.ok()) return bad_parameter(params);
-  if (request.params.size() != 2) {
-    return error(400, "bad_parameter", "supply scan and revision once each");
+  if (request.params.size() != (attempt ? 3u : 2u)) {
+    return error(400, "bad_parameter", "supply scan, revision and optional attempt once each");
   }
-  const auto started = backend_.start_set_delete(scan, revision);
+  const auto started = backend_.start_set_delete(scan, revision, attempt);
   if (!started) return delete_refused(started.error());
   return json_response(202, R"({"started":true})");
 }

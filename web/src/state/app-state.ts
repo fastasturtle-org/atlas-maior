@@ -75,10 +75,12 @@ export interface Viewport {
 /**
  * One delete, from the click on Delete until the user moves on.
  * asking: the request is on its way; then the states of the server.
+ * checking: waiting for matching progress after an interrupted request.
+ * unknown: the service is idle and the result could not be identified.
  * refused: the server said no before the dialog (message says why).
  */
 export interface Deletion {
-  phase: "asking" | "confirming" | "removing" | "done" | "cancelled" | "failed" | "refused";
+  phase: "asking" | "checking" | "confirming" | "removing" | "done" | "cancelled" | "failed" | "refused" | "unknown";
   name: string;
   path: string;
   progress: DeleteProgress | null;
@@ -87,7 +89,8 @@ export interface Deletion {
 
 /** A delete (of one item or of the set) is on its way: asked, in the system dialog, or removing. */
 export function deleteRuns(deletion: { phase: Deletion["phase"] } | null): boolean {
-  return deletion !== null && (deletion.phase === "asking" || deletion.phase === "confirming" || deletion.phase === "removing");
+  return deletion !== null && (deletion.phase === "asking" || deletion.phase === "checking" ||
+    deletion.phase === "confirming" || deletion.phase === "removing");
 }
 
 /** A single delete or the delete of the set runs: the set does not change meanwhile. */

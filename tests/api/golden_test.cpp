@@ -71,7 +71,7 @@ class GoldenBackend final : public Backend {
     if (path == "/r") return "the scanned folder";
     return std::nullopt;
   }
-  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, NodeRef) override {
+  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, NodeRef, std::uint64_t) override {
     return std::unexpected(DeleteRefusal{.error = DeleteError::protected_item, .message = "no"});
   }
   [[nodiscard]] DeleteProgress delete_progress() const override {

@@ -218,6 +218,10 @@ export function reviewPhase(d: SetDeletion, root = "", host: string | null = nul
     case "asking":
     case "confirming":
       return quiet(confirmText(host));
+    case "checking":
+      return quiet("Checking deletion status…");
+    case "unknown":
+      return { tone: "error", text: "Deletion status unknown. Rescan and review the list before trying again.", lines: [] };
     case "removing": {
       if (!p) return quiet("Deleting…");
       const done = p.members.filter((m) => m.state === "removed" || m.state === "skipped" || m.state === "failed").length;

@@ -86,6 +86,7 @@ interface SetMemberJob {
 
 interface SetJob {
   state: DeleteJob["state"];
+  attempt?: number;
   problem: string | null;
   scanId: number;
   startedAt: number;
@@ -96,6 +97,7 @@ interface SetJob {
 
 interface DeleteJob {
   state: "confirming" | "removing" | "done" | "cancelled" | "failed";
+  attempt?: number;
   node: MockNode;
   scanId: number;
   startedAt: number;
@@ -344,7 +346,7 @@ export class MockServer {
     if (this.running) throw new HttpError(409, { error: "scan_running", message: "a scan runs" });
     if (q.get("scan") === null) throw badParam("scan");
     const scan = this.dataScan(q);
-    if (q.size !== 2) throw badParam("revision");
+    const attempt = deleteAttempt(q);
     this.checkRevision(q);
     const members: SetMemberJob[] = [];
     for (const m of this.set.members) {
@@ -363,7 +365,7 @@ export class MockServer {
     }
     if (members.length === 0) throw new HttpError(409, { error: "set_empty", message: "no marked item is in the last scan" });
     members.sort((a, b) => b.bytes - a.bytes);
-    this.setJob = { state: "confirming", problem: null, scanId: scan.scanId, startedAt: this.now(), removingAt: 0, members, result: null };
+    this.setJob = { state: "confirming", attempt, problem: null, scanId: scan.scanId, startedAt: this.now(), removingAt: 0, members, result: null };
     return { status: 202, body: { started: true } };
   }
 
@@ -371,7 +373,7 @@ export class MockServer {
     const job = this.setJob;
     const zero = { files: 0, bytes: 0 };
     if (!job) {
-      return { state: "idle", scan_id: null, total: { places: 0, ...zero }, removed: zero, current: null, members: [], errors: 0, problem: null, log_error: null, result: null, rescan: false, elapsed_ms: 0 };
+      return { state: "idle", busy: this.deleting() || undefined, scan_id: null, total: { places: 0, ...zero }, removed: zero, current: null, members: [], errors: 0, problem: null, log_error: null, result: null, rescan: false, elapsed_ms: 0 };
     }
     const options = this.options.delete!;
     const start = options.startShare ?? 0;
@@ -420,6 +422,8 @@ export class MockServer {
     const sum = (key: "files" | "bytes", part: "estimate" | "removed") => members.reduce((total, m) => total + m[part][key], 0);
     return {
       state: job.state,
+      attempt: job.attempt,
+      busy: this.deleting() || undefined,
       scan_id: job.scanId,
       total: { places: members.length, files: sum("files", "estimate"), bytes: sum("bytes", "estimate") },
       removed: { files: sum("files", "removed"), bytes: sum("bytes", "removed") },
@@ -591,7 +595,7 @@ export class MockServer {
     const node = this.nodeById(scan, q);
     const reason = refusalOf(node);
     if (reason) throw new HttpError(409, { error: "protected", message: `${reason} cannot be deleted` });
-    this.job = { state: "confirming", node, scanId: scan.scanId, startedAt: this.now(), removingAt: 0, result: null, problem: null };
+    this.job = { state: "confirming", attempt: deleteAttempt(q), node, scanId: scan.scanId, startedAt: this.now(), removingAt: 0, result: null, problem: null };
     return { status: 202, body: { started: true } };
   }
 
@@ -599,7 +603,7 @@ export class MockServer {
     const job = this.job;
     const empty = { files: 0, bytes: 0 };
     if (!job) {
-      return { state: "idle", id: null, scan_id: null, path: null, total: empty, removed: empty, current: null, errors: 0, messages: [], problem: null, log_error: null, result: null, rescan: false, elapsed_ms: 0 };
+      return { state: "idle", busy: this.deleting() || undefined, id: null, scan_id: null, path: null, total: empty, removed: empty, current: null, errors: 0, messages: [], problem: null, log_error: null, result: null, rescan: false, elapsed_ms: 0 };
     }
     const options = this.options.delete!;
     const total = { files: job.node.kind === Kind.File ? 1 : job.node.files, bytes: job.node.allocated };
@@ -607,6 +611,8 @@ export class MockServer {
     const errors = job.state === "failed" && !job.problem ? (options.errors ?? 0) : 0;
     return {
       state: job.state,
+      attempt: job.attempt,
+      busy: this.deleting() || undefined,
       id: job.node.id,
       scan_id: job.scanId,
       path: job.node.path,
@@ -1017,6 +1023,11 @@ function entryList(q: URLSearchParams): number[] {
   const parts = text.split(",");
   if (parts.length > 1000 || !parts.every((p) => /^[0-9]+$/.test(p) && Number(p) >= 1)) throw badParam("entry");
   return [...new Set(parts.map(Number))];
+}
+
+function deleteAttempt(q: URLSearchParams): number | undefined {
+  if (q.size !== (q.has("attempt") ? 3 : 2)) throw badParam("query");
+  return q.has("attempt") ? intParam(q, "attempt", undefined, 1, Number.MAX_SAFE_INTEGER) : undefined;
 }
 
 function intParam(q: URLSearchParams, name: string, fallback: number | undefined, min: number, max: number): number {

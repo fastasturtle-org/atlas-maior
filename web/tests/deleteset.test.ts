@@ -54,14 +54,22 @@ function dirs(node: MockNode): MockNode[] {
 }
 
 describe("the delete set in the page", () => {
-  it("says that the server is gone when the start of a set delete has no connection", async () => {
+  it("releases the controls after repeated idle checks when a delete never arrives", async () => {
     const t = await ready();
     const [a] = dirs(t.tree().root);
     await t.controller.set.toggle(a!.id);
     await settle();
-    vi.spyOn(t.api, "deleteTheSet").mockRejectedValue(new TypeError("Failed to fetch"));
+    const post = vi.spyOn(t.api, "deleteTheSet").mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await t.controller.set.deleteAll();
-    expect(t.store.get().setDeletion).toMatchObject({ phase: "refused", message: "No connection to the server." });
+    expect(t.store.get().setDeletion?.phase).toBe("checking");
+    await t.controller.set.deleteAll();
+    await vi.advanceTimersByTimeAsync(2 * DEFAULT_TIMING.retryMs);
+    await settle();
+    expect(t.store.get().setDeletion?.phase).toBe("unknown");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(t.store.get().deleteSet?.present).toBe(1);
+    await t.controller.set.clear();
+    expect(t.store.get().deleteSet?.present).toBe(0);
   });
 
   it("refreshes a stale delete for another review and never resubmits it", async () => {
@@ -74,7 +82,8 @@ describe("the delete set in the page", () => {
     const list = vi.spyOn(t.api, "deleteSet");
     await t.controller.set.deleteAll();
     await settle();
-    expect(submit).toHaveBeenCalledExactlyOnceWith(shown.scanId, shown.revision);
+    expect(submit).toHaveBeenCalledExactlyOnceWith(shown.scanId, shown.revision, expect.any(Number));
+    expect(submit.mock.calls[0]![2]).toBeGreaterThan(0);
     expect(list).toHaveBeenLastCalledWith(true);
     expect(t.store.get().sheet).toBe("set");
     expect(t.store.get().deleteSet?.places).toBe(2);
@@ -85,7 +94,8 @@ describe("the delete set in the page", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     const reviewed = t.store.get().deleteSet!;
     await t.controller.set.deleteAll();
-    expect(submit).toHaveBeenLastCalledWith(reviewed.scanId, reviewed.revision);
+    expect(submit).toHaveBeenLastCalledWith(reviewed.scanId, reviewed.revision, expect.any(Number));
+    expect(submit.mock.calls[1]![2]).not.toBe(submit.mock.calls[0]![2]);
     expect(t.store.get().setDeletion?.phase).toBe("confirming");
   });
 

@@ -448,7 +448,8 @@ bool Service::can_review_owner(const api::ReadyScan& scan, tree::NodeRef node) c
 }
 
 std::expected<void, api::DeleteRefusal> Service::start_delete(std::uint64_t scan_id,
-                                                              tree::NodeRef node) {
+                                                              tree::NodeRef node,
+                                                              std::uint64_t attempt) {
   using api::DeleteError;
   if (!deletion_) {
     return refuse(DeleteError::off, "delete is off; start maior with --allow-delete");
@@ -479,6 +480,7 @@ std::expected<void, api::DeleteRefusal> Service::start_delete(std::uint64_t scan
     return std::unexpected(job.error());
   }
   job_ = *job;
+  job_attempt_ = attempt;
   start_job_locked(std::move(*job), &Service::run_delete);
   return {};
 }
@@ -528,11 +530,18 @@ void Service::end_failed(Job& job, std::string_view what) {
 
 api::DeleteProgress Service::delete_progress() const {
   std::shared_ptr<DeleteJob> job;
+  std::uint64_t attempt;
+  bool busy;
   {
     const std::lock_guard lock(mutex_);
     job = job_;
+    attempt = job_attempt_;
+    busy = deleting_;
   }
-  return job ? job->progress() : api::DeleteProgress{};
+  auto progress = job ? job->progress() : api::DeleteProgress{};
+  progress.attempt = attempt;
+  progress.busy = busy;
+  return progress;
 }
 
 std::expected<std::shared_ptr<DeleteJob>, api::DeleteRefusal> Service::prepare_delete(
@@ -1040,7 +1049,8 @@ std::expected<std::uint64_t, api::DeleteRefusal> Service::undo_set(std::uint64_t
 }
 
 std::expected<void, api::DeleteRefusal> Service::start_set_delete(std::uint64_t scan_id,
-                                                                  std::uint64_t revision) {
+                                                                  std::uint64_t revision,
+                                                                  std::uint64_t attempt) {
   if (!deletion_) {
     return refuse(DeleteError::off, "delete is off; start maior with --allow-delete");
   }
@@ -1069,6 +1079,7 @@ std::expected<void, api::DeleteRefusal> Service::start_set_delete(std::uint64_t 
     return std::unexpected(job.error());
   }
   set_job_ = *job;
+  set_job_attempt_ = attempt;
   start_job_locked(std::move(*job), &Service::run_set_delete);
   return {};
 }
@@ -1165,11 +1176,18 @@ void Service::run_set_delete(const std::shared_ptr<SetDeleteJob>& job, std::stop
 
 api::SetDeleteProgress Service::set_delete_progress() const {
   std::shared_ptr<SetDeleteJob> job;
+  std::uint64_t attempt;
+  bool busy;
   {
     const std::lock_guard lock(mutex_);
     job = set_job_;
+    attempt = set_job_attempt_;
+    busy = deleting_;
   }
-  return job ? job->progress() : api::SetDeleteProgress{};
+  auto progress = job ? job->progress() : api::SetDeleteProgress{};
+  progress.attempt = attempt;
+  progress.busy = busy;
+  return progress;
 }
 
 std::shared_ptr<const api::RulesState> Service::rules_state() const {

@@ -94,8 +94,8 @@ class Service final : public api::Backend {
   [[nodiscard]] std::optional<std::string> protection(std::string_view path) const override;
   [[nodiscard]] bool can_review_owner(const api::ReadyScan& scan,
                                       tree::NodeRef node) const override;
-  [[nodiscard]] std::expected<void, api::DeleteRefusal> start_delete(std::uint64_t scan_id,
-                                                                     tree::NodeRef node) override;
+  [[nodiscard]] std::expected<void, api::DeleteRefusal> start_delete(
+      std::uint64_t scan_id, tree::NodeRef node, std::uint64_t attempt = 0) override;
   [[nodiscard]] api::DeleteProgress delete_progress() const override;
 
   [[nodiscard]] std::expected<api::SetView, api::DeleteRefusal> delete_set(
@@ -115,7 +115,7 @@ class Service final : public api::Backend {
   [[nodiscard]] std::expected<std::uint64_t, api::DeleteRefusal> undo_set(
       std::uint64_t revision) override;
   [[nodiscard]] std::expected<void, api::DeleteRefusal> start_set_delete(
-      std::uint64_t scan_id, std::uint64_t revision) override;
+      std::uint64_t scan_id, std::uint64_t revision, std::uint64_t attempt = 0) override;
   [[nodiscard]] api::SetDeleteProgress set_delete_progress() const override;
 
   [[nodiscard]] std::shared_ptr<const api::RulesState> rules_state() const override;
@@ -213,6 +213,8 @@ class Service final : public api::Backend {
   bool deleting_ = false;
   std::shared_ptr<DeleteJob> job_;         // the last one
   std::shared_ptr<SetDeleteJob> set_job_;  // the last one
+  std::uint64_t job_attempt_ = 0;
+  std::uint64_t set_job_attempt_ = 0;
   std::jthread delete_thread_;
 
   // Its lock is taken before mutex_, never after it: a file write never holds up a status

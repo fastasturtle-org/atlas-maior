@@ -592,7 +592,8 @@ TEST_CASE("reconnecting a host never replays a set delete", "[posix]") {
   Local local(retry_after(remote, milliseconds(600), milliseconds(50)));
   const std::string id = local.open("kind=ssh&host=box");
   REQUIRE(local.reaches(id, "ready"));
-  const std::string path = std::format("/api/v1/trees/{}/set/delete?scan=7&revision=42", id);
+  const std::string path =
+      std::format("/api/v1/trees/{}/set/delete?scan=7&revision=42&attempt=321", id);
   const auto posted = local.post(path);
   REQUIRE(posted);
   CHECK(posted->status == 409);
@@ -609,6 +610,7 @@ TEST_CASE("reconnecting a host never replays a set delete", "[posix]") {
     ++count;
     CHECK(seen.target.contains("scan=7"));
     CHECK(seen.target.contains("revision=42"));
+    CHECK(seen.target.contains("attempt=321"));
   }
   CHECK(count == 1);
 }
@@ -875,7 +877,8 @@ TEST_CASE("an SSH set delete checks the review before asking here and keeps excl
   const auto marked = edit("add", "/cache", *body.find("revision")->number()->count);
   const auto kept = edit("keep", "/cache/keep", marked);
   const auto remove = [&](std::uint64_t revision) {
-    return local.post(std::format("{}set/delete?scan={}&revision={}", prefix, scan, revision));
+    return local.post(std::format("{}set/delete?scan={}&revision={}&attempt={}", prefix, scan,
+                                  revision, revision + 1));
   };
   const auto stale = remove(marked);
   REQUIRE(stale);
@@ -889,6 +892,11 @@ TEST_CASE("an SSH set delete checks the review before asking here and keeps excl
     const auto progress = local.get(prefix + "set/delete");
     return progress && *test::json(*progress).find("state")->string() == "cancelled";
   }));
+  const auto ended = local.get(prefix + "set/delete");
+  REQUIRE(ended);
+  const auto result = test::json(*ended);
+  REQUIRE(result.find("attempt"));
+  CHECK(result.find("attempt")->number()->count == kept + 1);
   const auto asked = fake->asked_sets();
   REQUIRE(asked.size() == 1);
   CHECK(asked[0].host == "build-host");

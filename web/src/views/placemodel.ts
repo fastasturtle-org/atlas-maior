@@ -185,6 +185,10 @@ export function deleteLine(d: Deletion, host: string | null = null): DeleteLine 
     case "asking":
     case "confirming":
       return quiet(confirmText(host));
+    case "checking":
+      return quiet("Checking deletion status…");
+    case "unknown":
+      return { ...quiet("Deletion status unknown. Rescan before trying again."), tone: "error" };
     case "removing": {
       const files = p ? `${formatCount(p.removed.files)} of ${plural(p.total.files, "file", "files")}` : "";
       const bytes = p ? `, ${formatFigure(p.removed.bytes)} of ${formatFigure(p.total.bytes)}` : "";
@@ -197,6 +201,7 @@ export function deleteLine(d: Deletion, host: string | null = null): DeleteLine 
     case "refused":
       return { ...quiet(`Not deleted: ${safeText(d.message ?? "the server refused.")}`), tone: "error" };
     case "failed": {
+      if (d.message && p?.rescan) return { ...quiet(`Deletion interrupted. ${safeText(d.message)}`), tone: "error" };
       if (d.message) return { ...quiet(`Not deleted: ${safeText(d.message)}`), tone: "error" };
       const errors = p?.errors ?? 0;
       const rest = p?.rescan ? " A full scan runs to show what is left." : "";

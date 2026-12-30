@@ -37,7 +37,9 @@ class MapBackend final : public Backend {
   [[nodiscard]] std::optional<std::string> protection(std::string_view) const override {
     return std::nullopt;
   }
-  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, NodeRef) override { return {}; }
+  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, NodeRef, std::uint64_t) override {
+    return {};
+  }
   [[nodiscard]] DeleteProgress delete_progress() const override { return {}; }
   [[nodiscard]] std::expected<SetView, DeleteRefusal> delete_set(bool) const override {
     ++views;

@@ -33,7 +33,8 @@ class SetBackend final : public Backend {
   [[nodiscard]] std::optional<std::string> protection(std::string_view) const override {
     return std::nullopt;
   }
-  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, tree::NodeRef) override {
+  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, tree::NodeRef,
+                                                  std::uint64_t) override {
     return {};
   }
   [[nodiscard]] DeleteProgress delete_progress() const override { return {}; }
@@ -91,10 +92,11 @@ class SetBackend final : public Backend {
     if (refusal) return std::unexpected(*refusal);
     return 10;
   }
-  std::expected<void, DeleteRefusal> start_set_delete(std::uint64_t scan,
-                                                      std::uint64_t revision) override {
+  std::expected<void, DeleteRefusal> start_set_delete(std::uint64_t scan, std::uint64_t revision,
+                                                      std::uint64_t attempt) override {
     calls.push_back(std::format("delete {} {}", scan, revision));
     if (refusal) return std::unexpected(*refusal);
+    progress.attempt = attempt;
     return {};
   }
   [[nodiscard]] SetDeleteProgress set_delete_progress() const override { return progress; }
@@ -267,12 +269,24 @@ TEST_CASE("set/delete takes exactly one scan id and one reviewed revision") {
            {{"scan", "2"}, {"revision", ""}},
            {{"scan", "2"}, {"revision", "-1"}},
            {{"scan", "2"}, {"revision", "5"}, {"revision", "6"}},
+           {{"scan", "2"}, {"revision", "5"}, {"attempt", "0"}},
+           {{"scan", "2"}, {"revision", "5"}, {"attempt", "6"}, {"attempt", "7"}},
+           {{"scan", "2"}, {"revision", "5"}, {"attempt", "6"}, {"confirm", "1"}},
            {{"scan", "2"}, {"revision", "5"}, {"confirm", "1"}}}) {
     const auto result = env.call("POST", "/api/v1/set/delete", params);
     CHECK(result.status == 400);
     CHECK(code(result) == "bad_parameter");
   }
   CHECK(env.backend.calls.empty());
+  const std::string path = "/api/v1/set/delete";
+  CHECK(env.call("POST", path, {{"scan", "2"}, {"revision", "5"}, {"attempt", "83"}}).status ==
+        202);
+  CHECK(env.backend.calls == std::vector<std::string>{"delete 2 5"});
+  env.backend.progress.state = DeleteState::cancelled;
+  const auto progress = json(env.call("GET", path));
+  REQUIRE(progress.find("attempt"));
+  CHECK(progress.find("attempt")->number()->count == 83);
+  CHECK_FALSE(progress.find("busy"));
 }
 
 TEST_CASE("set/remove takes 1 to 1000 entries as one call") {

@@ -144,7 +144,8 @@ class RulesBackend final : public Backend {
     if (path == "/r") return "the scanned folder";
     return std::nullopt;
   }
-  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, tree::NodeRef) override {
+  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, tree::NodeRef,
+                                                  std::uint64_t) override {
     return {};
   }
   [[nodiscard]] DeleteProgress delete_progress() const override { return {}; }

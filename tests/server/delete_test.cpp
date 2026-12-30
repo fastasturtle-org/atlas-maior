@@ -333,12 +333,14 @@ TEST_CASE("one delete at a time, and no rescan meanwhile") {
   Service& service = env.start();
   env.confirmation->hold();
   const std::uint64_t id = env.scan_id();
-  REQUIRE(service.start_delete(id, env.node("t/a")));
+  REQUIRE(service.start_delete(id, env.node("t/a"), 123));
   env.confirmation->wait_asked(1);
   CHECK(service.delete_progress().state == DeleteState::confirming);
+  CHECK(service.delete_progress().attempt == 123);
+  CHECK(service.set_delete_progress().busy);
   CHECK(service.status().delete_state == DeleteState::confirming);
 
-  const auto second = service.start_delete(id, env.node("t/c"));
+  const auto second = service.start_delete(id, env.node("t/c"), 124);
   REQUIRE_FALSE(second);
   CHECK(second.error().error == DeleteError::delete_running);
   CHECK(service.start_rescan() == api::RescanStart::delete_running);
@@ -346,6 +348,8 @@ TEST_CASE("one delete at a time, and no rescan meanwhile") {
   env.confirmation->let_go();
   service.wait_until_idle();
   CHECK(service.delete_progress().state == DeleteState::done);
+  CHECK(service.delete_progress().attempt == 123);
+  CHECK_FALSE(service.delete_progress().busy);
   CHECK(fs::exists(env.root / "t/c/f3"));
 }
 

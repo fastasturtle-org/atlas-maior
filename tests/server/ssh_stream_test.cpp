@@ -92,6 +92,13 @@ TEST_CASE("the SSH stream sends only tree calls and never the browser credential
         "status?token=x", "trees/other/status", "confirm"})
     CHECK_FALSE(stream::call(9, route, request));
   CHECK_FALSE(stream::call(9, "status", {.method = "POST"}));
+  for (const auto* route : {"delete", "set/delete"}) {
+    const auto tagged = stream::call(10, route, {.method = "POST", .params = {{"attempt", "314"}}});
+    REQUIRE(tagged);
+    CHECK(tagged->contains(R"(["attempt","314"])"));
+    CHECK_FALSE(stream::call(
+        11, route, {.method = "POST", .params = {{"attempt", "314"}, {"confirm", "yes"}}}));
+  }
   CHECK_FALSE(
       stream::call(9, "set/mark-drive-folder",
                    {.method = "POST", .params = {{"scan", "1"}, {"id", "2"}, {"revision", "3"}}}));

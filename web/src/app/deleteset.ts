@@ -10,6 +10,7 @@ import { placeState, setMove } from "../model/setstate.ts";
 import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
 import { anyDeleteRuns, deleteRuns, displayedScan, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
+import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
 
 /** A button of a notice, such as Undo or Show folder. */
 export interface NoticeAction {
@@ -57,7 +58,7 @@ export interface SetHost {
  * and asks again when the status gives a new revision or a new tree.
  */
 export class SetActions {
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly watch = new DeleteWatch();
   private stopped = false;
   private asking: Promise<void> | null = null;
   /** The newest revision that a change of this page answered. */
@@ -76,7 +77,7 @@ export class SetActions {
 
   stop(): void {
     this.stopped = true;
-    clearTimeout(this.timer);
+    this.watch.stop();
   }
 
   /** A new status: fetch the set when it changed on the server or the tree changed. */
@@ -329,7 +330,7 @@ export class SetActions {
     if (this.stopped || this.store.get().setDeletion) return;
     if (progress.state === "confirming" || progress.state === "removing") {
       this.store.update({ setDeletion: { phase: progress.state, progress, message: null } });
-      return this.follow();
+      return this.follow(progress.attempt, progress.scanId);
     }
     if ((progress.state === "done" || progress.state === "failed") && !wasPutAway(outcomeKey(progress))) {
       const revision = this.store.get().deleteSet?.revision ?? null;
@@ -350,18 +351,24 @@ export class SetActions {
   /** Starts the delete of the whole set. The server asks in one system dialog; the page only follows. */
   async deleteAll(): Promise<void> {
     const { status, deleteSet, setDeletion, deletion } = this.store.get();
-    if (!status?.deleteEnabled || !deleteSet || deleteSet.present === 0) return;
+    if (this.stopped || !status?.deleteEnabled || !deleteSet || deleteSet.present === 0) return;
     if (deleteRuns(setDeletion) || deleteRuns(deletion)) return;
     this.host.showSheet("set");
     this.host.dropNotice();
     this.store.update({ setDeletion: { phase: "asking", progress: null, message: null } });
+    const attempt = newDeleteAttempt();
     try {
       if (deleteSet.scanId === null || deleteSet.scanId !== displayedScan(this.store.get()) || deleteSet.scanId !== this.api.scanId) {
         throw new StaleScanError(status.scanId);
       }
-      await this.api.deleteTheSet(deleteSet.scanId, deleteSet.revision);
+      await this.api.deleteTheSet(deleteSet.scanId, deleteSet.revision, attempt);
     } catch (e) {
+      if (this.stopped) return;
       if (isForbidden(e)) return this.host.handleError(e);
+      if (!deletionRefused(e)) {
+        this.interrupted("checking");
+        return this.follow(attempt, deleteSet.scanId);
+      }
       const scanChanged = e instanceof StaleScanError || e instanceof NotReadyError;
       const marksChanged = e instanceof ApiError && e.code === "stale_revision";
       if (scanChanged) await this.host.poll();
@@ -373,20 +380,20 @@ export class SetActions {
       this.store.update({ setDeletion: { phase: "refused", progress: null, message } });
       return;
     }
-    await this.follow();
+    await this.follow(attempt, deleteSet.scanId);
   }
 
-  private async follow(): Promise<void> {
-    clearTimeout(this.timer);
-    if (this.stopped || !deleteRuns(this.store.get().setDeletion)) return;
-    let progress: SetDeleteProgress;
-    try {
-      progress = await this.api.setDeleteProgress();
-    } catch (e) {
-      if (isForbidden(e)) return this.host.handleError(e);
-      this.timer = setTimeout(() => void this.follow(), this.host.retryMs);
-      return;
-    }
+  private interrupted(phase: "checking" | "unknown"): void {
+    this.store.update({ setDeletion: { phase, progress: null, message: null } });
+    if (phase === "unknown") void this.refreshConflict(true);
+  }
+
+  private follow(attempt: number | undefined, scanId: number | null): Promise<void> {
+    return this.watch.follow(this.host, { attempt, scanId }, () => this.api.setDeleteProgress(),
+      (progress) => this.showProgress(progress), (phase) => this.interrupted(phase));
+  }
+
+  private async showProgress(progress: SetDeleteProgress): Promise<void> {
     const current = this.store.get().setDeletion;
     if (!current || !deleteRuns(current)) return;
     const next = (phase: SetDeletion["phase"], more: Partial<AppState> = {}) =>
@@ -398,7 +405,8 @@ export class SetActions {
         // review open for anything the owner still needs to read or retry.
         if (progress.result && progress.errors === 0 && progress.members.length > 0 &&
             progress.members.every((m) => m.state === "removed")) this.host.showSheet("disk");
-        if (progress.result) await this.host.openTree(progress.result.scanId);
+        if (progress.result && (this.api.scanId ?? 0) < progress.result.scanId) await this.host.openTree(progress.result.scanId);
+        if (this.stopped) return;
         next("done");
         this.tellResult();
         await this.refresh(true);
@@ -415,7 +423,6 @@ export class SetActions {
         return;
       default:
         if (progress.state !== "idle") next(progress.state);
-        this.timer = setTimeout(() => void this.follow(), this.host.pollMs);
     }
   }
 

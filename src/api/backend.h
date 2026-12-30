@@ -95,6 +95,8 @@ enum class DeleteState { idle, confirming, removing, done, cancelled, failed };
 // The last delete, or idle. Counts only: no ids of removed items.
 struct DeleteProgress {
   DeleteState state = DeleteState::idle;
+  std::uint64_t attempt = 0;  // optional client correlation number, never authority to remove
+  bool busy = false;          // includes preparation and the other kind of removal
   std::uint64_t scan_id = 0;  // of the request
   tree::NodeRef node;         // in that scan
   std::string path;
@@ -215,6 +217,8 @@ struct MemberProgress {
 // The last set delete, or idle.
 struct SetDeleteProgress {
   DeleteState state = DeleteState::idle;
+  std::uint64_t attempt = 0;
+  bool busy = false;
   std::uint64_t scan_id = 0;
   std::uint64_t total_files = 0;
   std::uint64_t total_bytes = 0;
@@ -384,7 +388,8 @@ class Backend {
   }
   // Checks and starts a delete; the confirmation and the removal run on their own thread.
   [[nodiscard]] virtual std::expected<void, DeleteRefusal> start_delete(std::uint64_t scan_id,
-                                                                        tree::NodeRef node) = 0;
+                                                                        tree::NodeRef node,
+                                                                        std::uint64_t attempt) = 0;
   [[nodiscard]] virtual DeleteProgress delete_progress() const = 0;
 
   // The delete set. Each change and the set delete are refused while a delete runs. A backend
@@ -426,7 +431,7 @@ class Backend {
     return std::unexpected(off());
   }
   [[nodiscard]] virtual std::expected<void, DeleteRefusal> start_set_delete(
-      std::uint64_t /*scan_id*/, std::uint64_t /*revision*/) {
+      std::uint64_t /*scan_id*/, std::uint64_t /*revision*/, std::uint64_t /*attempt*/) {
     return std::unexpected(off());
   }
   [[nodiscard]] virtual SetDeleteProgress set_delete_progress() const { return {}; }

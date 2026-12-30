@@ -335,15 +335,17 @@ export class ApiClient {
   }
 
   /** Asks the server to delete a node of the pinned scan. The server confirms in a system dialog; follow it with deleteProgress. */
-  async deleteItem(id: number): Promise<void> {
+  async deleteItem(id: number, attempt?: number): Promise<void> {
     if (this.pinnedScan === null) throw new ApiError(503, "not_ready", "The first scan is not done yet.");
-    await this.request("POST", "delete", { id, scan: this.pinnedScan });
+    await this.request("POST", "delete", { id, scan: this.pinnedScan, attempt });
   }
 
   async deleteProgress(): Promise<DeleteProgress> {
     const p = await this.request<WireDeleteProgress>("GET", "delete");
     return {
       state: p.state,
+      attempt: p.attempt,
+      busy: p.busy,
       id: p.id,
       scanId: p.scan_id,
       path: p.path,
@@ -401,8 +403,8 @@ export class ApiClient {
   }
 
   /** Starts the delete of the whole set; the server confirms in one system dialog. */
-  async deleteTheSet(scan: number, revision: number): Promise<void> {
-    await this.request("POST", "set/delete", { scan, revision });
+  async deleteTheSet(scan: number, revision: number, attempt?: number): Promise<void> {
+    await this.request("POST", "set/delete", { scan, revision, attempt });
   }
 
   async setDeleteProgress(): Promise<SetDeleteProgress> {
@@ -439,6 +441,8 @@ export class ApiClient {
 
   private async request<T>(method: string, endpoint: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
     this.session.throwIfAborted();
+    // This deadline covers one HTTP exchange, never the native dialog or removal.
+    if (endpoint === "delete" || endpoint === "set/delete") signal = AbortSignal.timeout(15_000);
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) params.set(key, String(value));
@@ -563,6 +567,8 @@ interface WireStatus {
 
 interface WireDeleteProgress {
   state: DeleteState;
+  attempt?: number;
+  busy?: boolean;
   id: number | null;
   scan_id: number | null;
   path: string | null;

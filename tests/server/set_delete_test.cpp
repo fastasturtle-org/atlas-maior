@@ -605,9 +605,11 @@ TEST_CASE("while a set delete runs: no set change, no other delete, no rescan") 
   const std::uint64_t id = env.scan_id();
   const tree::NodeRef c = env.node("t/c");
   const std::uint64_t entry = env.view().members[0].entry;
-  REQUIRE(service.start_set_delete(id, service.status().set->revision));
+  REQUIRE(service.start_set_delete(id, service.status().set->revision, 234));
   env.confirmation->wait_asked(1);
   CHECK(service.set_delete_progress().state == DeleteState::confirming);
+  CHECK(service.set_delete_progress().attempt == 234);
+  CHECK(service.delete_progress().busy);
 
   const auto busy = [](const auto& result) {
     return !result && result.error().error == DeleteError::delete_running;
@@ -618,7 +620,7 @@ TEST_CASE("while a set delete runs: no set change, no other delete, no rescan") 
   CHECK(busy(service.undo_set(service.status().set->revision)));
   CHECK(busy(service.unkeep_in_set(entry, service.status().set->revision)));
   CHECK(busy(service.clear_set(service.status().set->revision)));
-  CHECK(busy(service.start_set_delete(id, service.status().set->revision)));
+  CHECK(busy(service.start_set_delete(id, service.status().set->revision, 235)));
   CHECK(busy(service.start_delete(id, c)));
   CHECK(service.start_rescan() == api::RescanStart::delete_running);
   CHECK(service.delete_set(false));
@@ -626,6 +628,8 @@ TEST_CASE("while a set delete runs: no set change, no other delete, no rescan") 
   env.confirmation->let_go();
   service.wait_until_idle();
   CHECK(service.set_delete_progress().state == DeleteState::done);
+  CHECK(service.set_delete_progress().attempt == 234);
+  CHECK_FALSE(service.set_delete_progress().busy);
   CHECK(fs::exists(env.root / "t/c/f3"));
 }
 

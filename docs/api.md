@@ -620,6 +620,18 @@ client identifies the remote host. Only **Delete forever** approves the
 operation. Cancel, closing the dialog or a timeout after 120 seconds leaves
 the files intact. No request parameter can supply that confirmation.
 
+Both deletion POSTs accept an optional `attempt`, a fresh integer from 1 to
+9007199254740991 chosen by the client. The matching progress GET returns
+the number for the last accepted job, including after it ends. A refusal
+leaves the previous job unchanged. The optional `busy: true` covers either
+kind of deletion, including checks before a job becomes visible.
+
+If a reply is lost, poll the corresponding GET. Only a matching attempt
+identifies your result. An idle response or a different attempt leaves
+the outcome unknown. Check the current map and marks before deciding
+what to do. Never replay a POST. The number cannot authorize deletion
+or prevent a duplicate request.
+
 The server checks these conditions before asking for confirmation.
 
 | Status | `error` | When |
@@ -884,7 +896,8 @@ revision (nothing changes), 409 `nothing_to_undo` when no state is kept, 409
 
 `POST /api/v1/set/delete?scan=S&revision=R` starts the delete of the
 reviewed places in the tree. Send both fields from the same `GET set` response.
-Missing or extra fields give 400 `bad_parameter`. A changed scan or set gives
+Only `attempt` is optional. Missing required fields, duplicates and extra
+fields give 400 `bad_parameter`. A changed scan or set gives
 409 `stale_scan` or `stale_revision` before any dialog. Refresh with
 `GET set?check=1` and review again. Never resubmit automatically, including
 after an SSH reconnect. A delete reserves that root across servers until the

@@ -32,7 +32,8 @@ class ReadOnlyBackend final : public Backend {
   [[nodiscard]] std::optional<std::string> protection(std::string_view) const override {
     return std::nullopt;
   }
-  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, tree::NodeRef) override {
+  std::expected<void, DeleteRefusal> start_delete(std::uint64_t, tree::NodeRef,
+                                                  std::uint64_t) override {
     return std::unexpected(DeleteRefusal{});
   }
   [[nodiscard]] DeleteProgress delete_progress() const override { return {}; }

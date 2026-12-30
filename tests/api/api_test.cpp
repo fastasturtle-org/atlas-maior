@@ -62,10 +62,11 @@ class FakeBackend final : public Backend {
     if (std::ranges::find(protected_paths, path) != protected_paths.end()) return "a system folder";
     return std::nullopt;
   }
-  std::expected<void, DeleteRefusal> start_delete(std::uint64_t scan_id,
-                                                  tree::NodeRef node) override {
+  std::expected<void, DeleteRefusal> start_delete(std::uint64_t scan_id, tree::NodeRef node,
+                                                  std::uint64_t attempt) override {
     deletes.emplace_back(scan_id, node.value());
     if (refusal) return std::unexpected(*refusal);
+    progress.attempt = attempt;
     return {};
   }
   [[nodiscard]] DeleteProgress delete_progress() const override { return progress; }
@@ -888,6 +889,27 @@ TEST_CASE("a delete takes the node id and the scan id") {
   CHECK(env.call("POST", "/api/v1/delete", {{"id", "x"}, {"scan", "4"}}).status == 400);
   CHECK(env.call("POST", "/api/v1/delete", {{"path", "/r/a"}, {"scan", "4"}}).status == 400);
   CHECK(env.backend.deletes.size() == 1);
+}
+
+TEST_CASE("a delete can tag its progress without changing the target or supplying consent") {
+  ApiEnv env;
+  env.backend.current.delete_enabled = true;
+  const std::string path = "/api/v1/delete";
+  for (const auto& value : {"", "0", "-2", "1.5", "9007199254740992", "x"}) {
+    CHECK(env.call("POST", path, {{"id", "2"}, {"scan", "4"}, {"attempt", value}}).status == 400);
+  }
+  CHECK(env.call("POST", path, {{"id", "2"}, {"scan", "4"}, {"attempt", "5"}, {"attempt", "6"}})
+            .status == 400);
+  CHECK(env.backend.deletes.empty());
+  CHECK(env.call("POST", path, {{"id", "2"}, {"scan", "4"}, {"attempt", "49"}}).status == 202);
+  CHECK(env.backend.deletes == std::vector<std::pair<std::uint64_t, std::uint32_t>>{{4, 2}});
+  env.backend.progress.state = DeleteState::confirming;
+  env.backend.progress.busy = true;
+  const auto progress = json(env.get(path));
+  REQUIRE(progress.find("attempt"));
+  CHECK(progress.find("attempt")->number()->count == 49);
+  REQUIRE(progress.find("busy"));
+  CHECK(*progress.find("busy")->boolean());
 }
 
 TEST_CASE("each refusal of a delete has its status and code") {

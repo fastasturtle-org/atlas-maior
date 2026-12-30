@@ -1176,7 +1176,7 @@ describe("Controller delete", () => {
     controllers.push(t.controller);
     const calls: number[] = [];
     const deleteItem = t.api.deleteItem.bind(t.api);
-    t.api.deleteItem = (id) => (calls.push(id), deleteItem(id));
+    t.api.deleteItem = (id, attempt) => (calls.push(id), deleteItem(id, attempt));
     await t.controller.itemDelete.start();
     await t.controller.itemDelete.start(t.store.get().current!.id);
     expect(t.store.get().deletion).toBeNull();
@@ -1199,7 +1199,7 @@ describe("Controller delete", () => {
     controllers.push(t.controller);
     const calls: number[] = [];
     const deleteItem = t.api.deleteItem.bind(t.api);
-    t.api.deleteItem = (id) => (calls.push(id), deleteItem(id));
+    t.api.deleteItem = (id, attempt) => (calls.push(id), deleteItem(id, attempt));
     const deep = firstDir(firstDir(t.tree().root));
     await t.controller.itemDelete.start(deep.id);
     expect(calls).toEqual([deep.id]);

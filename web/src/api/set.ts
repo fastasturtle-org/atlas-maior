@@ -83,6 +83,8 @@ export interface MemberProgress {
 
 export interface SetDeleteProgress {
   state: DeleteState;
+  attempt?: number;
+  busy?: boolean;
   scanId: number | null;
   total: { places: number; files: number; bytes: number };
   removed: { files: number; bytes: number };
@@ -126,6 +128,8 @@ export interface WireSetView {
 
 export interface WireSetDeleteProgress {
   state: DeleteState;
+  attempt?: number;
+  busy?: boolean;
   scan_id: number | null;
   total: { places: number; files: number; bytes: number };
   removed: { files: number; bytes: number };
@@ -178,6 +182,8 @@ export function toSetView(w: WireSetView): SetView {
 export function toSetDeleteProgress(w: WireSetDeleteProgress): SetDeleteProgress {
   return {
     state: w.state,
+    attempt: w.attempt,
+    busy: w.busy,
     scanId: w.scan_id,
     total: { ...w.total },
     removed: { ...w.removed },

@@ -5,6 +5,7 @@ import { deleteRuns, displayedScan, type AppState, type Deletion } from "../stat
 import type { Store } from "../state/store.ts";
 import { deleteTarget } from "../views/placemodel.ts";
 import { WAIT_DELETE_TEXT } from "../views/setmodel.ts";
+import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
 import { span } from "./spans.ts";
 
 /** What the delete of one item needs from the rest of the controller. */
@@ -31,7 +32,7 @@ export interface DeleteHost {
  * dialog, the page asks nothing itself and only follows the progress.
  */
 export class ItemDelete {
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly watch = new DeleteWatch();
   private stopped = false;
 
   constructor(
@@ -42,7 +43,7 @@ export class ItemDelete {
 
   stop(): void {
     this.stopped = true;
-    clearTimeout(this.timer);
+    this.watch.stop();
   }
 
   async start(id: number | null = deleteTarget(this.store.get())?.id ?? null): Promise<void> {
@@ -64,16 +65,23 @@ export class ItemDelete {
     this.host.dropNotice();
     const base = { name: info.name, path: info.path, progress: null, message: null };
     this.store.update({ deletion: { ...base, phase: "asking" } });
+    const attempt = newDeleteAttempt();
+    const interrupted = (phase: "checking" | "unknown") => this.store.update({ deletion: { ...base, phase } });
     try {
-      await this.api.deleteItem(info.id);
+      await this.api.deleteItem(info.id, attempt);
     } catch (e) {
+      if (this.stopped) return;
       if (isForbidden(e)) return this.host.handleError(e);
-      const message = e instanceof StaleScanError ? "The last scan has changed. Select the item again." : errorText(e);
-      this.store.update({ deletion: { ...base, phase: "refused", message } });
-      if (e instanceof StaleScanError || e instanceof NotReadyError) void this.host.poll();
-      return;
+      if (deletionRefused(e)) {
+        const message = e instanceof StaleScanError ? "The last scan has changed. Select the item again." : errorText(e);
+        this.store.update({ deletion: { ...base, phase: "refused", message } });
+        if (e instanceof StaleScanError || e instanceof NotReadyError) void this.host.poll();
+        return;
+      }
+      interrupted("checking");
     }
-    await this.follow();
+    await this.watch.follow(this.host, { attempt, scanId: info.scanId, id: info.id },
+      () => this.api.deleteProgress(), (progress) => this.show(progress), interrupted);
   }
 
   private idle(): boolean {
@@ -89,17 +97,7 @@ export class ItemDelete {
     return this.host.node(id);
   }
 
-  private async follow(): Promise<void> {
-    clearTimeout(this.timer);
-    if (this.stopped || !deleteRuns(this.store.get().deletion)) return;
-    let progress: DeleteProgress;
-    try {
-      progress = await this.api.deleteProgress();
-    } catch (e) {
-      if (isForbidden(e)) return this.host.handleError(e);
-      this.timer = setTimeout(() => void this.follow(), this.host.retryMs);
-      return;
-    }
+  private async show(progress: DeleteProgress): Promise<void> {
     const deletion = this.store.get().deletion;
     if (!deletion || !deleteRuns(deletion)) return;
     switch (progress.state) {
@@ -114,7 +112,6 @@ export class ItemDelete {
         return;
       default:
         if (progress.state !== "idle") this.store.update({ deletion: { ...deletion, phase: progress.state, progress } });
-        this.timer = setTimeout(() => void this.follow(), this.host.pollMs);
     }
   }
 
@@ -126,9 +123,11 @@ export class ItemDelete {
     const start = performance.now();
     this.store.update({ deletion: { ...deletion, phase: "removing", progress } });
     const result = progress.result;
-    if (result && (await this.host.openTree(result.scanId)) && result.parentId !== this.store.get().current?.id) {
+    if (result && (this.api.scanId ?? 0) <= result.scanId && (await this.host.openTree(result.scanId)) &&
+        !this.stopped && this.api.scanId === result.scanId && result.parentId !== this.store.get().current?.id) {
       this.host.select(result.parentId);
     }
+    if (this.stopped) return;
     this.store.update({ deletion: { ...deletion, phase: "done", progress, message: null } });
     span("delete:refresh", start);
     void this.host.poll();

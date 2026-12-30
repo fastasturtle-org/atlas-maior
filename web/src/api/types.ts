@@ -147,6 +147,8 @@ export function toCauses(w: WireCauses | null | undefined): ErrorCounts | null {
 
 export interface DeleteProgress {
   state: DeleteState;
+  attempt?: number;
+  busy?: boolean;
   /** The node and its scan, as the delete was asked for. */
   id: number | null;
   scanId: number | null;
