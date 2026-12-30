@@ -10,6 +10,11 @@ permanent removal. For SSH, check the host in the dialog. Cancel leaves files
 intact. New maps opened with the CLI are review-only.
 Closing a map stops its helper. File > Open Folder returns to the welcome window.
 
+When you connect to a trusted Linux host, Atlas Maior can copy or update
+its bundled helper in ~/.local/share/maior/ssh/maior on that host.
+It uses your SSH account and leaves manually installed copies alone.
+Close all sessions before removing the managed helper.
+
 The command is inside the app. For example, in Terminal:
 
   "/Applications/Atlas Maior.app/Contents/MacOS/maior" --version

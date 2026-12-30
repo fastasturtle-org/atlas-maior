@@ -29,6 +29,11 @@ Use Find > Show recognized items to see descriptions for known paths.
 Custom app locations may have no description. A match never adds items
 to the review list or grants permission to remove anything.
 
+When you connect to a trusted Linux host, Atlas Maior can copy or update
+its bundled helper in ~/.local/share/maior/ssh/maior on that host.
+It uses your SSH account and leaves manually installed copies alone.
+Close all sessions before removing the managed helper.
+
 New maps opened from Places allow removal requests. Each
 local or SSH removal requires one Windows confirmation for the item or
 reviewed list. Cancel keeps the files intact. Use maior open for a new
