@@ -29,18 +29,35 @@ if(NOT Python3_Interpreter_FOUND OR NOT MAIOR_WEB)
 endif()
 
 set(host_output "${CMAKE_BINARY_DIR}/linux-hosts")
-# Recheck the toolchain and payloads on every build, including when a helper
-# has disappeared. Nested Ninja builds and the generated include are incremental.
-add_custom_target(maior-linux-hosts
-  COMMAND "${Python3_EXECUTABLE}" -IB "${PROJECT_SOURCE_DIR}/scripts/linux-hosts.py"
+set(host_script "${PROJECT_SOURCE_DIR}/scripts/linux-hosts.py")
+# Keep the decision in the outer build so an up-to-date desktop target does
+# not even start WSL. Track additions and removals as well as edited files.
+if(MAIOR_SSH_LINUX_DIR)
+  file(GLOB host_inputs CONFIGURE_DEPENDS
+    "${MAIOR_SSH_LINUX_DIR}/manifest.json"
+    "${MAIOR_SSH_LINUX_DIR}/maior-linux-*")
+else()
+  file(GLOB_RECURSE host_inputs CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/src/*"
+    "${PROJECT_SOURCE_DIR}/cmake/*"
+    "${PROJECT_SOURCE_DIR}/third_party/*.h"
+    "${PROJECT_SOURCE_DIR}/third_party/*.hpp")
+  list(APPEND host_inputs "${PROJECT_SOURCE_DIR}/CMakeLists.txt")
+endif()
+file(CONFIGURE OUTPUT "${host_output}/inputs.txt" CONTENT "${host_inputs}")
+add_custom_command(
+  OUTPUT "${host_output}/checked.stamp"
+  COMMAND "${Python3_EXECUTABLE}" -IB "${host_script}"
           "--out=${host_output}" "--web=${web_dist}" "--version=${MAIOR_VERSION}"
           "--mode=${MAIOR_SSH_BUNDLE}" "--prebuilt=${MAIOR_SSH_LINUX_DIR}"
           "--toolchain=${MAIOR_SSH_TOOLCHAIN_DIR}" "--wsl=${MAIOR_SSH_WSL}"
+  COMMAND "${CMAKE_COMMAND}" -E touch "${host_output}/checked.stamp"
   BYPRODUCTS "${host_output}/linux_images.inc"
-  DEPENDS ${web_built}
+  DEPENDS "${host_script}" "${host_output}/inputs.txt" ${host_inputs} ${web_built}
   COMMENT "Checking Linux SSH helpers for ${MAIOR_VERSION}"
   VERBATIM
 )
+add_custom_target(maior-linux-hosts DEPENDS "${host_output}/checked.stamp")
 add_dependencies(maior_ssh maior-linux-hosts)
 target_include_directories(maior_ssh PRIVATE "${host_output}")
 target_compile_definitions(maior_ssh PRIVATE MAIOR_SSH_BUNDLE=1)
