@@ -26,8 +26,6 @@ Installers are planned for a later release.
 
 ![A disk map of a sample media library. The Coast photo album takes 18.5 GB, slightly more than the entire Music folder at 18.3 GB.](docs/first-run/map.png)
 
-*In this generated example, the Coast album alone takes slightly more space than the entire Music folder.*
-
 ## Try it locally
 
 You need CMake 3.28 or later, Ninja, a C++23 compiler, Node.js and pnpm.
