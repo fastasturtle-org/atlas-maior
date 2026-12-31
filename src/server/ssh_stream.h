@@ -7,6 +7,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 
 #include "api/message.h"
 #include "http/unix_client.h"
@@ -16,6 +18,9 @@ namespace maior::server {
 struct MapServerOptions;
 
 namespace stream {
+
+using Work = std::function<void()>;
+using Launch = std::function<std::jthread(Work)>;
 
 inline constexpr std::string_view kHello = "maior-ssh/1 ";
 inline constexpr std::string_view kReady = "maior-ready/1 ";
@@ -41,7 +46,8 @@ struct Reply {
 
 // The host end owns no listener. EOF cancels outstanding questions and the scan.
 // send writes a whole line (without '\n') and flushes it.
-int serve_ssh_stream(MapServerOptions options, std::istream& source,
-                     std::function<void(std::string_view)> send);
+int serve_ssh_stream(
+    MapServerOptions options, std::istream& source, std::function<void(std::string_view)> send,
+    stream::Launch launch = [](stream::Work work) { return std::jthread(std::move(work)); });
 
 }  // namespace maior::server
