@@ -1,11 +1,12 @@
 import { Kind, type Metric, type ReadError, type ScanSystem } from "../src/api/types.ts";
+import { systemMount } from "../src/model/cross.ts";
 import { layoutTreemap, type MockTreemap } from "./layout.ts";
 import { LiveScan, olderTree } from "./livescan.ts";
 import { cutsOf, filesOf, MockSet } from "./deleteset.ts";
 import type { MockHosts } from "./hosts.ts";
 import { MockRules } from "./rules.ts";
 import { searchBody, searchWords } from "./search.ts";
-import { ancestorsOf, MOCK_GROUPS, type MockNode, type MockTree } from "./tree.ts";
+import { ancestorsOf, includeMounts, MOCK_GROUPS, type MockNode, type MockTree } from "./tree.ts";
 
 export interface MockRequest {
   method: string;
@@ -109,11 +110,13 @@ interface DeleteJob {
 interface RunningScan {
   number: number;
   startedAt: number;
+  mount?: { id: number; path: string; tree: MockTree };
 }
 
 interface ReadyScan {
   scanId: number;
   tree: MockTree;
+  errors?: MockServerOptions["firstReadErrors"];
   elapsedMs: number;
   finishedAt: number;
 }
@@ -146,7 +149,7 @@ export class MockServer {
   private scanCount = 1;
   /** The id of the page files, as the status gives it; a test changes it to pretend a restart. */
   build = "mock";
-  private failure: string | null = null;
+  private failure: "mount" | "scan" | null = null;
   /** The shape of the last scan until the first tree, and whether a shape file is saved. */
   private shape: MockTree | null = null;
   private shapeSaved = false;
@@ -178,15 +181,29 @@ export class MockServer {
     this.startLive();
   }
 
+  private get system(): ScanSystem {
+    return this.options.system ?? (this.options.noReveal ? "Linux" : "macOS");
+  }
+
+  /** Replacing a displayed map locks edits. The older post-delete fixtures keep their review open. */
+  private get readOnly(): boolean {
+    return !!(this.ready && (this.liveScan || this.running?.mount));
+  }
+
+  private makeTree(scan: number): MockTree {
+    const paths = this.ready?.tree.crossed?.map((node) => node.path) ?? [];
+    return includeMounts(this.options.makeTree(scan, this.deleted), paths, scan);
+  }
+
   /** The live map of the scan that just started. */
   private startLive(): void {
     const live = this.options.live;
     const run = this.running;
-    if (!live || !run) {
+    if (!live || !run || run.mount) {
       this.liveScan = null;
       return;
     }
-    const tree = this.options.makeTree(run.number, this.deleted);
+    const tree = this.makeTree(run.number);
     const before = this.ready?.tree ?? (live.firstRun ? null : olderTree(tree).tree);
     const scanMs = this.options.scanMs;
     // The time between the end of the walk and the tree ("Drawing the map"): at least 1.5 s, as for a large tree.
@@ -257,11 +274,15 @@ export class MockServer {
     this.liveScan = null;
     this.cancelled = false;
     if (this.options.failingScans?.includes(run.number)) {
-      this.failure = "Permission denied: the scanned folder cannot be read.";
+      this.failure = run.mount ? "mount" : "scan";
       return;
     }
     this.failure = null;
-    this.ready = { scanId: run.number, tree: this.options.makeTree(run.number, this.deleted), elapsedMs: elapsed, finishedAt: this.now() };
+    this.ready = {
+      scanId: run.number, tree: run.mount?.tree ?? this.makeTree(run.number),
+      errors: run.mount ? this.ready?.errors : run.number === 1 ? this.options.firstReadErrors : undefined,
+      elapsedMs: elapsed, finishedAt: this.now(),
+    };
     this.shape = null;
     if (this.options.shape) this.shapeSaved = true;
     this.rulesChanged();
@@ -286,7 +307,7 @@ export class MockServer {
     this.deleted.push(job.node.path);
     this.set.forget([job.node.path]);
     const scanId = ++this.scanCount;
-    const tree = this.options.makeTree(scanId, this.deleted);
+    const tree = this.makeTree(scanId);
     this.ready = { scanId, tree, elapsedMs: 0, finishedAt: now };
     const parent = tree.byPath.get(job.node.parent!.path)!;
     job.state = "done";
@@ -335,7 +356,7 @@ export class MockServer {
     }
     this.deleted.push(...removed.flatMap((m) => m.cuts));
     const scanId = ++this.scanCount;
-    this.ready = { scanId, tree: this.options.makeTree(scanId, this.deleted), elapsedMs: 0, finishedAt: now };
+    this.ready = { scanId, tree: this.makeTree(scanId), elapsedMs: 0, finishedAt: now };
     job.state = "done";
     job.result = { scan_id: scanId };
   }
@@ -532,7 +553,10 @@ export class MockServer {
   }
 
   private setRoute(endpoint: string, q: URLSearchParams): MockResponse | null {
-    if (endpoint.startsWith("POST ") && !endpoint.endsWith("/delete")) this.checkRevision(q);
+    if (endpoint.startsWith("POST ") && !endpoint.endsWith("/delete")) {
+      if (this.readOnly) throw new HttpError(409, { error: "scan_running", message: "a scan runs" });
+      this.checkRevision(q);
+    }
     const entry = () => intParam(q, "entry", undefined, 1, Number.MAX_SAFE_INTEGER);
     switch (endpoint) {
       case "GET /api/v1/set": {
@@ -629,6 +653,33 @@ export class MockServer {
     };
   }
 
+  private startMount(q: URLSearchParams): MockResponse {
+    if (q.size !== 2) throw badParam("query");
+    // A scan is uint64. The last uint32 value is reserved for "no node".
+    const scanId = q.get("scan") ?? "";
+    const id = q.get("id") ?? "";
+    if (!/^\d+$/.test(scanId) || BigInt(scanId) > 0xffff_ffff_ffff_ffffn) throw badParam("scan");
+    if (!/^\d+$/.test(id) || Number(id) >= 0xffff_ffff) throw badParam("id");
+    const scan = this.dataScan(q);
+    if (this.running) throw new HttpError(409, { error: "scan_running", message: "a scan runs" });
+    if (this.deleting()) throw new HttpError(409, { error: "delete_running", message: "a delete runs" });
+    const node = this.nodeById(scan, q);
+    if (!node.notEntered || !node.parent || node.kind !== Kind.Dir || node.children.length) {
+      throw new HttpError(409, { error: "not_mount", message: "the item is not a skipped mount point" });
+    }
+    if (this.system === "Windows") throw new HttpError(501, { error: "not_supported", message: "additional mounts are not supported" });
+    if (systemMount(node.path, this.system === "Linux")) {
+      throw new HttpError(409, { error: "protected_mount", message: "this system mount cannot be scanned" });
+    }
+    const number = ++this.scanCount;
+    // Keep serving the old tree until the new one can be published. Stop and failure just drop the copy.
+    const tree = includeMounts(structuredClone(scan.tree), [node.path], number);
+    this.running = { number, startedAt: this.now(), mount: { id: node.id, path: node.path, tree } };
+    this.cancelled = false;
+    this.failure = null;
+    return { status: 202, body: { started: true } };
+  }
+
   private route(request: MockRequest): MockResponse {
     const url = new URL(request.url, "http://127.0.0.1");
     if (!url.pathname.startsWith("/api/")) throw new HttpError(404, { error: "not_found", message: "no such path" });
@@ -648,6 +699,10 @@ export class MockServer {
     this.advanceDelete();
     this.advanceSetDelete();
     const endpoint = `${request.method} ${url.pathname}`;
+    if (url.pathname === "/api/v1/scan/mount") {
+      if (request.method !== "POST") throw new HttpError(405, { error: "method_not_allowed", message: "use POST" });
+      return this.startMount(q);
+    }
     if (SET_ENDPOINTS.has(endpoint)) {
       if (!this.reviewing() || (endpoint.endsWith("/delete") && !this.options.delete)) throw deleteOff();
       return this.setRoute(endpoint, q)!;
@@ -663,6 +718,7 @@ export class MockServer {
         if (this.running) throw new HttpError(409, { error: "scan_running", message: "a scan runs" });
         this.running = { number: ++this.scanCount, startedAt: this.now() };
         this.cancelled = false;
+        this.failure = null;
         this.startLive();
         return { status: 202, body: { started: true } };
       case "POST /api/v1/scan/cancel":
@@ -831,23 +887,28 @@ export class MockServer {
     const run = this.running;
     const ready = this.ready;
     const progress = run ? Math.min(1, (this.now() - run.startedAt) / this.options.scanMs) : 0;
-    const expected = ready?.tree.root ?? null;
+    const mount = run?.mount;
+    const expected = mount ? null : ready?.tree.root;
+    const totals = mount ? mount.tree.byPath.get(mount.path) : expected;
     const live = this.liveTick();
-    const errors = ready?.scanId === 1 ? this.options.firstReadErrors : null;
+    const errors = ready?.errors;
+    const failed = this.failure === "mount" || (this.failure && !ready);
+    const crossed = ready?.tree.crossed;
     return {
-      state: run ? "scanning" : this.failure && !ready ? "failed" : !ready && this.cancelled ? "cancelled" : "ready",
+      state: run ? "scanning" : failed ? "failed" : ready ? "ready" : "cancelled",
       root_path: this.options.rootPath,
-      system: this.options.system ?? (this.options.noReveal ? "Linux" : "macOS"),
+      system: this.system,
       scan_id: ready?.scanId ?? null,
       scanning: run
         ? {
-            files: Math.round((expected?.files ?? 40000) * progress),
-            dirs: Math.round((expected?.dirs ?? 5000) * progress),
-            allocated: Math.round((expected?.allocated ?? 80e9) * progress),
+            ...(mount ? { mount: { id: mount.id, path: mount.path } } : {}),
+            files: Math.round((totals?.files ?? 40000) * progress),
+            dirs: Math.round((totals?.dirs ?? 5000) * progress),
+            allocated: Math.round((totals?.allocated ?? 80e9) * progress),
             elapsed_ms: this.now() - run.startedAt,
             expected: expected
               ? { items: expected.files + expected.dirs, source: "last_scan" }
-              : this.options.firstEstimate
+              : !mount && this.options.firstEstimate
                 ? { items: this.options.firstEstimate, source: "volume" }
                 : null,
             map: live ? { revision: live.scan.revision(live.tick), final: live.tick >= live.scan.lastTick } : null,
@@ -865,15 +926,15 @@ export class MockServer {
             elapsed_ms: ready.elapsedMs,
             finished_unix_ms: ready.finishedAt,
             not_entered: notEnteredOf(ready.tree),
+            ...(crossed?.length ? { crossed_mounts: crossed.map(({ path, allocated }) => ({ path, allocated })) } : {}),
           }
         : null,
-      error: this.failure,
+      error: this.failure ? "Permission denied: the scanned folder cannot be read." : null,
       cancelled: this.cancelled,
       volume: ready ? { total: 994_662_584_320, free: 112_000_000_000 } : null,
       reveal_enabled: this.options.noReveal !== true,
-      // While a rescan has a live map the tree before is read only (add-live-scan-map).
-      delete_enabled: this.options.delete !== undefined && !(this.liveScan && this.ready),
-      review_enabled: this.reviewing() && !(this.liveScan && this.ready),
+      delete_enabled: this.options.delete !== undefined && !this.readOnly,
+      review_enabled: this.reviewing() && !this.readOnly,
       delete_state: this.job?.state ?? "idle",
       set: this.reviewing() ? { revision: this.set.revision, places: this.set.members.length } : null,
       set_delete_state: this.setJob?.state ?? "idle",
@@ -886,7 +947,7 @@ export class MockServer {
         this.shape && this.options.shape
           ? { finished_unix_ms: this.startedAt - this.options.shape.agoMs, named: this.now() - this.startedAt >= this.options.shape.namesMs }
           : null,
-      last_scan_saved: this.shapeSaved,
+      last_scan_saved: this.shapeSaved && !crossed?.length,
       ...(this.options.sshBundleMissing ? { ssh_sources: false, ssh_bundle_missing: true } : this.hosts ? { ssh_sources: true } : {}),
     };
   }

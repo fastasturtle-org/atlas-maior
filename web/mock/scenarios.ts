@@ -24,8 +24,8 @@ export interface Scenario {
 
 interface SshScenario {
   plan: MockHostPlan;
-  /** `build-host` with the folder `~` is open at the start: `/?token=<name>#@h-…/` (the id from `GET /api/v1/sources`). */
-  open?: boolean;
+  /** Open this folder on build-host at startup. */
+  open?: "~" | "/" | false;
   /** Ready sources with a distinct folder already marked in each root. */
   sources?: { host: string; path: string; mark: string; seed: number }[];
   /** The first scan on a host takes this long; 0: its map is there at once. */
@@ -58,7 +58,7 @@ function readyWithMark(server: MockServer): void {
 
 /** A local tree that can open hosts, with a host plan; `open` opens build-host at the start. */
 function ssh(description: string, plan: MockHostPlan, more: Partial<SshScenario> = {}): Scenario {
-  return { description, ssh: { plan, scanMs: 0, open: true, ...more }, setup: (server) => server.finishScan() };
+  return { description, ssh: { plan, scanMs: 0, open: "~", ...more }, setup: (server) => server.finishScan() };
 }
 
 /** The tree of the live scenarios: in the shape of / (one chain holds 95 %), and the wide home of the first try. */
@@ -456,6 +456,16 @@ export const SCENARIOS: Record<string, Scenario> = {
     { connectMs: 1500, checkMs: 1500 },
     { open: false, scanMs: 2000 },
   ),
+  "ssh-mount": {
+    ...ssh("build-host:/ with a skipped work volume, system mounts and an unreadable folder",
+      { connectMs: 0, checkMs: 0 }, { open: "/", scanMs: 2500 }),
+    // Scan 1, node 5 is a skipped folder in both trees, but on different machines.
+    tree: {
+      sample: { "Screen recordings": { "video.mov": 8e9 }, Downloads: { "tools.zip": 2e9 } },
+      notEntered: ["Backup"],
+    },
+    setup: readyWithMark,
+  },
   "ssh-sheets": {
     description: "local and four SSH maps, including two roots on build-host, with independent review lists",
     tree: sourceTree("Screen recordings", 7),
@@ -553,25 +563,34 @@ function hostsOf(plan: SshScenario, local: MockServer, base: ScenarioBase): Mock
     makeServer: (host, path) => {
       const rootPath = path.startsWith("~") ? HOST_ROOT + path.slice(1) : path;
       const source = plan.sources?.find((s) => s.host === host && s.path === path);
-      const tree = source ? sourceTree(source.mark, source.seed) : { seed: 23, topNames: HOST_TOP };
+      const mountRoot = plan.open === "/" && path === "/";
+      const tree = mountRoot ? {
+        seed: 23,
+        sample: { home: { demo: { archive: { "old.zip": 2e9 } } }, usr: { "tools.tar": 4e9 }, var: { "log.txt": 1e9 } },
+        notEntered: ["dev", "proc", "home/demo/work"],
+      } : source ? sourceTree(source.mark, source.seed) : { seed: 23, topNames: HOST_TOP };
       const server = new MockServer({
         token: base.token,
         rootPath,
         scanMs: Math.max(1, plan.scanMs),
         now,
         noReveal: true,
+        firstReadErrors: mountRoot ? { count: 1, denied: 1, items: [{ path: "/root", kind: "read_dir", denied: true }] } : undefined,
         delete: plan.viewOnly ? undefined : plan.delete ?? DELETE,
         makeTree: (n, deleted) => generateTree({
           rootPath, nodes: 3000, sizeSpread: base.sizeSpread, chainShare: 0.1,
           ...tree, omit: deleted, idOffset: (n - 1) * 1_000_003,
         }),
       });
-      if (source) readyWithMark(server);
+      if (mountRoot) {
+        server.finishScan();
+        server.set.add("/home/demo/archive");
+      } else if (source) readyWithMark(server);
       else if (plan.scanMs === 0) server.finishScan();
       return server;
     },
   });
-  if (plan.open) hosts.openHost("build-host");
+  if (plan.open) hosts.openHost("build-host", plan.open);
   for (const { host, path } of plan.sources ?? []) hosts.openHost(host, path);
   return hosts;
 }
