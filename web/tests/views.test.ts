@@ -14,7 +14,7 @@ import { el } from "../src/views/dom.ts";
 import { holderTarget } from "../src/model/chain.ts";
 import { canGoDeeper, canOpenSelection, commandList, filterCommands, type Command } from "../src/views/commands.ts";
 import { mountPlace } from "../src/views/place.ts";
-import { deleteLine, deleteModel, diskModel, diskSplit, knownSize, placeModel, selectionPending, STALE_MS } from "../src/views/placemodel.ts";
+import { deleteLine, deleteModel, diskModel, diskSplit, GROUP_LABELS, knownSize, placeModel, selectionPending, STALE_MS } from "../src/views/placemodel.ts";
 import { markedHere, mountFreeSpace } from "../src/views/freespace.ts";
 import type { DeleteProgress } from "../src/api/types.ts";
 import type { Deletion } from "../src/state/app-state.ts";
@@ -336,14 +336,12 @@ describe("title block of the first scan", () => {
 });
 
 describe("children list", () => {
-  const palette = createPalette(MOCK_GROUPS, "light");
   const file: ChildItem = { id: 9, name: "movie.mp4", kind: Kind.File, allocated: 250, logical: 240, files: 1, group: 2, created: null, modified: null };
   const dir: ChildItem = { id: 8, name: "src", kind: Kind.Dir, allocated: 500, logical: 400, files: 12, group: -1, created: null, modified: null };
 
   it("builds index rows with size and share", () => {
     expect(rowModel(file, 1000)).toMatchObject({ name: "movie.mp4", size: "250\u2009B", share: "25\u2009%", isDir: false });
     expect(rowModel(dir, 1000)).toMatchObject({ isDir: true, detail: "12 files" });
-    expect(palette.key("media")).toMatch(/^#/);
   });
 
   it("marks the row of the top-level child that holds the hovered block", () => {
@@ -482,7 +480,7 @@ describe("overflow menu of a narrow top bar", () => {
 
   it("names the theme that a tap on the theme row gives, with its sign", () => {
     const { controller, toggleTheme } = make();
-    const night = state({ status: status(), palette: createPalette(MOCK_GROUPS, "dark") });
+    const night = state({ status: status(), palette: createPalette("dark") });
     expect(moreItems({ state: night, toggleTheme }, controller)[3]).toMatchObject({ label: "Day theme", icon: "sun", shortcut: "theme" });
   });
 
@@ -597,8 +595,47 @@ describe("empty map", () => {
   });
 });
 
+describe("file type names in the place panel", () => {
+  const file = node({ id: 9, kind: Kind.File, name: "movie.mp4", files: 1 });
+  const groups = new Map<number, string>(MOCK_GROUPS.map(({ id, name }) => [id, name]));
+  const type = (group: number, names = groups) => {
+    const child = { ...file, group };
+    const children = { dirId: 7, total: 1, items: [child], loading: false };
+    return placeModel(state({ current: file, children, groups: names }))!.facts[0];
+  };
+
+  it("labels every file group in the server table by its exact name", () => {
+    const source = readFileSync(join(__dirname, "../../src/query/groups.cpp"), "utf8");
+    const names = [...source.matchAll(/Group\{k\w+, "([^"]+)"\}/g)].map((m) => m[1]!);
+    expect([...GROUP_LABELS.keys()].sort()).toEqual([...names].sort());
+    expect(MOCK_GROUPS.map((g) => g.name)).toEqual(names);
+    expect(MOCK_GROUPS.map((g) => type(g.id))).toEqual([
+      "Other types", "Images", "Audio, video", "Archives", "Documents", "Source code",
+      "Build output", "Apps, binaries", "Disk images, VMs", "Data, databases", "Caches, indexes", "Packages",
+    ]);
+  });
+
+  it("looks up the map group before the row and uses the ids supplied by this server", () => {
+    const layout = sampleLayout();
+    const current = { ...file, id: layout.id[3]! };
+    const children = { dirId: 7, total: 1, items: [{ ...current, group: 2 }], loading: false };
+    const preset = state({ current, layout, children, groups });
+    expect(placeModel(preset)!.facts[0]).toBe("Images");
+    expect(placeModel({ ...preset, layout: null })!.facts[0]).toBe("Audio, video");
+    expect(type(42, new Map([[42, "disk images and VM"]]))).toBe("Disk images, VMs");
+  });
+
+  it("distinguishes a missing group from unknown names, ids and prototype keys", () => {
+    expect(type(-1)).toBe("Other type");
+    expect(type(999)).toBe("Other types");
+    expect(type(2, new Map())).toBe("Other types");
+    for (const name of ["fonts", "video", "Disk images and VM", "toString", "constructor", "__proto__"]) {
+      expect(type(2, new Map([[2, name]]))).toBe("Other types");
+    }
+  });
+});
+
 describe("selected place", () => {
-  const palette = createPalette(MOCK_GROUPS, "light");
   const current = node({ id: 7, name: "dev", allocated: 10_000, path: "/Users/x/dev" });
   const info = node({
     id: 9,
@@ -615,11 +652,11 @@ describe("selected place", () => {
   });
 
   it("describes the selection with its share of the shown folder", () => {
-    const m = placeModel(state({ current, selection: 9, selectionInfo: info, palette }))!;
+    const m = placeModel(state({ current, selection: 9, selectionInfo: info }))!;
     expect(m.name).toBe("src/");
     expect(m.size).toBe("2.50\u2009KB");
     expect(m.facts).toEqual(["25\u2009% of dev", "3 files", "1 folder"]);
-    const file = placeModel(state({ current, selection: 9, selectionInfo: { ...info, name: "a.bin", kind: Kind.File }, palette }))!;
+    const file = placeModel(state({ current, selection: 9, selectionInfo: { ...info, name: "a.bin", kind: Kind.File } }))!;
     expect(file.name).toBe("a.bin");
     expect(file.facts).toEqual(["25\u2009% of dev", "Other type", "2.00\u2009KB file size"]);
   });
@@ -627,20 +664,20 @@ describe("selected place", () => {
   it("shows created and, for a folder, the last change inside it; a null time gives no row", () => {
     const now = new Date(2026, 11, 10, 12).getTime();
     const at = (y: number, m: number, d: number) => new Date(y, m, d, 12).getTime() / 1000;
-    const dir = placeModel(state({ current, selection: 9, selectionInfo: { ...info, created: at(2024, 2, 12), modified: at(2026, 11, 3) }, palette }), now)!;
+    const dir = placeModel(state({ current, selection: 9, selectionInfo: { ...info, created: at(2024, 2, 12), modified: at(2026, 11, 3) } }), now)!;
     expect(dir.dates).toEqual([
       { key: "Created", value: "12 Mar 2024" },
       { key: "Last change inside", value: "3 Dec 2026 · 7 days ago" },
     ]);
     const file = { ...info, kind: Kind.File, created: null, modified: at(2026, 11, 3) };
-    expect(placeModel(state({ current, selection: 9, selectionInfo: file, palette }), now)!.dates).toEqual([
+    expect(placeModel(state({ current, selection: 9, selectionInfo: file }), now)!.dates).toEqual([
       { key: "Modified", value: "3 Dec 2026 · 7 days ago" },
     ]);
-    expect(placeModel(state({ current, selection: 9, selectionInfo: { ...info, created: null, modified: null }, palette }), now)!.dates).toEqual([]);
+    expect(placeModel(state({ current, selection: 9, selectionInfo: { ...info, created: null, modified: null } }), now)!.dates).toEqual([]);
   });
 
   it("shows the shown folder when nothing is selected", () => {
-    const m = placeModel(state({ current, palette }))!;
+    const m = placeModel(state({ current }))!;
     expect(m.name).toBe("dev/");
     expect(m.facts).toEqual(["1,200 files", "80 folders"]);
   });
@@ -1548,7 +1585,7 @@ describe("list keys", () => {
 });
 
 describe("key", () => {
-  const palette = createPalette(MOCK_GROUPS, "light");
+  const palette = createPalette("light");
   const current = node({ id: 7, allocated: 1000 });
 
   it("omits shares until an age breakdown with scanned bytes arrives", () => {

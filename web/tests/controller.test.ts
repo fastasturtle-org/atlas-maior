@@ -11,6 +11,7 @@ import { trailSteps } from "../src/model/trail.ts";
 import { initialState, selectedSlot } from "../src/state/app-state.ts";
 import { hashForPath } from "../src/state/location.ts";
 import { createStore } from "../src/state/store.ts";
+import { defaultInputs } from "../src/theme/inputs.ts";
 import { mockFetch } from "../mock/fetch.ts";
 import { ApiClient } from "../src/api/client.ts";
 import { makeServer, ROOT, TOKEN } from "./helpers.ts";
@@ -108,7 +109,7 @@ describe("Controller start", () => {
     await t.controller.start();
     expect(t.store.get().phase).toBe("waiting");
     expect(t.store.get().status?.state).toBe("scanning");
-    expect(t.store.get().groups.length).toBeGreaterThan(0);
+    expect(t.store.get().groups.get(2)).toBe("audio and video");
 
     t.server.finishScan();
     await t.controller.poll();
@@ -911,11 +912,27 @@ describe("Controller pointer and commands", () => {
     expect(t.store.get().viewport.pixelRatio).toBe(2);
   });
 
-  it("switches the palette with the colour scheme", async () => {
-    const t = await ready();
+  it("loads the group names once without replacing the current palette", async () => {
+    const t = setup();
     controllers.push(t.controller);
-    t.controller.setTheme("dark");
+    const groups = vi.spyOn(t.api, "groups").mockResolvedValue([{ id: 82, name: "images" }, { id: 3, name: "archives" }]);
+    const inputs = { ...defaultInputs("light"), mapChroma: 0.5 };
+    t.controller.setTheme("light", inputs);
+    const day = t.store.get().palette;
+    await t.controller.start();
+    expect(t.store.get().palette).toBe(day);
+    expect(day.place(0).fill).toBe("#d7dedf");
+    const names = t.store.get().groups;
+    expect(names.get(82)).toBe("images");
+    expect(names.get(3)).toBe("archives");
+    t.controller.setTheme("dark", defaultInputs("dark"));
     expect(t.store.get().palette.scheme).toBe("dark");
+    expect(t.store.get().palette.place(0).fill).toBe("#276290");
+    t.controller.setTheme("light", defaultInputs("light"));
+    expect(t.store.get().palette.place(0).fill).toBe("#d0dfe7");
+    await t.controller.poll();
+    expect(t.store.get().groups).toBe(names);
+    expect(groups).toHaveBeenCalledOnce();
   });
 
   it("asks for a map with chains and label thresholds", async () => {

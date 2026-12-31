@@ -136,7 +136,6 @@ export class Controller {
   /** The newest navigation intent, and where it goes while its folder is still being found (Up counts from there). */
   private intent = 0;
   private heading: Promise<NodeInfo | null> | null = null;
-  private scheme: Scheme;
   private chainKey = 0;
   private pendingMenuKey: number | null = null;
   private clickedLayout: TreemapLayout | null = null;
@@ -165,7 +164,6 @@ export class Controller {
   ) {
     this.nodes = new NodeCache((id, signal) => this.api.node(id, signal));
     api.session.addEventListener("abort", () => this.denyAccess(), { once: true });
-    this.scheme = store.get().palette.scheme;
     this.itemDelete = new ItemDelete(api, store, {
       handleError: (e) => this.handleError(e),
       poll: () => this.poll(),
@@ -411,9 +409,9 @@ export class Controller {
   }
 
   private async ensureGroups(): Promise<void> {
-    if (this.store.get().groups.length > 0) return;
+    if (this.store.get().groups.size > 0) return;
     const groups = await this.api.groups();
-    this.store.update({ groups, palette: createPalette(groups, this.scheme, this.inputs) });
+    this.store.update({ groups: new Map(groups.map(({ id, name }) => [id, name])) });
   }
 
   private async applyStatus(status: ScanStatus): Promise<void> {
@@ -1552,9 +1550,8 @@ export class Controller {
 
   /** Colours of the map from the theme inputs of the page and the light or dark scheme. */
   setTheme(scheme: Scheme, inputs: ThemeInputs = this.inputs): void {
-    this.scheme = scheme;
     this.inputs = inputs;
-    this.store.update((s) => ({ palette: createPalette(s.groups, scheme, inputs) }));
+    this.store.update({ palette: createPalette(scheme, inputs) });
   }
 
   setThemeChoice(theme: ThemeChoice): void {
@@ -1703,7 +1700,8 @@ export class Controller {
     this.setMaps.clear();
     this.breakdowns.clear();
     this.nodes.setScan(null);
-    this.store.finish({ ...initialState(this.scheme, this.store.get().theme), phase: "no-token", panelOpen: false });
+    const { palette, theme } = this.store.get();
+    this.store.finish({ ...initialState(palette.scheme, theme), phase: "no-token", panelOpen: false });
   }
 
   private handleError(e: unknown): void {

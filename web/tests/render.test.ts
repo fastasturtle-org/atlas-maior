@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MOCK_GROUPS } from "../mock/tree.ts";
 import { contrast } from "../src/colors/oklch.ts";
-import { createPalette, GROUP_KEYS, type MapTheme } from "../src/colors/palette.ts";
+import { createPalette, type MapTheme } from "../src/colors/palette.ts";
 import { buildLayout } from "../src/model/layout.ts";
 import { SetMark } from "../src/model/setmarks.ts";
 import { deviceBoxes, haloReach, NAME_HALO, overHatch, paintLabels, paintName, PLATE_ALPHA, type LabelContext, type NameContext } from "../src/render/canvas2d.ts";
@@ -11,7 +10,7 @@ import { regions } from "../src/model/regions.ts";
 import { seamBounds } from "../src/render/seams.ts";
 import { sampleLayout } from "./helpers.ts";
 
-const palette = createPalette(MOCK_GROUPS, "light");
+const palette = createPalette("light");
 
 /** A css colour (hex or rgba) laid over an opaque hex colour, as hex. */
 function over(top: string, under: string): string {
@@ -59,7 +58,7 @@ describe("buildPlan", () => {
   it("hatches the blocks of the delete set that have no children on the map, on both sheets", () => {
     // dir 1 in the set, file 4 kept inside it: files 3 and the small items block 5 get the hatch.
     const marks = Uint8Array.from([0, 1, 0, 1, 2, 1]);
-    for (const p of [palette, createPalette(MOCK_GROUPS, "dark")]) {
+    for (const p of [palette, createPalette("dark")]) {
       for (const mode of ["place", "age"] as const) {
         expect(buildPlan(sampleLayout([0, 3, 5, 1, -1, 4]), p, mode, marks).inSet).toEqual([3, 5]);
       }
@@ -90,7 +89,7 @@ describe("buildPlan", () => {
   });
 
   it("uses the chosen six night washes and checks contrast on every stepped tone", () => {
-    const night = createPalette(MOCK_GROUPS, "dark");
+    const night = createPalette("dark");
     const ink = colouring(night, "place");
     expect([0,10,20,30,40,50].map(i => ink.ink(i).fill)).toEqual(["#276290", "#5f5290", "#0f6653", "#954952", "#005e70", "#763e6d"]);
     for (let i = 0; i < ink.count; i++) expect(contrast(ink.ink(i).fill, night.map.inkHex)).toBeGreaterThanOrEqual(4.5);
@@ -117,11 +116,16 @@ describe("buildPlan by age", () => {
     expect(plan.small).toEqual([{ color: palette.age(4).fill, slots: [5] }]);
   });
 
-  it("shows no type colour on the map", () => {
-    const plan = buildPlan(layout, palette, "age");
-    const typeFills = new Set(GROUP_KEYS.map((k) => palette.ink(k).fill));
-    for (const b of plan.leaves) expect(typeFills.has(b.ink.fill)).toBe(false);
-    for (const b of [...plan.small, ...plan.blocks]) expect(typeFills.has(b.color)).toBe(false);
+  it("uses only the age scale even when the file groups change", () => {
+    const changed = { ...layout, group: layout.group.map(() => 5) };
+    const plan = buildPlan(changed, palette, "age");
+    const original = buildPlan(layout, palette, "age");
+    expect(plan.leaves).toEqual(original.leaves);
+    expect(plan.blocks).toEqual(original.blocks);
+    expect(plan.small).toEqual(original.small);
+    for (const { ink, slots } of plan.leaves) {
+      for (const slot of slots) expect(ink).toBe(palette.age(layout.age[slot]!));
+    }
   });
 
   it("fills a folder with no children on the map with its own age", () => {
@@ -225,7 +229,7 @@ describe("paintLabels", () => {
   it("gives both kinds of file figure 4.5:1 contrast on every class, by day and night", () => {
     const file: MapLabel = { type: "file", slot: 3, lines: ["lib"], font: "12px serif", lineHeight: 15, fig: "12 MB", figFont: figure.font, x: 34, top: 40, box: figure.box };
     for (const scheme of ["light", "dark"] as const) {
-      const p = createPalette(MOCK_GROUPS, scheme);
+      const p = createPalette(scheme);
       for (const mode of ["place", "age"] as const) {
         const colours = colouring(p, mode);
         for (let cls = 0; cls < colours.count; cls++) {
@@ -248,7 +252,7 @@ describe("paintLabels", () => {
 
   it("keeps the label and its size readable on the plate of a hatched block", () => {
     for (const scheme of ["light", "dark"] as const) {
-      const p = createPalette(MOCK_GROUPS, scheme);
+      const p = createPalette(scheme);
       const layout = sampleLayout();
       const styles: string[] = [];
       const { ctx } = fakeContext();
@@ -368,7 +372,7 @@ describe("paintName", () => {
 
   it("puts a plate under a name on a hatched region, and keeps name and size readable on it", () => {
     for (const scheme of ["light", "dark"] as const) {
-      const theme = createPalette(MOCK_GROUPS, scheme).map;
+      const theme = createPalette(scheme).map;
       const { g, ops } = record();
       const plates: { x: number; y: number; w: number; h: number; style: string }[] = [];
       g.fillRect = function (x, y, w, h) {
@@ -403,7 +407,7 @@ describe("paintName", () => {
   });
 
   it("prints the night name and size once in the light sheet ink", () => {
-    const night = createPalette(MOCK_GROUPS, "dark").map;
+    const night = createPalette("dark").map;
     const { g, ops } = record();
     paintName(g, name, 100, 0, night, 2);
     expect(ops.filter((o) => o.op === "stroke")).toEqual([]);

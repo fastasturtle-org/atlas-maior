@@ -1,6 +1,5 @@
 /** The figures of the place block of the right column: name, size, facts, dates, the disk and the delete line. */
 import { Kind, type NodeInfo, type ScanStatus, type Volume } from "../api/types.ts";
-import { GROUP_LABELS } from "../colors/palette.ts";
 import { formatDate, formatDateAge } from "../format/dates.ts";
 import { formatCount, formatFigure, formatShare, plural } from "../format/format.ts";
 import { nodeName, safeText } from "../format/names.ts";
@@ -96,12 +95,31 @@ export function figureParts(bytes: number): { value: string; unit: string } {
   return { value: value ?? "", unit: unit ?? "" };
 }
 
-function groupNameOf(state: AppState, info: NodeInfo): string | null {
+const OTHER_TYPES = "Other types";
+
+/** Labels in the file details, keyed by the exact names returned by /groups. */
+export const GROUP_LABELS: ReadonlyMap<string, string> = new Map([
+  ["other", OTHER_TYPES],
+  ["images", "Images"],
+  ["audio and video", "Audio, video"],
+  ["archives", "Archives"],
+  ["documents", "Documents"],
+  ["source code", "Source code"],
+  ["build output", "Build output"],
+  ["applications and binaries", "Apps, binaries"],
+  ["disk images and VM", "Disk images, VMs"],
+  ["data and databases", "Data, databases"],
+  ["caches and indexes", "Caches, indexes"],
+  ["packages and dependencies", "Packages"],
+]);
+
+function groupNameOf(state: AppState, info: NodeInfo): string {
   const slot = state.layout?.slotOf.get(info.id);
   let group = slot !== undefined ? state.layout!.group[slot]! : -1;
   if (group < 0) group = state.children?.items.find((c) => c.id === info.id)?.group ?? -1;
-  if (group < 0) return null;
-  return GROUP_LABELS[state.palette.keyOf(group)];
+  if (group < 0) return "Other type";
+  const name = state.groups.get(group);
+  return GROUP_LABELS.get(name ?? "") ?? OTHER_TYPES;
 }
 
 /** The place the panel shows: the selection once its details are here, or the shown folder. */
@@ -143,7 +161,7 @@ export function placeModel(state: AppState, now: number = Date.now()): PlaceMode
     facts.push(`${formatShare(info.allocated, current.allocated).replace("%", "\u2009%")} of ${nativePath(nodeName(current), state.status)}`);
   }
   if (isDir) facts.push(plural(info.files, "file", "files"), plural(info.dirs, "folder", "folders"));
-  else facts.push(groupNameOf(state, info) ?? "Other type", `${formatFigure(info.logical)} file size`);
+  else facts.push(groupNameOf(state, info), `${formatFigure(info.logical)} file size`);
   if (problem) facts.push("Partial listing");
   return { id: info.id, isDir, name, size: formatFigure(info.allocated), facts, dates: dateRows(info, now), cross: null, about: null };
 }

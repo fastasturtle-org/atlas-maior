@@ -1,160 +1,96 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MOCK_GROUPS } from "../mock/tree.ts";
-import { contrast, luminance, mixOklab, oklabDistance, oklchToHex } from "../src/colors/oklch.ts";
-import { AGE_UNKNOWN, createPalette, GROUP_KEYS, GROUP_OF_NAME, groupKey, hexAlpha, mixHex } from "../src/colors/palette.ts";
+import { contrast, mixOklab, oklabDistance, oklchToHex } from "../src/colors/oklch.ts";
+import { AGE_UNKNOWN, createPalette, hexAlpha, mixHex } from "../src/colors/palette.ts";
+import { colouring } from "../src/render/plan.ts";
+import { TONES_PER_WASH, WASH_COUNT } from "../src/model/regions.ts";
 import { DEFAULT_INPUTS, defaultInputs, readThemeInputs, resolveScheme, themeFromUrl } from "../src/theme/inputs.ts";
 
-describe("groupKey", () => {
-  it("maps every group name of the contract to its own key", () => {
-    const keys = MOCK_GROUPS.map((g) => groupKey(g.name));
-    expect(keys).toEqual([
-      "other",
-      "images",
-      "media",
-      "archives",
-      "documents",
-      "code",
-      "build",
-      "apps",
-      "diskImages",
-      "data",
-      "caches",
-      "packages",
-    ]);
-  });
-
-  it("has a key for each group of the server and no other names", () => {
-    // The names of the server table, `Group{kX, "name"}` in src/query/groups.cpp.
-    const source = readFileSync(join(__dirname, "../../src/query/groups.cpp"), "utf8");
-    const names = [...source.matchAll(/Group\{k\w+, "([^"]+)"\}/g)].map((m) => m[1]!);
-    expect(names).toHaveLength(GROUP_KEYS.length);
-    expect(Object.keys(GROUP_OF_NAME).sort()).toEqual([...names].sort());
-    expect(new Set(names.map(groupKey))).toEqual(new Set(GROUP_KEYS));
-    expect(MOCK_GROUPS.map((g) => g.name)).toEqual(names);
-  });
-
-  it("puts unknown names into other", () => {
-    expect(groupKey("fonts")).toBe("other");
-    expect(groupKey("video")).toBe("other");
-    expect(groupKey("toString")).toBe("other");
-  });
-
-  it("matches names exactly, not by words in them", () => {
-    expect(groupKey("disk images and VM")).toBe("diskImages");
-    expect(groupKey("Disk images and VM")).toBe("other");
-    expect(groupKey("images")).toBe("images");
-  });
-});
-
-describe("createPalette", () => {
+describe("place colours", () => {
   for (const scheme of ["light", "dark"] as const) {
-    it(`has distinct colours for all groups (${scheme})`, () => {
-      const palette = createPalette(MOCK_GROUPS, scheme);
-      const colors = GROUP_KEYS.map((k) => palette.key(k));
-      expect(new Set(colors).size).toBe(GROUP_KEYS.length);
+    const palette = createPalette(scheme);
+    const colours = colouring(palette, "place");
+    const inks = Array.from({ length: colours.count }, (_, i) => colours.ink(i));
+    const bases = Array.from({ length: WASH_COUNT }, (_, i) => inks[i * TONES_PER_WASH]!.fill);
+
+    it(`keeps the main region washes distinct after mixing with paper (${scheme})`, () => {
+      // The light map mixes its washes with 54% paper before they appear on screen.
+      const distance = scheme === "light" ? 3 : 5;
+      for (const [i, fill] of bases.entries()) {
+        for (const other of bases.slice(i + 1)) expect(oklabDistance(fill, other)).toBeGreaterThan(distance);
+      }
+      expect(new Set(inks.map((ink) => ink.fill)).size).toBe(70);
     });
 
-    it(`keeps the ink readable on the paper (${scheme})`, () => {
-      const palette = createPalette(MOCK_GROUPS, scheme);
-      const ink = oklchToHex(defaultInputs(scheme).ink);
-      expect(contrast(ink, palette.map.paper)).toBeGreaterThan(7);
+    it(`keeps small regions closer to paper than the same tone at full size (${scheme})`, () => {
+      const distance = (fill: string) => Math.abs(oklch(fill).l - oklch(palette.map.paper).l);
+      for (let wash = 0; wash < inks.length; wash += TONES_PER_WASH) {
+        for (let shade = 0; shade < 5; shade++) {
+          const fill = inks[wash + shade]!.fill;
+          const small = inks[wash + shade + 5]!.fill;
+          expect(distance(small)).toBeLessThan(distance(fill));
+        }
+      }
     });
 
-    it(`gives every class a lighter-to-paper row of tones (${scheme})`, () => {
-      const palette = createPalette(MOCK_GROUPS, scheme);
-      for (const key of GROUP_KEYS) {
-        const ink = palette.ink(key);
-        expect(ink.tones).toHaveLength(6);
-        const toPaper = (hex: string) => Math.abs(luminance(hex) - luminance(palette.map.paper));
-        expect(toPaper(ink.tones[5]!)).toBeLessThan(toPaper(ink.fill));
-        expect(ink.edge).not.toBe(ink.fill);
+    it(`keeps text and selection legible on every tone (${scheme})`, () => {
+      const { paper, inkHex, overprint } = palette.map;
+      expect(contrast(inkHex, paper)).toBeGreaterThan(7);
+      expect(oklch(overprint).c).toBeGreaterThan(0.15);
+      for (const { fill, name, figure } of inks) {
+        expect(contrast(fill, name), fill).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(fill, figure), fill).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(fill, inkHex), fill).toBeGreaterThanOrEqual(4.5);
+        expect(oklabDistance(fill, overprint), fill).toBeGreaterThan(19);
       }
     });
   }
 
-  it("keeps every pair of classes apart on both sheets", () => {
-    // The night classes are muted on purpose, so their pairs may be a little closer than by day.
-    for (const [scheme, min] of [["light", 6], ["dark", 5]] as const) {
-      const palette = createPalette(MOCK_GROUPS, scheme);
-      for (const a of GROUP_KEYS) {
-        for (const b of GROUP_KEYS) {
-          if (a < b) expect(oklabDistance(palette.key(a), palette.key(b)), `${scheme} ${a}/${b}`).toBeGreaterThan(min);
-        }
-      }
-    }
+  it("uses the established day washes and spanning-folder ground after sRGB rounding", () => {
+    const palette = createPalette("light");
+    expect([0, 10, 20, 30, 40, 50, 60].map((tone) => palette.place(tone).fill)).toEqual([
+      "#d0dfe7", "#e5d2e0", "#d0e0c5", "#efd4ab", "#c0ded7", "#f0d1ca", "#f2ebd2",
+    ]);
   });
 
-  it("fills every night tile clearly above the ground, with joints in the ground colour", () => {
-    const palette = createPalette(MOCK_GROUPS, "dark");
+  it("keeps the six night washes muted and distinct from the ground", () => {
+    const palette = createPalette("dark");
     const ground = oklch(palette.map.paper).l;
-    for (const key of GROUP_KEYS) {
-      const ink = palette.ink(key);
-      expect(oklch(ink.fill).l - ground, key).toBeGreaterThanOrEqual(0.22);
-      expect(ink.edge, key).toBe(palette.map.paper);
-      expect(ink.line, key).toBe(palette.map.paper);
-      for (const tone of ink.tones) {
-        expect(oklch(tone).l, key).toBeLessThan(oklch(ink.fill).l);
-        expect(oklch(tone).l - ground, key).toBeGreaterThan(0.15);
-      }
+    for (let wash = 0; wash < WASH_COUNT; wash++) {
+      const colour = oklch(palette.place(wash * TONES_PER_WASH).fill);
+      expect(colour.l - ground).toBeGreaterThanOrEqual(0.22);
+      expect(colour.l).toBeLessThanOrEqual(0.51);
+      expect(colour.c).toBeLessThan(0.11);
     }
+    expect(palette.place(WASH_COUNT * TONES_PER_WASH).fill).toBe("#36515f");
   });
 
-  it("keeps the night classes muted and the labels readable on them", () => {
-    const palette = createPalette(MOCK_GROUPS, "dark");
-    const label = oklchToHex(defaultInputs("dark").ink);
-    for (const key of GROUP_KEYS) {
-      const fill = oklch(palette.key(key));
-      expect(fill.l, key).toBeGreaterThanOrEqual(0.4);
-      expect(fill.l, key).toBeLessThanOrEqual(0.65);
-      expect(fill.c, key).toBeLessThan(0.09);
-      expect(contrast(palette.key(key), label), key).toBeGreaterThan(3);
+  it("applies chroma to the day washes and both age scales, leaving the night washes fixed", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const grey = createPalette(scheme, { ...defaultInputs(scheme), mapChroma: 0 });
+      expect(oklch(grey.age(5).fill).c).toBeLessThan(0.01);
+      const strong = createPalette(scheme, { ...defaultInputs(scheme), mapChroma: 1.3 });
+      expect(strong.age(5).fill).toBe(scheme === "light" ? "#d07800" : "#e79900");
+      expect(grey.place(0).fill).toBe(scheme === "light" ? "#dedcd7" : "#276290");
+      expect(strong.place(0).fill).toBe(scheme === "light" ? "#cce0ec" : "#276290");
     }
-    expect(oklch(palette.key("other")).c).toBeLessThan(0.02);
-  });
-
-  it("maps server group ids to their class and unknown ids to other", () => {
-    const palette = createPalette(MOCK_GROUPS, "light");
-    const media = MOCK_GROUPS.find((g) => groupKey(g.name) === "media")!;
-    expect(palette.keyOf(media.id)).toBe("media");
-    expect(palette.file(media.id)).toBe(palette.key("media"));
-    expect(palette.keyOf(999)).toBe("other");
-    expect(palette.group(-1)).toBe(palette.ink("other"));
-  });
-
-  it("works before the groups are known", () => {
-    const palette = createPalette([], "light");
-    expect(palette.keyOf(3)).toBe("other");
-    expect(palette.file(3)).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it("follows the theme inputs", () => {
-    const grey = createPalette(MOCK_GROUPS, "light", { ...DEFAULT_INPUTS, mapChroma: 0 });
-    expect(oklch(grey.key("media")).c).toBeLessThan(0.01);
-    const strong = createPalette(MOCK_GROUPS, "light", { ...DEFAULT_INPUTS, contrast: 0.5 });
+    const strong = createPalette("light", { ...DEFAULT_INPUTS, contrast: 0.5 });
     expect(strong.map.ink(1)).toMatch(/0\.5\)$/);
     expect(strong.map.serif).toBe(DEFAULT_INPUTS.serif);
-  });
-
-  it("keeps the selection red apart from every class", () => {
-    for (const scheme of ["light", "dark"] as const) {
-      const palette = createPalette(MOCK_GROUPS, scheme);
-      for (const key of GROUP_KEYS) expect(palette.key(key)).not.toBe(palette.map.overprint);
-      expect(oklch(palette.map.overprint).c).toBeGreaterThan(0.15);
-    }
   });
 });
 
 describe("age scales", () => {
   const classes = [0, 1, 2, 3, 4, 5];
   const sheets = [
-    { scheme: "light", step: 0.05, labels: 4.5 },
-    { scheme: "dark", step: 0.04, labels: 3 },
+    { scheme: "light", step: 0.05 },
+    { scheme: "dark", step: 0.04 },
   ] as const;
 
-  for (const { scheme, step, labels } of sheets) {
-    const palette = createPalette(MOCK_GROUPS, scheme);
+  for (const { scheme, step } of sheets) {
+    const palette = createPalette(scheme);
     const fills = classes.map((a) => palette.age(a).fill);
     const unknown = palette.age(-1).fill;
     const ground = oklch(palette.map.paper).l;
@@ -190,18 +126,17 @@ describe("age scales", () => {
     });
   }
 
-  it("fills every night age tile clearly above the ground, with joints in the ground colour", () => {
-    const palette = createPalette(MOCK_GROUPS, "dark");
+  it("fills every night age tile clearly above the ground", () => {
+    const palette = createPalette("dark");
     const ground = oklch(palette.map.paper).l;
     for (const a of [...classes, -1]) {
       const ink = palette.age(a);
       expect(oklch(ink.fill).l - ground, String(a)).toBeGreaterThanOrEqual(0.18);
-      expect(ink.edge).toBe(palette.map.paper);
     }
   });
 
   it("reserves the most saturated night pigment for old files", () => {
-    const palette = createPalette(MOCK_GROUPS, "dark");
+    const palette = createPalette("dark");
     for (const a of classes.slice(0, -1)) expect(oklch(palette.age(a).fill).c).toBeLessThan(0.11);
     expect(oklch(palette.age(5).fill).h).toBeGreaterThan(60);
     expect(oklch(palette.age(5).fill).c).toBeLessThan(0.14);
@@ -209,7 +144,7 @@ describe("age scales", () => {
 
   it("keeps neighbours of the scale apart", () => {
     for (const scheme of ["light", "dark"] as const) {
-      const palette = createPalette(MOCK_GROUPS, scheme);
+      const palette = createPalette(scheme);
       for (const a of [1, 2, 3, 4, 5]) {
         expect(oklabDistance(palette.age(a).fill, palette.age(a - 1).fill)).toBeGreaterThanOrEqual(4.5);
       }
@@ -219,7 +154,7 @@ describe("age scales", () => {
 
 it("has no rating-based colour scale in either theme", () => {
   for (const scheme of ["light", "dark"] as const) {
-    expect(createPalette(MOCK_GROUPS, scheme)).not.toHaveProperty("rule");
+    expect(createPalette(scheme)).not.toHaveProperty("rule");
   }
 });
 

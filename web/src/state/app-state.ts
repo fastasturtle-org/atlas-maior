@@ -1,7 +1,7 @@
 import type { OpenHost, RemoteStatus } from "../api/hosts.ts";
 import type { NodeRules, RulePlace, RulesView } from "../api/rules.ts";
 import type { SetDeleteProgress, SetView } from "../api/set.ts";
-import type { Breakdown, ChildItem, ColourMode, DeleteProgress, Group, LiveSizes, NodeInfo, ScanStatus } from "../api/types.ts";
+import type { Breakdown, ChildItem, ColourMode, DeleteProgress, LiveSizes, NodeInfo, ScanStatus } from "../api/types.ts";
 import { createPalette, type Palette } from "../colors/palette.ts";
 import type { ChainRow } from "../model/chain.ts";
 import type { TreemapLayout } from "../model/layout.ts";
@@ -179,7 +179,8 @@ export interface AppState {
   notice: string | null;
   /** The label of the button of the notice ("Undo"), or null. */
   noticeAction: string | null;
-  groups: Group[];
+  /** File type names keyed by the group ids on this server. */
+  groups: ReadonlyMap<number, string>;
   palette: Palette;
   current: NodeInfo | null;
   layout: TreemapLayout | null;
@@ -211,7 +212,7 @@ export interface AppState {
   menu: ContextMenu | null;
   /** What the fills of the map show. */
   colour: ColourMode;
-  /** Blocks of this class of the key (a type or an age class index) stay bright on the map; the rest is dimmed. */
+  /** The selected age class stays bright on the map while other ages are dimmed. */
   keyFocus: number | null;
   theme: ThemeChoice;
   shell: ShellLayout;
@@ -265,8 +266,8 @@ export function initialState(scheme: Scheme, theme: ThemeChoice = "auto"): AppSt
     error: null,
     notice: null,
     noticeAction: null,
-    groups: [],
-    palette: createPalette([], scheme),
+    groups: new Map(),
+    palette: createPalette(scheme),
     current: null,
     layout: null,
     camera: FIT,

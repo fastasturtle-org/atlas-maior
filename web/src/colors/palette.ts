@@ -1,84 +1,29 @@
-import type { Group } from "../api/types.ts";
-import { DEFAULT_INPUTS, defaultInputs, type Scheme, type ThemeInputs } from "../theme/inputs.ts";
+import { TONES_PER_WASH } from "../model/regions.ts";
+import { defaultInputs, type Scheme, type ThemeInputs } from "../theme/inputs.ts";
 import { contrast, mixOklab, oklchToHex, type Oklch } from "./oklch.ts";
 
 export type { Scheme } from "../theme/inputs.ts";
 
-export const GROUP_KEYS = [
-  "data",
-  "packages",
-  "caches",
-  "other",
-  "archives",
-  "build",
-  "diskImages",
-  "apps",
-  "media",
-  "images",
-  "documents",
-  "code",
-] as const;
-export type GroupKey = (typeof GROUP_KEYS)[number];
+/** Six region washes, then the background of folders that span several regions. */
+const DAY: readonly Oklch[] = [
+  { l: 0.8108, c: 0.0557, h: 243.5 },
+  { l: 0.7843, c: 0.0712, h: 322.3 },
+  { l: 0.7952, c: 0.0772, h: 140.3 },
+  { l: 0.7834, c: 0.1173, h: 76.5 },
+  { l: 0.7696, c: 0.0715, h: 192.4 },
+  { l: 0.7911, c: 0.0724, h: 22 },
+  { l: 0.9078, c: 0.0575, h: 95.4 },
+];
 
-/** Names of the classes in the key of the map. */
-export const GROUP_LABELS: Record<GroupKey, string> = {
-  data: "Data, databases",
-  packages: "Packages",
-  caches: "Caches, indexes",
-  other: "Other types",
-  archives: "Archives",
-  build: "Build output",
-  diskImages: "Disk images, VMs",
-  apps: "Apps, binaries",
-  media: "Audio, video",
-  images: "Images",
-  documents: "Documents",
-  code: "Source code",
-};
-
-/**
- * Class colours of the light and the night sheet. Hue follows the land-use
- * logic of atlases: data is forest green, other types open land, archives
- * sand, build output suburb pink, binaries brick, disk images lake blue,
- * audio and video deep water, caches marsh (water that comes and goes) and
- * packages a quarry umber (raw material that a build takes in). The night
- * sheet keeps the hue order of the day in muted mid tones (OKLab L 0.47 to
- * 0.62, low chroma) that step up and down in lightness around the hue circle,
- * so that neighbours differ by lightness as well as hue; other types is a
- * quiet filled slate. Every class is at least 0.22 OKLab L above the ground.
- * Pairs differ by at least 6 OKLab steps by day and 5 by night
- * (tests/colors.test.ts). Full saturation is kept for the selection.
- */
-const GROUP_SPECS: Record<Scheme, Record<GroupKey, Oklch>> = {
-  light: {
-    other: { l: 0.9078, c: 0.0575, h: 95.4 },
-    images: { l: 0.7843, c: 0.0712, h: 322.3 },
-    media: { l: 0.6878, c: 0.0829, h: 277.7 },
-    caches: { l: 0.7696, c: 0.0715, h: 192.4 },
-    archives: { l: 0.7834, c: 0.1173, h: 76.5 },
-    documents: { l: 0.7957, c: 0.006, h: 84.6 },
-    code: { l: 0.7631, c: 0.1104, h: 109.3 },
-    build: { l: 0.7911, c: 0.0724, h: 22 },
-    apps: { l: 0.6371, c: 0.0955, h: 32.3 },
-    packages: { l: 0.72, c: 0.075, h: 56 },
-    diskImages: { l: 0.8108, c: 0.0557, h: 243.5 },
-    data: { l: 0.7952, c: 0.0772, h: 140.3 },
-  },
-  dark: {
-    other: { l: 0.448, c: 0.016, h: 262 },
-    images: { l: 0.53, c: 0.066, h: 330 },
-    media: { l: 0.48, c: 0.068, h: 290 },
-    caches: { l: 0.52, c: 0.066, h: 198 },
-    archives: { l: 0.62, c: 0.07, h: 74 },
-    documents: { l: 0.5, c: 0.01, h: 250 },
-    code: { l: 0.56, c: 0.04, h: 120 },
-    build: { l: 0.57, c: 0.064, h: 4 },
-    apps: { l: 0.47, c: 0.082, h: 26 },
-    packages: { l: 0.54, c: 0.062, h: 52 },
-    diskImages: { l: 0.57, c: 0.058, h: 242 },
-    data: { l: 0.58, c: 0.075, h: 158 },
-  },
-};
+const NIGHT: readonly Oklch[] = [
+  { l: 0.479, c: 0.097, h: 246 },
+  { l: 0.479, c: 0.099, h: 292 },
+  { l: 0.457, c: 0.083, h: 173 },
+  { l: 0.502, c: 0.102, h: 14 },
+  { l: 0.443, c: 0.100, h: 217 },
+  { l: 0.451, c: 0.100, h: 333 },
+  { l: 0.420, c: 0.040, h: 230 },
+];
 
 /** Names of the age classes, from the youngest (0) to the oldest (5), then unknown. */
 export const AGE_LABELS: readonly string[] = [
@@ -122,39 +67,11 @@ const AGE_SPECS: Record<Scheme, readonly Oklch[]> = {
   ],
 };
 
-/** The colour key of each group name of the server (`src/query/groups.cpp`); tests/colors.test.ts keeps the two in step. */
-export const GROUP_OF_NAME: Readonly<Record<string, GroupKey>> = {
-  other: "other",
-  images: "images",
-  "audio and video": "media",
-  archives: "archives",
-  documents: "documents",
-  "source code": "code",
-  "build output": "build",
-  "applications and binaries": "apps",
-  "disk images and VM": "diskImages",
-  "data and databases": "data",
-  "caches and indexes": "caches",
-  "packages and dependencies": "packages",
-};
-
-/** Maps a server group name to a colour key. The server owns the names; unknown names get "other". */
-export function groupKey(name: string): GroupKey {
-  return Object.hasOwn(GROUP_OF_NAME, name) ? GROUP_OF_NAME[name]! : "other";
-}
-
-/** The inks of one class: the fill of a file, its edge, the line of a folder of this class, and tints toward the paper. */
-export interface GroupInk {
+/** A block's fill and the two text colours readable over it. */
+export interface MapInk {
   fill: string;
-  /** File name and size on this fill. */
   name: string;
   figure: string;
-  /** Right and bottom edge of a file block. */
-  edge: string;
-  /** Borders of deep folders whose main class this is. */
-  line: string;
-  /** Tints from strong to pale: index 0 to 5. */
-  tones: readonly string[];
 }
 
 /** Colours and fonts of the map other than the class colours. */
@@ -174,25 +91,15 @@ export interface MapTheme {
   sans: string;
   /** The hatch of the blocks in the delete set: a strong line with a thin halo, readable over any fill. */
   setHatch: { line: string; halo: string };
-  /** Opacity of the border lines by nesting level 1, 2, 3; deeper levels use the class line. */
-  borderAlpha: readonly [number, number, number];
   contrast: number;
 }
 
 export interface Palette {
   readonly scheme: Scheme;
   readonly map: MapTheme;
-  /** The inks of a server group id; unknown ids get "other". */
-  group(groupId: number): GroupInk;
-  ink(key: GroupKey): GroupInk;
-  /** Fill of a file of a server group. */
-  file(groupId: number): string;
-  /** Fill of a key, for the key of the map and the lists. */
-  key(key: GroupKey): string;
-  /** Group key of a server group id. */
-  keyOf(groupId: number): GroupKey;
-  /** The inks of an age class from the server (0 to 5); -1 or any other value gets "unknown". */
-  age(ageClass: number): GroupInk;
+  place(tone: number): MapInk;
+  /** Age class from the server (0 to 5). Other values select the unknown class. */
+  age(ageClass: number): MapInk;
 }
 
 /** Mixes two hex colours in sRGB, t = 0 gives a. */
@@ -213,46 +120,15 @@ function parseHex(hex: string): [number, number, number] {
   return [0, 2, 4].map((i) => Number.parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
 }
 
-/** How far each tone goes from the fill toward the paper. */
-const TONES: Record<Scheme, readonly number[]> = {
-  light: [0.4, 0.56, 0.44, 0.33, 0.23, 0.14],
-  dark: [0.3, 0.3, 0.22, 0.22, 0.22, 0.22],
-};
-
 /** Keep the sheet ink where possible. Some mid tones need black even on the night sheet. */
-function fileText(fill: string, scheme: Scheme, ink: string) {
+function mapInk(fill: string, { scheme, inkHex: ink }: MapTheme): MapInk {
   const nameAlpha = scheme === "dark" ? 0.97 : 0.86;
   for (const alpha of [0.65, 0.75, 0.85, 0.95, 1]) {
     const figure = mixHex(fill, ink, alpha);
-    if (contrast(figure, fill) >= 4.5) return { name: mixHex(fill, ink, Math.max(nameAlpha, alpha)), figure };
+    if (contrast(figure, fill) >= 4.5) return { fill, name: mixHex(fill, ink, Math.max(nameAlpha, alpha)), figure };
   }
   const figure = contrast("#ffffff", fill) >= 4.5 ? "#ffffff" : "#000000";
-  return { name: figure, figure };
-}
-
-/**
- * The inks of a class from its fill. By day the lines and edges are a darker
- * ink and the tints go toward the paper in sRGB, as on a print. By night
- * edges and folder lines are gaps in the ground colour, and the tints are one
- * step toward the ground, mixed in OKLab so that a hue stays clean.
- */
-export function classInk(fill: string, scheme: Scheme, paper: string, ink: string): GroupInk {
-  if (scheme === "light") {
-    return {
-      fill,
-      ...fileText(fill, scheme, ink),
-      edge: mixHex(fill, ink, 0.2),
-      line: mixHex(fill, ink, 0.58),
-      tones: TONES.light.map((t) => mixHex(fill, paper, t)),
-    };
-  }
-  return {
-    fill,
-    ...fileText(fill, scheme, ink),
-    edge: paper,
-    line: paper,
-    tones: TONES.dark.map((t) => mixOklab(fill, paper, t)),
-  };
+  return { fill, name: figure, figure };
 }
 
 export function createMapTheme(inputs: ThemeInputs, scheme: Scheme): MapTheme {
@@ -281,37 +157,33 @@ export function createMapTheme(inputs: ThemeInputs, scheme: Scheme): MapTheme {
     setHatch: dark ? { line: hexAlpha(paper, 0.92), halo: hexAlpha(ink, 0.3) } : { line: hexAlpha(ink, 0.78), halo: hexAlpha(paper, 0.55) },
     serif: inputs.serif,
     sans: inputs.sans,
-    borderAlpha: dark ? [0.8, 0.7, 0.95] : [0.92, 0.82, 0.95],
     contrast: k,
   };
 }
 
-export function createPalette(
-  groups: readonly Group[],
-  scheme: Scheme,
-  inputs: ThemeInputs = scheme === "light" ? DEFAULT_INPUTS : defaultInputs(scheme),
-): Palette {
-  const paper = oklchToHex(inputs.paper);
-  const ink = oklchToHex(inputs.ink);
-  const inks = {} as Record<GroupKey, GroupInk>;
-  for (const key of GROUP_KEYS) {
-    const spec = GROUP_SPECS[scheme][key];
-    inks[key] = classInk(oklchToHex({ ...spec, c: spec.c * inputs.mapChroma }), scheme, paper, ink);
+export function createPalette(scheme: Scheme, inputs: ThemeInputs = defaultInputs(scheme)): Palette {
+  const map = createMapTheme(inputs, scheme);
+  const scaled = (spec: Oklch) => oklchToHex({ ...spec, c: spec.c * inputs.mapChroma });
+  const ages = AGE_SPECS[scheme].map((spec) => mapInk(scaled(spec), map));
+  // Day mixes the rounded sRGB washes with paper. Night uses fixed OKLCH washes directly.
+  const day = scheme === "light" ? DAY.map(scaled) : [];
+  const tones: MapInk[] = [];
+  function placeFill(tone: number): string {
+    const wash = Math.floor(tone / TONES_PER_WASH);
+    const small = tone % TONES_PER_WASH >= 5;
+    const shade = tone % 5;
+    if (scheme === "dark") {
+      const { l, c, h } = NIGHT[wash]!;
+      const delta = [0, 0.02, -0.017, -0.039, 0.038][shade]!;
+      return oklchToHex({ l: l + delta - (small ? 0.024 : 0), c: small ? c * 0.86 : c, h });
+    }
+    const delta = [0, -0.07, 0.05, 0.12, -0.14][shade]!;
+    return mixOklab(day[wash]!, map.paper, (small ? 0.7 : 0.54) + delta);
   }
-  const ages = AGE_SPECS[scheme].map((spec) =>
-    classInk(oklchToHex({ ...spec, c: spec.c * inputs.mapChroma }), scheme, paper, ink),
-  );
-  const keyById = new Map<number, GroupKey>();
-  for (const g of groups) keyById.set(g.id, groupKey(g.name));
-  const keyOf = (id: number): GroupKey => keyById.get(id) ?? "other";
   return {
     scheme,
-    map: createMapTheme(inputs, scheme),
-    group: (id) => inks[keyOf(id)],
-    ink: (key) => inks[key],
-    file: (id) => inks[keyOf(id)].fill,
-    key: (key) => inks[key].fill,
-    keyOf,
+    map,
+    place: (tone) => tones[tone] ??= mapInk(placeFill(tone), map),
     age: (a) => ages[a >= 0 && a < AGE_UNKNOWN ? a : AGE_UNKNOWN]!,
   };
 }

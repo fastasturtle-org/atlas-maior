@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { contrast, oklabDistance, oklchToHex } from "../src/colors/oklch.ts";
-import { createPalette, GROUP_KEYS, mixHex } from "../src/colors/palette.ts";
+import { createPalette, hexAlpha, mixHex } from "../src/colors/palette.ts";
 import { SET_VEIL_ALPHA } from "../src/render/canvas2d.ts";
+import { colouring } from "../src/render/plan.ts";
+import { TONES_PER_WASH, WASH_COUNT } from "../src/model/regions.ts";
 
 /** The inputs of a look as tokens.css sets them: the root block, and the night block over it. */
 function tokenInputs(scheme: "light" | "dark"): Record<string, number> {
@@ -43,23 +45,40 @@ describe("the colours of the new parts on both sheets", () => {
       expect(contrast(c.on(c.desk, 0.38), c.desk)).toBeGreaterThanOrEqual(2);
     });
 
-    it(`sets every class of the map apart from its veiled tone on sheet II (${scheme})`, () => {
-      const palette = createPalette([], scheme);
-      for (const key of GROUP_KEYS) {
-        const fill = palette.ink(key).fill;
-        const veiled = mixHex(fill, palette.map.paper, SET_VEIL_ALPHA);
-        expect(oklabDistance(fill, veiled), key).toBeGreaterThanOrEqual(key === "other" ? 5 : 12);
-      }
-    });
-
-    it(`draws the hatch of the set clearly on every class (${scheme})`, () => {
-      const palette = createPalette([], scheme);
+    for (const mode of ["place", "age"] as const) {
+      const palette = createPalette(scheme);
+      const colours = colouring(palette, mode);
+      const fills = Array.from({ length: colours.count }, (_, i) => colours.ink(i).fill);
+      const { paper, inkHex, setHatch } = palette.map;
       const dark = scheme === "dark";
-      for (const key of GROUP_KEYS) {
-        const fill = palette.ink(key).fill;
-        const line = dark ? mixHex(fill, palette.map.paper, 0.92) : mixHex(fill, chrome(scheme).ink, 0.78);
-        expect(contrast(line, fill), key).toBeGreaterThanOrEqual(1.8);
-      }
-    });
+
+      it(`moves every veiled fill toward paper on sheet II (${scheme}, ${mode})`, () => {
+        for (const [i, fill] of fills.entries()) {
+          const veiled = mixHex(fill, paper, SET_VEIL_ALPHA);
+          expect(oklabDistance(veiled, paper), fill).toBeLessThan(0.35 * oklabDistance(fill, paper));
+          // The small regions and background already use a paler tint than the six main washes.
+          const main = i < WASH_COUNT * TONES_PER_WASH && i % TONES_PER_WASH === 0;
+          if (mode === "age" || main) {
+            const minimum = dark ? 12 : mode === "age" ? 4 : 6;
+            expect(oklabDistance(fill, veiled), fill).toBeGreaterThanOrEqual(minimum);
+          }
+        }
+      });
+
+      it(`draws the hatch clearly on every fill (${scheme}, ${mode})`, () => {
+        const line = dark ? paper : inkHex;
+        const halo = dark ? inkHex : paper;
+        const lineAlpha = dark ? 0.92 : 0.78;
+        const haloAlpha = dark ? 0.3 : 0.55;
+        expect(setHatch).toEqual({ line: hexAlpha(line, lineAlpha), halo: hexAlpha(halo, haloAlpha) });
+        for (const fill of fills) {
+          // A dark tile can be close to the line itself. The light edge keeps the hatch visible there.
+          const stroke = mixHex(fill, line, lineAlpha);
+          const edge = mixHex(fill, halo, haloAlpha);
+          expect(Math.max(contrast(stroke, fill), contrast(edge, fill)), fill).toBeGreaterThanOrEqual(1.8);
+          expect(contrast(mixHex(edge, line, lineAlpha), edge), fill).toBeGreaterThanOrEqual(3);
+        }
+      });
+    }
   }
 });

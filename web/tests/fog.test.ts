@@ -54,7 +54,7 @@ describe("fog of the live map", () => {
         beatsMoved: 0, moving: () => moving, replacing: () => false, pieces: () => [],
         leaves: () => [{ id: 1, occ: 1, ink: 1, group: -1, rect: { x, y: 0, w: 40, h: 40 } }],
       };
-      fog.setPalette(createPalette([], "light"));
+      fog.setPalette(createPalette("light"));
       fog.attach(model as unknown as FogModel);
       frame();
       moving = true;

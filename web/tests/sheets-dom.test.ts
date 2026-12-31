@@ -154,7 +154,7 @@ describe("the rail", () => {
     expect(button.getAttribute("aria-checked")).toBe("false");
     expect(on()).toEqual(["sun"]);
     expect(button.title).toMatch(/^Night theme/);
-    store.update({ palette: createPalette([], "dark") });
+    store.update({ palette: createPalette("dark") });
     expect(button.getAttribute("aria-checked")).toBe("true");
     expect(on()).toEqual(["moon"]);
     expect(button.title).toMatch(/^Day theme/);

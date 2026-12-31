@@ -15,7 +15,7 @@ export interface ThemeInputs {
   overprint: Oklch;
   /** 1 is the default; higher values make lines and secondary text stronger. */
   contrast: number;
-  /** Scales the chroma of all data colours of the map. */
+  /** Scales the chroma of the day region washes and both age scales. */
   mapChroma: number;
   /** Font families: the serif for place names, the sans for figures. */
   serif: string;

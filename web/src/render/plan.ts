@@ -1,25 +1,15 @@
 import { Kind, type ColourMode } from "../api/types.ts";
-import { mixOklab, oklchToHex } from "../colors/oklch.ts";
-import { AGE_UNKNOWN, classInk, type GroupInk, type Palette } from "../colors/palette.ts";
+import { AGE_UNKNOWN, type MapInk, type Palette } from "../colors/palette.ts";
 import type { TreemapLayout } from "../model/layout.ts";
-import { regions, TONES_PER_WASH } from "../model/regions.ts";
+import { regions, TONES_PER_WASH, WASH_COUNT } from "../model/regions.ts";
 import { SetMark } from "../model/setmarks.ts";
-
-const DAY_KEYS = ["diskImages", "images", "data", "archives", "caches", "build", "other"] as const;
-const NIGHT = [
-  [0.479, 0.097, 246], [0.479, 0.099, 292], [0.457, 0.083, 173],
-  [0.502, 0.102, 14], [0.443, 0.100, 217], [0.451, 0.100, 333],
-  [0.420, 0.040, 230],
-] as const;
 
 export interface Colouring {
   readonly mode: ColourMode;
   readonly count: number;
   classOf(layout: TreemapLayout, slot: number): number;
-  ink(cls: number): GroupInk;
+  ink(cls: number): MapInk;
 }
-
-const placeInks = new WeakMap<Palette, Colouring>();
 
 export function colouring(palette: Palette, mode: ColourMode): Colouring {
   if (mode === "age") {
@@ -30,42 +20,21 @@ export function colouring(palette: Palette, mode: ColourMode): Colouring {
         const a = layout.age[slot]!;
         return a >= 0 && a < AGE_UNKNOWN ? a : AGE_UNKNOWN;
       },
-      ink: (cls) => palette.age(cls),
+      ink: palette.age,
     };
   }
-  const cached = placeInks.get(palette);
-  if (cached) return cached;
-  const { paper, inkHex, scheme } = palette.map;
-  const inks: GroupInk[] = [];
-  const result: Colouring = {
+  return {
     mode,
-    count: DAY_KEYS.length * TONES_PER_WASH,
+    count: (WASH_COUNT + 1) * TONES_PER_WASH,
     classOf: (layout, slot) => regions(layout).tone[slot]!,
-    ink(cls) {
-      if (inks[cls]) return inks[cls]!;
-      const key = Math.floor(cls / TONES_PER_WASH);
-      const small = cls % TONES_PER_WASH >= 5;
-      const shade = cls % 5;
-      let fill: string;
-      if (scheme === "dark") {
-        const [l, c, h] = NIGHT[key]!;
-        const delta = [0, 0.02, -0.017, -0.039, 0.038][shade]!;
-        fill = oklchToHex({ l: l + delta - (small ? 0.024 : 0), c: small ? c * 0.86 : c, h });
-      } else {
-        const delta = [0, -0.07, 0.05, 0.12, -0.14][shade]!;
-        fill = mixOklab(palette.key(DAY_KEYS[key]!), paper, (small ? 0.7 : 0.54) + delta);
-      }
-      return inks[cls] = classInk(fill, scheme, paper, inkHex);
-    },
+    ink: palette.place,
   };
-  placeInks.set(palette, result);
-  return result;
 }
 
 export interface DrawPlan {
   grounds: { color: string; slots: number[] }[];
   blocks: { color: string; slots: number[] }[];
-  leaves: { ink: GroupInk; slots: number[] }[];
+  leaves: { ink: MapInk; slots: number[] }[];
   small: { color: string; slots: number[] }[];
   inSet: number[];
   kept: number[];
@@ -81,7 +50,7 @@ export function buildPlan(layout: TreemapLayout, palette: Palette, mode: ColourM
   const main = new Int8Array(layout.count);
   const blocks = new Map<string, number[]>();
   const grounds = new Map<string, number[]>();
-  const leaves = new Map<GroupInk, number[]>();
+  const leaves = new Map<MapInk, number[]>();
   const small = new Map<string, number[]>();
   const inSet: number[] = [];
   const kept: number[] = [];

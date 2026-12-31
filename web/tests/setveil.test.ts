@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MOCK_GROUPS } from "../mock/tree.ts";
 import { createPalette } from "../src/colors/palette.ts";
 import { buildLayout } from "../src/model/layout.ts";
 import { SetMark } from "../src/model/setmarks.ts";
@@ -53,7 +52,7 @@ afterEach(() => {
   HTMLCanvasElement.prototype.getContext = original;
 });
 
-const palette = createPalette(MOCK_GROUPS, "light");
+const palette = createPalette("light");
 
 function draw(options: Partial<DrawOptions>, marks: Uint8Array | null, layout = entityLayout(false)) {
   const r = new Canvas2DRenderer(document);

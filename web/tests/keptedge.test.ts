@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MOCK_GROUPS } from "../mock/tree.ts";
 import { createPalette } from "../src/colors/palette.ts";
 import { SetMark } from "../src/model/setmarks.ts";
 import { Canvas2DRenderer, keptOutline, keptSides } from "../src/render/canvas2d.ts";
@@ -97,7 +96,7 @@ afterEach(() => {
 });
 
 describe("the kept outline on the map", () => {
-  const palette = createPalette(MOCK_GROUPS, "light");
+  const palette = createPalette("light");
   const strokeOf = (keptSlots: number[]) => {
     const layout = entityLayout(false);
     const marks = new Uint8Array(layout.count);
