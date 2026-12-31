@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "api/file_groups.h"
+#include "removal/set_selection.h"
 #include "rules/entities.h"
 #include "rules/index.h"
 #include "rules/model.h"
@@ -418,10 +419,10 @@ class Backend {
       std::uint64_t /*scan_id*/, tree::NodeRef /*node*/, std::uint64_t /*revision*/) {
     return std::unexpected(off());
   }
-  // Removes the members of these entries as one change; entries that are not members are passed
-  // over, and none found is not_found.
+  // Resolve a mask only under the lock for this revision. Entry numbers that are not
+  // members are passed over. Both forms are one undoable change.
   [[nodiscard]] virtual std::expected<SetRemoveDone, DeleteRefusal> remove_from_set(
-      std::span<const std::uint64_t> /*entries*/, std::uint64_t /*revision*/) {
+      const removal::SetSelection& /*selection*/, std::uint64_t /*revision*/) {
     return std::unexpected(off());
   }
   // Drops a kept item by its entry number; gives the new revision.

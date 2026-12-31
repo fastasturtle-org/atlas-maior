@@ -106,6 +106,11 @@ TEST_CASE("the SSH stream sends only tree calls and never the browser credential
     CHECK_FALSE(stream::call(9, "status", {.method = "GET", .params = {{name, "yes"}}}));
   CHECK_FALSE(
       stream::call(9, "status", {.method = "GET", .params = {{"q", std::string(8192, 'x')}}}));
+  const auto mask = "10000-" + std::string(2500, 'f');
+  const auto selection = stream::call(
+      12, "set/remove", {.method = "POST", .params = {{"selection", mask}, {"revision", "7"}}});
+  REQUIRE(selection);
+  CHECK(selection->contains(mask));
   CHECK_FALSE(stream::reply("maior-reply 9 200 - <html>"));
   CHECK_FALSE(stream::reply("maior-reply 9 200 4\r\nHeader: 1 {}"));
   CHECK_FALSE(stream::reply("maior-reply 9 204 - {}"));

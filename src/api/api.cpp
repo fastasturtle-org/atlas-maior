@@ -37,6 +37,34 @@ Response bad_parameter(const Params& params) { return error(400, "bad_parameter"
 
 Response no_node() { return error(404, "not_found", "no such item"); }
 
+// N-hex, one low-bit-first digit per four members. Validate the entire mask before
+// calling the backend, including unused high bits of the final digit.
+std::optional<removal::MemberMask> member_mask(std::string_view text) {
+  const auto dash = text.find('-');
+  if (dash == text.npos || text.starts_with('0')) return std::nullopt;
+  const auto count = parse_count(text.substr(0, dash));
+  text.remove_prefix(dash + 1);
+  if (!count || !*count || *count > removal::kMaxSetEntries || text.size() != (*count + 3) / 4)
+    return std::nullopt;
+  removal::MemberMask mask;
+  mask.selected.reserve(static_cast<std::size_t>(*count));
+  bool any = false;
+  for (const char digit : text) {
+    const auto bits = std::string_view("0123456789abcdef").find(digit);
+    if (bits == text.npos) return std::nullopt;
+    for (unsigned bit = 0; bit < 4; ++bit) {
+      const bool selected = (bits & (std::size_t{1} << bit)) != 0;
+      if (mask.selected.size() < *count)
+        mask.selected.push_back(selected);
+      else if (selected)
+        return std::nullopt;
+      any |= selected;
+    }
+  }
+  if (!any) return std::nullopt;
+  return mask;
+}
+
 // The node named by the "id" parameter; nullopt when it is not in the tree.
 std::optional<NodeRef> node_param(Params& params, const Tree& tree) {
   const auto id = params.count("id", 0, tree::kNoNode.value() - 1);
@@ -478,6 +506,16 @@ Response Api::set_remove(const Request& request) const {
   if (!backend_.review_enabled()) return delete_off();
   Params params(request);
   const auto expected = params.count("revision", 0, UINT64_MAX);
+  if (!params.ok()) return bad_parameter(params);
+  const auto selection = request.param("selection");
+  if (request.params.size() != 2 || selection.has_value() == request.param("entry").has_value())
+    return error(400, "bad_parameter", "supply revision and either entry or selection once each");
+  if (selection) {
+    auto mask = member_mask(*selection);
+    if (!mask) return error(400, "bad_parameter", "invalid review selection");
+    const auto done = backend_.remove_from_set(std::move(*mask), expected);
+    return done ? remove_body(*done) : delete_refused(done.error());
+  }
   const auto entries = params.counts("entry", 1, UINT64_MAX, kMaxRemoveEntries);
   if (!params.ok()) return bad_parameter(params);
   const auto done = backend_.remove_from_set(entries, expected);

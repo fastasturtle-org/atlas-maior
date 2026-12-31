@@ -898,13 +898,30 @@ kept (`result` `kept`, or `present` when it or a folder above it is kept); the
 delete leaves it, the folders on the way to it and the place itself. 409
 `not_in_set` when no place holds the item.
 
-`POST /api/v1/set/remove?entry=E[,E2,...]&revision=R`: takes out the places of 1 to
-1000 entries (numbers from 1, with commas between, no spaces; a repeated one
-counts once) as one change: `{"removed":K,"revision":R}`, with `K` the number
-of places taken out; their kept items go with them. An entry that is not a
-place of the set is passed over; 404 `not_found` when none is. A list that is
-empty, too long or has a part that is not a whole number from 1 is 400
-`bad_parameter`.
+`POST /api/v1/set/remove` unmarks selected places and their exclusions in one
+undoable change. Files stay on disk. Supply the reviewed `revision` and
+exactly one of `entry` or `selection`. The response
+`{"removed":K,"revision":R}` gives the number of unmarked places and the
+new revision. A stale revision gives 409 `stale_revision`.
+
+- `entry=E[,E2,...]` accepts 1 to 1,000 positive entry numbers separated by
+  commas without spaces. A repeated number counts once. Numbers outside
+  the top-level members are skipped. If none match, the response is
+  404 `not_found`.
+- `selection=N-hex` is the compact form for large groups. `N` is the
+  total number of top-level members in that revision, from 1 to 10,000
+  without leading zeros. Sort all members by ascending numeric `entry`,
+  including gone and paused members. Exclusions have no positions.
+  Encode each group of four positions with one lowercase hexadecimal
+  digit, in order. The first position has weight 1, then 2, 4 and 8.
+  For instance, `selection=5-91` selects positions 0, 3 and 4. Supply
+  exactly ⌈N/4⌉ digits, with at least one selected position and all
+  unused high bits zero. At 10,000 members the whole value is 2,506
+  characters. A member count that no longer matches the list gives
+  409 `stale_revision`.
+
+Malformed parameters give 400 `bad_parameter`. A rejected request leaves
+both the list and its Undo history unchanged.
 
 `POST /api/v1/set/unkeep?entry=E&revision=R`, `POST /api/v1/set/clear?revision=R`:
 `{"revision":R}`; 404 `not_found` for an unknown entry.

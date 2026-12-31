@@ -363,6 +363,10 @@ TEST_CASE("a ready host passes tree routes on with its token and keeps the token
   const auto cleared = local.post(prefix + "set/clear?revision=7");
   REQUIRE(cleared);
   CHECK(cleared->status == 204);
+  // The largest review selection fits in the same forwarding limit as other tree calls.
+  const auto mask = "10000-" + std::string(2500, 'f');
+  REQUIRE(local.post(prefix + "set/remove?revision=7&selection=" + mask));
+  CHECK(remote.seen().back().target.contains("selection=" + mask));
 
   // Answered here, or not at all.
   const std::size_t before = remote.seen().size();
