@@ -261,6 +261,10 @@
 .status #status-free:not([hidden]) { display: flex; }
 .status-free .disk-head, .status-free .disk-figures { display: flex; justify-content: space-between; gap: 4px; line-height: 1.15; }
 .disk-heading b { letter-spacing: 0; font-size: 12px; }
+.disk-extra { color: var(--ink-2); white-space: nowrap; font-size: 12px; }
+@container (max-width: 316px) {
+  .disk-extra { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+}
 .status-free .disk-figures > span { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .status-free .disk-figures > span::before {
   content: ""; height: 8px; width: 8px; box-sizing: border-box;
@@ -414,7 +418,7 @@
 .app[data-layout="sheet"] .status-free .disk-figures { flex: 1 1 100%; font-size: 11px; }
 .app[data-layout="sheet"] .status-free .disk-bar { flex: 1 1 48px; }
 .app[data-layout="sheet"] .status-free .disk-heading { font-size: 0; letter-spacing: 0; }
-.app[data-layout="sheet"] .status-free .after-text { order: 2; font-size: 11px; }
+.app[data-layout="sheet"] .status-free :is(.after-text, .disk-extra) { order: 2; font-size: 11px; }
 .app[data-layout="sheet"] .status-free .disk-figures { order: 3; }
 .app[data-layout="sheet"] .panel-head:has(.status-free[hidden])::after { height: var(--volume-h); }
 .app[data-tree="none"] .status #key-classes { visibility: hidden; }

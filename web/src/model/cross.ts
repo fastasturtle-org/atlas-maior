@@ -30,9 +30,10 @@ export function linuxServer(status: Pick<ScanStatus, "system" | "revealEnabled">
 export function systemMount(path: string, linux: boolean): SystemMount | null {
   const top = path.split("/")[1] ?? "";
   if (linux) return ["proc", "sys", "dev", "run"].includes(top) ? MEMORY : null;
-  if (path === "/dev" || path.startsWith("/dev/")) return DEVICES;
+  if (top === "dev") return DEVICES;
   if (path === "/net" || path === "/home") return AUTOMOUNT;
-  const volume = path.match(/^\/System\/Volumes\/([^/]+)$/);
+  if (top === ".vol" || /^\/private\/var\/run(?:\/|$)/.test(path)) return { short: "system data", line: "A system folder managed by macOS." };
+  const volume = path.match(/^\/System\/Volumes\/([^/]+)/);
   if (volume && MAC_VOLUMES.has(volume[1]!)) return { short: "system volume", line: "A system volume of macOS." };
   return null;
 }
@@ -41,10 +42,4 @@ export function systemMount(path: string, linux: boolean): SystemMount | null {
 export function notScannedNote(path: string, linux: boolean): string {
   const system = systemMount(path, linux);
   return system ? `${system.short} · not scanned` : NOT_SCANNED;
-}
-
-/** `--cross <path>`, with the path quoted for a POSIX shell when it needs it (as the server prints it). */
-export function crossOption(path: string): string {
-  if (/^[A-Za-z0-9/._\-+,:@%=]+$/.test(path)) return `--cross ${path}`;
-  return `--cross '${path.replaceAll("'", "'\\''")}'`;
 }

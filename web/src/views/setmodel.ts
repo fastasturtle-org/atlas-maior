@@ -11,6 +11,7 @@ import { confirmText } from "../model/hosts.ts";
 import { shownPlace } from "./placemodel.ts";
 
 export function reviewUnavailable(status: ScanStatus | null): string {
+  if (status?.scanning?.mount && status.set) return "Marks are paused while this folder is added to the map.";
   return status?.remote ? "View only. Marking and deletion are off for this host." :
     "Delete is off. Start the server with --allow-delete to mark and delete.";
 }

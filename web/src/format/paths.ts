@@ -7,3 +7,8 @@ export function rootLength(path: string): number {
   if (/^[A-Za-z]:\//.test(path)) return 3;
   return path.startsWith("/") ? 1 : 0;
 }
+
+/** Match complete path components, including a root ending in a separator. */
+export function isInside(path: string, root: string): boolean {
+  return path === root || path.startsWith(root.endsWith("/") ? root : root + "/");
+}

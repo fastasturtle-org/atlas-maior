@@ -1,4 +1,5 @@
 import { formatDuration, formatSize, plural } from "../format/format.ts";
+import { safeText } from "../format/names.ts";
 import type { ScanStatus } from "../api/types.ts";
 
 /** The line never reaches its end before the scan does: the estimate can be low. */
@@ -230,7 +231,8 @@ export class TimeLeftTracker {
 export function scanningText(status: ScanStatus | null, left: TimeLeft = NO_TIME_LEFT): string | null {
   if (status?.state !== "scanning" || !status.scanning) return null;
   const p = status.scanning;
-  const text = `Scanning… ${plural(p.files, "file", "files")} · ${formatSize(p.allocated)} · ${formatDuration(p.elapsedMs)}`;
+  const action = p.mount ? `Adding ${safeText(p.mount.path.split("/").at(-1)!)}…` : "Scanning…";
+  const text = `${action} ${plural(p.files, "file", "files")} · ${formatSize(p.allocated)} · ${formatDuration(p.elapsedMs)}`;
   const tail = timeLeftText(left);
   return tail === null ? text : `${text} · ${tail}`;
 }

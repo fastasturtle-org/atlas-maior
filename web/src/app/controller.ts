@@ -47,6 +47,7 @@ import { hashFor, parentPath, pathFromHash, readDeletionReport, rememberDeletion
 import { forgetHost, readPosition, savePosition, sourceSession } from "../state/source-memory.ts";
 import { changed, type Store } from "../state/store.ts";
 import { safeText } from "../format/names.ts";
+import { isInside } from "../format/paths.ts";
 
 export const CHILDREN_PAGE = 200;
 /** A page takes up to this many rows more, so that "Show more" never hides only one or two. */
@@ -128,6 +129,7 @@ export class Controller {
   private liveAskedAt = Number.NEGATIVE_INFINITY;
   private liveTimer: ReturnType<typeof setTimeout> | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  private startingMount = false;
   private noticeRun: (() => void) | null = null;
   private treemapAbort: AbortController | null = null;
   private childrenAbort: AbortController | null = null;
@@ -398,8 +400,13 @@ export class Controller {
       this.hostWaits(answer.remote);
       return null;
     }
+    const previous = this.store.get().status;
     this.pinScan(answer.scanId);
     this.store.update({ status: answer, error: null, remote: answer.remote ?? null });
+    if (previous?.ready && answer.ready && previous.scanId !== answer.scanId) {
+      const added = answer.ready.crossedMounts?.find((m) => !previous.ready?.crossedMounts?.some((p) => p.path === m.path));
+      if (added) this.notify(`Added ${safeText(added.path.split("/").at(-1)!)} to this map.`);
+    }
     this.itemDelete.resume(answer);
     this.set.see(answer);
     this.rules.see(answer);
@@ -1445,6 +1452,28 @@ export class Controller {
     await this.poll();
   }
 
+  async scanMount(id: number, scanId: number): Promise<void> {
+    const state = this.store.get();
+    if (this.startingMount || this.actionScan() !== scanId || state.status?.state === "scanning") return;
+    if (removalPending(state) || state.pendingMarks) {
+      this.notify(state.pendingMarks ? "Saving marks…" : WAIT_DELETE_TEXT);
+      return;
+    }
+    this.startingMount = true;
+    try {
+      await this.api.scanMount(id);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "scan_running") this.notify("A scan is already running.");
+      else if (e instanceof ApiError && e.code === "protected_mount") this.notify("This system folder cannot be added to the map.");
+      else if (e instanceof ApiError && e.code === "not_mount") this.notify("The folder is no longer a skipped volume. Rescan to refresh the map.");
+      else if (e instanceof ApiError && e.code === "not_found") this.notify("The folder or scan action is unavailable on this host.");
+      else this.handleError(e);
+    } finally {
+      this.startingMount = false;
+    }
+    await this.poll();
+  }
+
   async rescan(): Promise<void> {
     try {
       const result = await this.api.rescan();
@@ -1787,10 +1816,4 @@ function clampSide(px: number): number {
 
 function normalizeHash(hash: string): string {
   return hash === "#" ? "" : hash;
-}
-
-function isInside(path: string, root: string): boolean {
-  if (path === root) return true;
-  const prefix = root.endsWith("/") ? root : `${root}/`;
-  return path.startsWith(prefix);
 }

@@ -85,6 +85,9 @@ export class SetActions {
 
   /** A new status: fetch the set when it changed on the server or the tree changed. */
   see(status: ScanStatus): void {
+    // The old tree stays visible during a mount scan. Keep its hatching while edits are paused.
+    const { deleteSet: shown, marksRefreshing } = this.store.get();
+    if (status.scanning?.mount && shown && shown.scanId === status.scanId && shown.revision === status.set?.revision) return;
     if (!canReview(status) || !status.set) {
       this.asking = null;
       this.store.update({ deleteSet: null, reviewError: null, marksRefreshing: false });
@@ -94,7 +97,6 @@ export class SetActions {
       this.resumed = true;
       if (!this.store.get().deletion) void this.resume();
     }
-    const { deleteSet: shown, marksRefreshing } = this.store.get();
     if (!marksRefreshing && shown && shown.revision === status.set.revision && shown.scanId === status.scanId) return;
     void this.refresh();
   }

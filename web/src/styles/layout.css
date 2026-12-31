@@ -1545,25 +1545,9 @@ ul {
   -webkit-line-clamp: 2;
 }
 
-/* A folder that the scan did not enter: the option that enters it takes the first line of the dates. */
 .place-dates.is-cross {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-}
-
-.place-dates.is-cross .cross-option {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.place-dates.is-cross .icon-button {
-  flex: none;
-  width: 24px;
-  height: 18px;
-  margin-top: 1px;
 }
 
 /* The set toggle and Reveal at the left, a quiet "Delete now…" at the right; a running delete takes the left part. */
@@ -2543,12 +2527,6 @@ ul {
 .whatis-title { grid-column: 1 / -1; }
 .whatis-explain { grid-column: 1; line-height: 18px; }
 .whatis-more { grid-column: 2; grid-row: 2; }
-
-.cross-option {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 
 .whatis-popover {
   position: absolute;
