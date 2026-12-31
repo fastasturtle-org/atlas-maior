@@ -215,6 +215,64 @@ TEST_CASE("two roots have independent lifetimes and exact lookup") {
   first.close();
 }
 
+TEST_CASE("moving one live root does not hide another root from status or review") {
+  const Fixture f;
+  const auto moving = f.root + "/a folder";
+  const auto stable = f.root + "/other";
+  test::write_file(f.data.path() / "other/another/log", 500);
+  Helper first(moving);
+  REQUIRE(first.event() == "ready");
+  Helper second(stable);
+  REQUIRE(second.event() == "ready");
+  (void)command({"open", moving, "--no-open", "--wait", "--json"});
+  (void)command({"open", stable, "--no-open", "--wait", "--json"});
+  fs::rename(moving, f.root + "/moved");
+  const auto list = command({"status", "--json"});
+  const auto* live = JsonFields(&list).get("sessions")->array();
+  REQUIRE(live);
+  REQUIRE(live->size() == 1);
+  CHECK(JsonFields(&live->front()).text("tree") == session_tree(stable));
+  const auto explicit_old = command({"status", "--json", "--tree", session_tree(moving)}, 6);
+  CHECK(JsonFields(&explicit_old).text("error") == "unverified_session");
+  (void)command({"set", "add", "--json", "--", stable + "/another"});
+  const auto marked = command({"set", "list", "--json", "--tree", stable});
+  CHECK(JsonFields(&marked).count("present") == 1);
+  fs::rename(f.root + "/moved", moving);
+  const auto restored = sessions();
+  REQUIRE(restored);
+  CHECK(restored->size() == 2);
+  second.close();
+  first.close();
+}
+
+TEST_CASE("relative folder names that start like ids are usable across commands") {
+  const Fixture f;
+  struct RestoreDirectory {
+    fs::path before = fs::current_path();
+    ~RestoreDirectory() {
+      std::error_code ignored;
+      fs::current_path(before, ignored);
+    }
+  } restore;
+  fs::current_path(f.data.path());
+  for (const std::string name : {"h-project", "l-project", "s-project", "h-1234567890"}) {
+    INFO(name);
+    const auto path = f.root + "/" + name;
+    test::write_file(f.data.path() / name / "log", 50);
+    Helper helper(path);
+    REQUIRE(helper.event() == "ready");
+    const auto opened = command({"open", name, "--no-open", "--wait", "--json"});
+    CHECK(JsonFields(&opened).text("tree") == session_tree(path));
+    const bool remote_id = name == "h-1234567890";
+    if (remote_id) (void)command({"status", "--tree", name, "--json"}, 2);
+    const auto selector = remote_id ? "./" + name : name;
+    (void)command({"status", "--json", "--tree", selector});
+    const auto listed = command({"set", "list", "--json", "--tree", selector});
+    CHECK(JsonFields(&listed).text("tree") == session_tree(path));
+    helper.close();
+  }
+}
+
 TEST_CASE("a replaced local root and an obsolete instance are rejected") {
   const Fixture f;
   const auto folder = f.root + "/a folder";

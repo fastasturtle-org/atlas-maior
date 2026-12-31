@@ -55,7 +55,12 @@ can confirm or start a deletion.
 
 `maior status [--tree ID|ROOT] [--json]` lists only live local sessions
 of the current user, ordered by root. The optional selector names one
-tree id or its exact root. Status never starts a scan.
+tree id or its exact root. Status never starts a scan. If one open root
+moves, other live sessions remain available. A request for the old
+session ID is refused until the original root is back.
+
+Relative names such as `h-project` are folders. To select a folder whose
+name is itself a tree ID, include a path component, as in `./h-0123456789`.
 
 ```json
 {"schema":"maior.status/1","sessions":[{"tree":"l-0123456789abcdef","root_path":"C:/work/project","mode":"desktop","state":"ready","scan_id":17,"revision":42,"review_enabled":true,"delete_enabled":false}]}
@@ -109,8 +114,10 @@ never replayed automatically.
 | duplicate | The batch named this path more than once. |
 
 `maior set list` returns the [review list](api.md#the-delete-set) with
-`schema`, `tree`, `root_path` and the two capabilities. An empty list
-looks like this.
+`schema`, `tree`, `root_path` and the two capabilities. A member can have a
+descriptive `rule`. When `hard_links` is true, the amount marked can exceed
+the space that removal would free. A paused entry carries `paused_id` and
+requires a new decision in the map. An empty list looks like this.
 
 ```json
 {"schema":"maior.set.list/1","tree":"l-0123456789abcdef","root_path":"C:/work/project","scan_id":17,"revision":42,"review_enabled":true,"delete_enabled":false,"places":0,"present":0,"allocated":0,"files":0,"kept":0,"members":[],"warnings":[]}

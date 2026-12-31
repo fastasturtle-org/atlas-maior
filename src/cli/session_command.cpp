@@ -12,6 +12,7 @@
 #include "cli/review_command.h"
 #include "cli/session.h"
 #include "removal/dialog.h"
+#include "ssh/checks.h"
 #include "util/arg_reader.h"
 #include "util/json.h"
 #include "util/utf8.h"
@@ -127,9 +128,10 @@ SessionResult<std::string> directory(const std::string& path) {
 
 SessionResult<Session> selected(std::string_view tree) {
   if (valid_session_tree(tree)) return read_session(tree);
-  if (tree.starts_with("l-") || tree.starts_with("h-") || tree.starts_with("s-"))
-    return usage("Expected a live local tree id.");
+  if (ssh::valid_tree_id(tree)) return usage("Expected a local tree id or folder.");
   const auto root = directory(std::string(tree));
+  if (!root && (tree.starts_with("l-") || tree.starts_with("h-") || tree.starts_with("s-")))
+    return usage("Expected a live local tree id or an existing folder.");
   if (!root) return std::unexpected(root.error());
   return reuse_session(*root, false);
 }

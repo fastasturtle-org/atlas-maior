@@ -144,7 +144,9 @@ void write_session(JsonWriter& writer, const Session& session) {
   writer.boolean(session.deletion);
 }
 
-SessionResult<Session> read_session(std::string_view tree) {
+namespace {
+
+SessionResult<Session> probe_session(std::string_view tree, bool listing) {
   if (!valid_session_tree(tree)) return problem(2, "bad_tree", "Expected a local tree id.");
   const auto space = session_space();
   if (space.empty()) return unsafe_session();
@@ -153,6 +155,10 @@ SessionResult<Session> read_session(std::string_view tree) {
     if (reply.error() == std::errc::no_such_file_or_directory) return no_session();
     return unsafe_session();
   }
+  // A live helper retires its own root when it moves. Only discovery may
+  // omit that reply. Explicit lookups and all other verification failures
+  // still reject the session.
+  if (listing && reply->body == kStale) return no_session();
   const auto json = parse_json(reply->body);
   if (!json) return unsafe_session();
   JsonFields fields(&*json);
@@ -177,6 +183,10 @@ SessionResult<Session> read_session(std::string_view tree) {
   return session;
 }
 
+}  // namespace
+
+SessionResult<Session> read_session(std::string_view tree) { return probe_session(tree, false); }
+
 SessionResult<std::vector<Session>> sessions() {
   const auto space = session_space();
   if (space.empty()) return unsafe_session();
@@ -185,7 +195,7 @@ SessionResult<std::vector<Session>> sessions() {
   std::vector<Session> found;
   for (const auto& name : *names) {
     if (!valid_session_tree(name)) continue;
-    auto session = read_session(name);
+    auto session = probe_session(name, true);
     if (session)
       found.push_back(std::move(*session));
     else if (session.error().code != 3)
