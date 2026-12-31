@@ -61,7 +61,6 @@
   /* The hover band of an index row reaches this far past the text column. */
   --row-bleed: 6px;
   --topbar-h: 66px;
-  --topbar-drop: 10px;
   --status-h: 28px;
   --icon: 16px;
   --hairline: 1px;
@@ -98,7 +97,6 @@
     --ctl-m: 44px;
     --row-h: 44px;
     --topbar-h: 56px;
-    --topbar-drop: 0px;
   }
 }
 

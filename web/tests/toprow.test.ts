@@ -363,7 +363,7 @@ describe("edition line", () => {
   });
 
   it("gives sheet I the scan time and no Rescan (it is in the top row)", () => {
-    expect(editionModel(state({ status: status() }), NOW)).toEqual({ number: "I", text: "scanned today 20:54", run: "", failed: false, hint: "", action: null });
+    expect(editionModel(state({ status: status() }), NOW)).toEqual({ text: "scanned today 20:54", run: "", failed: false, hint: "", action: null });
   });
 
   it("reports the CLI reader result without a speed claim or a reader action", () => {
@@ -406,7 +406,7 @@ describe("edition line", () => {
   });
 
   it("gives sheet II the scan of the set and no Rescan", () => {
-    expect(editionModel(state({ status: status(), sheet: "set" }), NOW)).toMatchObject({ number: "II", text: "scanned today 20:54", action: null });
+    expect(editionModel(state({ status: status(), sheet: "set" }), NOW)).toMatchObject({ text: "scanned today 20:54", action: null });
   });
 
   it("is not there before the first tree", () => {

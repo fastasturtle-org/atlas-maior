@@ -45,7 +45,7 @@ describe("the pale map of the last scan", () => {
     expect(s.shape!.scanId).toBe(-1);
     expect(s.layout).toBeNull();
     expect(shapeShown(s)).toBe(true);
-    expect(editionModel(s, clock.now())).toMatchObject({ number: "I", text: "last scan, 12 Dec", action: null });
+    expect(editionModel(s, clock.now())).toMatchObject({ text: "last scan, 12 Dec", action: null });
     expect(s.shape!.labels.size).toBe(0);
     // The pale map fills the place of the map: no sentence that the map comes there.
     expect(titleBlockModel(s)).toMatchObject({ kind: "scanning", note: "" });
