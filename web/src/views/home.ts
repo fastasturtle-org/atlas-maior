@@ -15,7 +15,7 @@ function heading(text: string): HTMLElement {
   return el("h2", { class: "home-label", text });
 }
 
-function action(label: string, sign: IconName, run: () => void): HTMLButtonElement {
+function action(label: string | HTMLElement, sign: IconName, run: () => void): HTMLButtonElement {
   const button = el("button", { class: "home-action", attrs: { type: "button" } }, icon(sign), label);
   button.addEventListener("click", run);
   return button;
@@ -174,7 +174,11 @@ export function mountHome(page: HTMLElement, store: Store<AppState>, controller:
     if (hostKey !== key) {
       hostKey = key;
       hosts.replaceChildren(...moves.map((m) => {
-        const button = action(safeText(m.label), m.kind === "back" ? "back" : "host", () => controller.hosts.run(m));
+        const label = safeText(m.label);
+        const path = m.kind === "go" ? safeText(m.detail) : "";
+        const text = path ? el("span", {}, label, " · ", el("bdi", { text: path, attrs: { dir: "ltr" } })) : label;
+        const button = action(text, m.kind === "back" ? "back" : "host", () => controller.hosts.run(m));
+        if (path) button.title = `${label} · ${path}`;
         if (!m.disabled) return button;
         button.disabled = true;
         button.setAttribute("aria-describedby", "home-ssh-note");

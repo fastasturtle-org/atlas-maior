@@ -44,6 +44,28 @@ async function setup(system: "Windows" | "macOS" | "Linux", missing: boolean) {
 }
 
 describe("SSH actions", () => {
+  it("distinguishes open folders of the same host on Home and in More", async () => {
+    const { store, host } = await setup("Linux", false);
+    const folders = ["~/work", "~/archive", "/srv/archive\u202e2"];
+    const hosts = folders.map((path, i) => ({
+      id: `h-000000000${i}`, host: "build-host", path, state: "ready" as const, problem: null,
+    }));
+    const go = vi.spyOn(controller.hosts, "goTo").mockImplementation(() => {});
+    store.update({ hosts });
+    controller.showHome();
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>(".home-hosts button")].slice(1);
+    const paths = ["~/work", "~/archive", "/srv/archive¤2"];
+    expect(buttons.map(b => b.textContent)).toEqual(paths.map(path => `Go to build-host · ${path}`));
+    for (const [i, button] of buttons.entries()) {
+      expect(button.title).toBe(button.textContent);
+      button.click();
+      expect(go).toHaveBeenLastCalledWith(hosts[i]!.id);
+    }
+    controller.showSheet("disk");
+    store.update({ menu: { kind: "more", x: 0, y: 0 } });
+    expect([...host.querySelectorAll("#menu .menu-detail")].map(e => e.textContent)).toEqual(paths);
+  });
+
   it.each(["Windows", "macOS", "Linux"] as const)("explains missing helpers without a host request on %s", async (system) => {
     const { store, host, names, open, sources } = await setup(system, true);
     controller.showHome();
