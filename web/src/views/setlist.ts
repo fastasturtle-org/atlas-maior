@@ -148,6 +148,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
       warnings: rowWarnings(m),
       kept: m.kept.map((k) => {
         const kr = parts(below(k.path, m.path));
+        const warning = k.unsure || k.changed;
         return {
           entry: k.entry,
           ...(paused ? { paused: true } : {}),
@@ -157,7 +158,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
           name: safeText(kr.at(-1) ?? k.path),
           size: k.id === null ? "gone" : formatFigure(k.allocated),
           gone: k.id === null,
-          warning: k.unsure ? `${safeText(k.unsure)}.` : k.changed ? `${safeText(k.changed)}.` : null,
+          warning: warning ? changeWarning(warning) : null,
         };
       }),
     };
@@ -419,16 +420,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
     phase.hidden = model.phase === null;
     if (model.phase) {
       phase.classList.toggle("is-error", model.phase.tone === "error");
-      phase.replaceChildren(
-        el("p", { text: model.phase.text }),
-        model.phase.lines.length > 0
-          ? el(
-              "ul",
-              { class: "set-list-result" },
-              ...model.phase.lines.map((line) => el("li", { class: line.tone === "error" ? "is-error" : "" }, el("span", { class: "set-list-name", text: line.path }), ` ${line.text}`)),
-            )
-          : "",
-      );
+      setText(phase, model.phase.text);
     }
     setText(removeLabel, model.deleteText);
     clear.disabled = !model.canEdit || model.empty;

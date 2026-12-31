@@ -456,16 +456,6 @@ ul {
   padding: 6px var(--row-bleed) 0;
 }
 
-.set-list-phase p {
-  margin: 0;
-}
-
-.set-list-result {
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
 /*
  * A narrow column (the drawer, a phone): the reason goes under the place, in a
  * second line of the row; the Reason head stays, at the right of Place.

@@ -9,7 +9,6 @@ import { placeState } from "../src/model/setstate.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountSetList, setListModel } from "../src/views/setlist.ts";
-import { reviewModel } from "../src/views/setmodel.ts";
 import { holderSlot, NO_REFERENCE } from "../src/views/sheetframe.ts";
 import { sampleLayout } from "./helpers.ts";
 
@@ -37,8 +36,8 @@ const view = (members: SetMember[]): SetView => {
     places: members.length,
     present: present.length,
     allocated: present.reduce((s, m) => s + m.allocated, 0),
-    files: 9,
-    kept: 0,
+    files: present.reduce((sum, m) => sum + m.files, 0),
+    kept: members.reduce((sum, m) => sum + m.kept.length, 0),
     members,
     warnings: [],
   };
@@ -198,7 +197,7 @@ describe("the set list on sheet II", () => {
     expect(row.textContent).toContain("Paused");
     expect(row.textContent).not.toContain("gone");
     expect(t.root.querySelector(".set-list-row .set-list-warning")!.textContent).toBe(reason);
-    expect(reviewModel(t.store.get()).rows[0]).toMatchObject({ gone: false, warnings: [reason] });
+    expect(setListModel(t.store.get(), "place").groups[0]!.rows[0]).toMatchObject({ gone: false, warnings: [reason] });
     row.querySelector<HTMLButtonElement>(".set-list-open")!.click();
     expect(t.controller.goToPlace).toHaveBeenCalledWith(42, path);
     expect(t.controller.set.toggle).not.toHaveBeenCalled();
@@ -213,7 +212,7 @@ describe("the set list on sheet II", () => {
     });
     const t = rig({ deleteSet: view([item, member(2, "other", 40)]) });
     expect(t.root.querySelector<HTMLButtonElement>(".set-list-delete")!.disabled).toBe(true);
-    expect(reviewModel(t.store.get()).canDelete).toBe(false);
+    expect(setListModel(t.store.get(), "place").canDelete).toBe(false);
     expect(t.root.querySelector(".set-list-kept")!.textContent).toContain("keep");
     expect(t.root.querySelector<HTMLButtonElement>(".set-list-kept .set-list-remove")!.disabled).toBe(true);
     expect(t.root.textContent).not.toContain("the rest of this folder will be deleted");

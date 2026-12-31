@@ -1,10 +1,10 @@
-import type { MemberProgress, SetDeleteProgress, SetMember } from "../api/set.ts";
+import type { MemberProgress, SetDeleteProgress } from "../api/set.ts";
 import { canReview, Kind, type ErrorCounts, type NodeInfo, type ScanStatus } from "../api/types.ts";
 import { scannerSystem } from "../model/platform.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
-import { capital, hasPausedMarks, moveWords, placeState, setMove, stateWords, type PlaceState, type SetMove, type SetSign } from "../model/setstate.ts";
-import { canDeleteSet, hostName, removalPending, type AppState, type SetDeletion } from "../state/app-state.ts";
+import { capital, moveWords, placeState, setMove, stateWords, type PlaceState, type SetMove, type SetSign } from "../model/setstate.ts";
+import { removalPending, type AppState, type SetDeletion } from "../state/app-state.ts";
 import { confirmText } from "../model/hosts.ts";
 import { shownPlace } from "./placemodel.ts";
 
@@ -94,125 +94,15 @@ export function setMoveWords(state: AppState, info: NodeInfo | null): string | n
   return moveWords(setMove(nodeState(state, info)), safeText(info.name));
 }
 
-/** One row of the review. */
-export interface ReviewRow {
-  entry: number;
-  /** The folder that holds the place, and its name. */
-  folder: string;
-  name: string;
-  size: string;
-  /** "80,110 files"; empty for a gone place. */
-  files: string;
-  gone: boolean;
-  warnings: string[];
-  kept: { entry: number; path: string; size: string; gone: boolean; warning: string | null }[];
-}
-
-export interface ReviewModel {
-  /** Review is off. The sheet has no actions. */
-  off: boolean;
-  heading: string;
-  rows: ReviewRow[];
-  /** "Deletes 12.4 GB, 3,456 files. 1 kept item stays." */
-  summary: string;
-  /** Places of the saved set that the server left out, and why. */
-  warnings: string[];
-  canDelete: boolean;
-  canEdit: boolean;
-  /** The state of the delete of the set, when one was started from this review. */
-  phase: ReviewPhase | null;
-}
-
 export interface ReviewPhase {
   tone: "quiet" | "error";
   text: string;
-  /** Places of the result: removed, skipped with the reason, failed with the first messages. */
-  lines: { path: string; text: string; tone: "quiet" | "error" }[];
-}
-
-export function reviewModel(state: AppState): ReviewModel {
-  const set = state.deleteSet;
-  const paused = hasPausedMarks(set);
-  const runs = removalPending(state);
-  const root = state.status?.rootPath ?? "";
-  const rows = (set?.members ?? []).map((m) => reviewRow(m, root));
-  const present = set?.present ?? 0;
-  // A kept item that left the tree keeps nothing.
-  const kept = (set?.members ?? []).reduce((sum, m) => sum + (m.id === null ? 0 : m.kept.filter((k) => k.id !== null).length), 0);
-  const off = state.status !== null && !canReview(state.status);
-  const summary = off
-    ? reviewUnavailable(state.status)
-    : state.status?.deleteEnabled === false
-      ? REVIEW_ONLY_TEXT
-      : present === 0
-        ? set && set.places > 0
-          ? "No marked item is in the last scan."
-          : EMPTY_SET_TEXT
-        : `Deletes ${formatFigure(set!.allocated)}, ${plural(set!.files, "file", "files")}, in ${plural(present, "item", "items")}.` +
-          (kept > 0 ? ` ${plural(kept, "excluded item stays", "excluded items stay")}.` : "");
-  return {
-    off,
-    heading: root ? `To delete in ${safeText(root)}` : "To delete",
-    rows,
-    summary: paused ? PAUSED_MARKS_TEXT : summary,
-    warnings: (set?.warnings ?? []).map(safeText),
-    canDelete: canDeleteSet(state),
-    canEdit: !off && !runs,
-    phase: state.setDeletion ? reviewPhase(state.setDeletion, root, hostName(state)) : null,
-  };
 }
 
 /** The server already supplies the affected name, reason and next action. */
 export function changeWarning(reason: string): string {
   const text = safeText(reason).trimEnd();
   return /[.!?]$/.test(text) ? text : text + ".";
-}
-
-/** Paths in the rows start below the scan root, which the heading names. */
-function reviewRow(m: SetMember, root: string): ReviewRow {
-  const paused = m.pausedId !== undefined;
-  const gone = m.id === null && !paused;
-  const warnings: string[] = [];
-  const keptChanged = m.kept.some((k) => k.changed);
-  const keptUnsure = !gone && m.kept.some((k) => k.unsure);
-  if (gone) warnings.push("Gone: not in the last scan, so it is skipped.");
-  if (paused) warnings.push(safeText(m.changed ?? PAUSED_MARKS_TEXT));
-  else if (keptUnsure) warnings.push("An excluded item here cannot be checked safely, so this folder is skipped. To delete it whole, use Mark to delete on that item.");
-  else if (keptChanged) warnings.push("An excluded item below changed on disk, so this folder is skipped. Use Mark to delete on that item, or rescan.");
-  else if (m.changed) warnings.push(changeWarning(m.changed));
-  if (!paused && !gone && m.kept.some((k) => k.id === null)) {
-    warnings.push("An excluded item is not in the last scan: all the rest of this folder will be deleted.");
-  }
-  if (!gone && m.allocated >= LARGE_BYTES) warnings.push("Very large.");
-  if (!gone && m.files >= MANY_FILES) warnings.push(`Many files: ${formatCount(m.files)}.`);
-  const cut = m.path.lastIndexOf("/");
-  return {
-    entry: m.entry,
-    folder: belowRoot(cut > 0 ? m.path.slice(0, cut + 1) : "/", root),
-    name: safeText(m.path.slice(cut + 1)) + (m.isDir ? "/" : ""),
-    size: paused ? "Paused" : gone ? "–" : formatFigure(m.allocated),
-    files: gone || paused ? "" : plural(m.files, "file", "files"),
-    gone,
-    warnings,
-    kept: m.kept.map((k) => ({
-      entry: k.entry,
-      path: belowRoot(k.path, m.path),
-      size: k.id === null ? "–" : formatFigure(k.allocated),
-      gone: k.id === null,
-      warning:
-        !gone && k.unsure
-          ? `${sentence(safeText(k.unsure))}.`
-          : k.changed
-            ? `${sentence(safeText(k.changed))}.`
-            : k.id === null && !gone && !paused
-              ? "Not in the last scan: nothing to exclude."
-              : null,
-    })),
-  };
-}
-
-function sentence(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Below the scan root, as the rows of the review name places. */
@@ -223,7 +113,7 @@ function belowRoot(path: string, root: string): string {
 
 export function reviewPhase(d: SetDeletion, root = "", host: string | null = null): ReviewPhase {
   const p = d.progress;
-  const quiet = (text: string): ReviewPhase => ({ tone: "quiet", text, lines: [] });
+  const quiet = (text: string): ReviewPhase => ({ tone: "quiet", text });
   switch (d.phase) {
     case "asking":
     case "confirming":
@@ -231,7 +121,7 @@ export function reviewPhase(d: SetDeletion, root = "", host: string | null = nul
     case "checking":
       return quiet("Checking deletion status…");
     case "unknown":
-      return { tone: "error", text: "Deletion status unknown. Rescan and review the list before trying again.", lines: [] };
+      return { tone: "error", text: "Deletion status unknown. Rescan and review the list before trying again." };
     case "removing": {
       if (!p) return quiet("Deleting…");
       const done = p.members.filter((m) => m.state === "removed" || m.state === "skipped" || m.state === "failed").length;
@@ -246,7 +136,7 @@ export function reviewPhase(d: SetDeletion, root = "", host: string | null = nul
     case "cancelled":
       return quiet("Cancelled. Nothing was deleted.");
     case "refused":
-      return { tone: "error", text: `Not deleted: ${safeText(d.message ?? "the server refused.")}`, lines: [] };
+      return { tone: "error", text: `Not deleted: ${safeText(d.message ?? "the server refused.")}` };
     case "done":
     case "failed":
       return resultPhase(d, root);
@@ -255,8 +145,8 @@ export function reviewPhase(d: SetDeletion, root = "", host: string | null = nul
 
 function resultPhase(d: SetDeletion, root: string): ReviewPhase {
   const o = deleteOutcome(d, root);
-  if (!o) return { tone: "error", text: safeText(d.message ?? "Deleting ended."), lines: [] };
-  return { tone: o.tone, text: outcomeText(o), lines: [] };
+  if (!o) return { tone: "error", text: safeText(d.message ?? "Deleting ended.") };
+  return { tone: o.tone, text: outcomeText(o) };
 }
 
 /** The whole result in one text, for the status line and the title of tab II. */
