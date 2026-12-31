@@ -97,12 +97,12 @@ TEST_CASE("the built-in files of Linux load without errors", "[rules][linux]") {
 TEST_CASE("Linux system locations use absolute paths even in a narrower scan", "[rules][linux]") {
   MAIOR_ONLY_LINUX();
   const auto rules = test::builtin_rules();
-  const auto system = rule_tree(
-      "/", {"swapfile", "swap.img", "usr/lib/firmware/device.bin", "usr/lib/modules/kernel/",
-            "usr/share/doc/", "opt/app/", "var/tmp/", "var/log/journal/", "var/lib/kdump/",
-            "var/lib/snapd/seed/seed.yaml", "var/lib/snapd/snaps/app.snap", "var/lib/dpkg/status",
-            "var/lib/apt/lists/", "var/cache/apt/archives/package.deb",
-            "home/me/.cache/go-build/"});
+  const auto system =
+      rule_tree("/", {"swapfile", "swap.img", "usr/lib/firmware/device.bin",
+                      "usr/lib/modules/kernel/", "usr/share/doc/", "opt/app/", "var/tmp/",
+                      "var/log/journal/", "var/lib/kdump/", "var/lib/snapd/seed/seed.yaml",
+                      "var/lib/snapd/snaps/app.snap", "var/lib/dpkg/status", "var/lib/apt/lists/",
+                      "var/cache/apt/archives/package.deb", "home/me/.cache/go-build/"});
   const auto index = match(system, rules);
   const auto rule = [&](std::string_view path) { return rule_of(*index, system, path); };
   CHECK(rule("swapfile") == "linux/swap-file");
@@ -135,13 +135,13 @@ TEST_CASE("Linux system locations use absolute paths even in a narrower scan", "
 TEST_CASE("Linux application folders retain more specific tool descriptions", "[rules][linux]") {
   MAIOR_ONLY_LINUX();
   const auto home = rule_tree(
-      "/home/me", {".local/share/containers/storage/", ".local/share/pnpm/store/",
-                   ".local/share/uv/python/", ".rustup/toolchains/", ".cargo/registry/",
-                   ".cache/go-build/", ".cache/tracker3/", ".cache/google-chrome/",
-                   ".config/google-chrome/", ".vscode-server/extensions/",
-                   ".vscode-server/cli/servers/", ".config/JetBrains/IntelliJIdea2025.3/",
-                   ".local/share/JetBrains/IntelliJIdea2025.3/", ".local/share/JetBrains/Toolbox/",
-                   ".cache/JetBrains/", ".cache/uv/", ".cache/other/"});
+      "/home/me",
+      {".local/share/containers/storage/", ".local/share/pnpm/store/", ".local/share/uv/python/",
+       ".rustup/toolchains/", ".cargo/registry/", ".cache/go-build/", ".cache/tracker3/",
+       ".cache/google-chrome/", ".config/google-chrome/", ".vscode-server/extensions/",
+       ".vscode-server/cli/servers/", ".config/JetBrains/IntelliJIdea2025.3/",
+       ".local/share/JetBrains/IntelliJIdea2025.3/", ".local/share/JetBrains/Toolbox/",
+       ".cache/JetBrains/", ".cache/uv/", ".cache/other/"});
   const auto index = match(home, test::builtin_rules());
   const auto rule = [&](std::string_view path) { return rule_of(*index, home, path); };
   CHECK(rule(".local/share/containers/storage") == "linux/container-storage");
@@ -173,9 +173,9 @@ TEST_CASE("Linux rules reject lookalikes, wrong kinds and copies in projects", "
                                       "usr/lib/firmware", "var/log/Journal/", "var/lib/apt",
                                       "home/other/.cache/go-build/", "home/me/.vscode-server"});
   const auto index = match(system, rules);
-  for (const auto path : {"swapfile", "swap.img", "swapfile.bak", "SWAPFILE", "usr/lib/firmware",
-                          "var/log/Journal", "var/lib/apt", "home/other/.cache/go-build",
-                          "home/me/.vscode-server"}) {
+  for (const auto path :
+       {"swapfile", "swap.img", "swapfile.bak", "SWAPFILE", "usr/lib/firmware", "var/log/Journal",
+        "var/lib/apt", "home/other/.cache/go-build", "home/me/.vscode-server"}) {
     CAPTURE(path);
     CHECK(rule_of(*index, system, path).empty());
   }
