@@ -559,15 +559,16 @@ void Service::log_removal(Job& job, std::string_view ended_early) {
 }
 
 template <class Job>
-void Service::end_failed(Job& job, std::string_view what) {
+void Service::end_failed(Job& job, std::optional<std::string_view> exception) {
   const bool started = job.removal_started();
-  if (started) log_removal(job, std::format("the server failed: {}", what));
-  job.finish_failed(started,
-                    started ? std::format("the server failed after the removal started: {}", what)
-                            : std::format("the server failed before the removal: {}; "
-                                          "nothing was removed",
-                                          what));
-  end_delete(started);
+  std::optional<std::string> problem;
+  if (exception) {
+    if (started) log_removal(job, std::format("the server failed: {}", *exception));
+    problem = started ? std::format("the server failed after the removal started: {}", *exception)
+                      : std::format("the server failed before the removal: {}; nothing was removed",
+                                    *exception);
+  }
+  end_delete(started, [&](bool launched) { job.finish_failed(launched, std::move(problem)); });
 }
 
 api::DeleteProgress Service::delete_progress() const {
@@ -609,8 +610,7 @@ void Service::run_delete(const std::shared_ptr<DeleteJob>& job, std::stop_token 
     return;
   }
   if (job->errors() > 0) {
-    job->finish_failed(true);
-    end_delete(true);
+    end_failed(*job);
     return;
   }
   const api::ReadyScan& old = job->scan();
@@ -658,12 +658,11 @@ std::uint64_t Service::install(const api::ReadyScan& old, tree::Pruned pruned) {
   return id;
 }
 
-void Service::end_delete(bool rescan) {
+void Service::end_delete(bool rescan, FunctionRef<void(bool)> finish) {
   set_.release_delete();
   {
     const std::lock_guard publication(publication_);
     const std::lock_guard lock(mutex_);
-    deleting_ = false;
     if (rescan) {
       try {
         start_scan_locked();
@@ -671,6 +670,9 @@ void Service::end_delete(bool rescan) {
         error_ = std::format("the scan after a delete could not start: {}", error.what());
       }
     }
+    // A client may stop polling on the first terminal reply. Report only an actual launch.
+    finish(scanning_);
+    deleting_ = false;
   }
   idle_.notify_all();
 }
@@ -1247,8 +1249,7 @@ void Service::run_set_delete(const std::shared_ptr<SetDeleteJob>& job, std::stop
     return;
   }
   if (job->errors() > 0) {
-    job->finish_failed(true);
-    end_delete(true);
+    end_failed(*job);
     return;
   }
   const api::ReadyScan& old = job->scan();
