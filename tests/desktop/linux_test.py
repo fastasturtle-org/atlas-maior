@@ -225,8 +225,14 @@ def check_switches(atlas, temp):
             pending.view.resolve(atlas.MAP_READY, True)
 
         stale = link("clear")
-        window.open_folder()
-        check("maior:home" in page.events[-1], "Did not open Home")
+        gdk = SimpleNamespace(KEY_o=ord("o"), keyval_to_lower=lambda key: key,
+                              ModifierType=SimpleNamespace(CONTROL_MASK=4))
+        gtk.accelerator_get_default_mod_mask.return_value = 7
+        with patch.object(atlas, "Gdk", gdk, create=True):
+            event = SimpleNamespace(state=gdk.ModifierType.CONTROL_MASK, keyval=gdk.KEY_o)
+            check(window.key(native, event), "Map did not handle Ctrl+O")
+        app.show_welcome.assert_not_called()
+        check("maior:home" in page.events[-1] and window.current is old, "Did not open Home in the map")
         old.request_action(stale)
         check(not window.busy and not app.history.update.called, "Used stale action")
         request("clear", False)
@@ -636,13 +642,17 @@ def window(launcher, shots):
         activate(item, "browse")
         check(item.current is original and cli("status")["sessions"] == [before], "Cancel changed the map")
         activate(item, "recent/0")
-        until(lambda: js(item.view, "document.querySelector('#app').dataset.homeOpen !== 'true'"),
+        until(lambda: js(item.view, "document.querySelector('#app[data-home-open=false][data-sheet=disk]')"),
               "Current root did not return to Disk")
-        check(item.current is original and cli("status")["sessions"] == [before], "Current root restarted")
+        check(item.current is original and item.window is native and app.windows == {item} and
+              cli("status")["sessions"] == [before] and js(item.view, "performance.timeOrigin === window.startTime"),
+              "Reopening the current folder from Home replaced the page or restarted the scan")
         show_home(item)
         with patch.object(atlas, "private_view", failed_view):
             picker(other)
             activate(item, "browse")
+        until(lambda: js(item.view, "document.querySelector('#app[data-home-open=true] .home-message.is-error')"),
+              "Failed replacement did not report an error in Home")
         check(item.current is original and not original.closed and cli("status")["sessions"] == [before],
               "Failed replacement lost the previous map")
         check(app.history.read() == [str(root)] and not errors, "Failure changed the history or raised a dialog")
@@ -721,10 +731,19 @@ def window(launcher, shots):
         until(lambda: calls, "No focus on CLI reopen")
         check(again["tree"] == before["tree"] and again["scan_id"] == before["scan_id"], "Rescanned on focus")
         check(js(a.view, "performance.timeOrigin === window.startTime"), "Reloaded on focus")
-        check(shortcut(a, Gdk.KEY_o), "No Places on Ctrl+O")
-        app.welcome.recent.get_children()[0].clicked()
-        until(lambda: len(app.windows) == 1 and not app.stopping and len(calls) == 2, "Duplicate owner")
-        check(a in app.windows and app.history.read() == [str(root)], "Reopen changed owner or duplicated history")
+        # A fresh launch starts at Places. Ctrl+O on the existing map opens its own Home in handover().
+        app.show_welcome()
+        start = app.welcome
+        until(lambda: start.window.get_mapped(), "No startup Places window on reopen")
+        recent, = start.recent.get_children()
+        check(recent.get_tooltip_text() == str(root), "Wrong recent folder in Places")
+        recent.clicked()
+        until(lambda: not app.welcome and app.windows == {a} and not app.stopping and len(calls) == 2,
+              "Places did not return focus to the existing owner")
+        a.window.present = present
+        check(app.history.read() == [str(root)] and cli("status")["sessions"] == [before] and
+              js(a.view, "performance.timeOrigin === window.startTime"),
+              "Reopening from Places replaced the map or duplicated history")
         handover(a)
         before, = cli("status")["sessions"]
         app.open(other)
