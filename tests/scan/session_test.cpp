@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <filesystem>
 #include <format>
 #include <random>
 #include <thread>
 
 #include "scan/os.h"
+#include "support/files.h"
 #include "support/temp_dir.h"
 #include "util/json.h"
 
@@ -54,6 +56,31 @@ TEST_CASE("a local session accepts only its own live endpoint and rejects a seco
   CHECK(after->empty());
   CHECK_FALSE(ask_local(space, name, "status"));
 }
+
+#if !defined(_WIN32)
+TEST_CASE("a private session publishes a listening socket and never removes a regular file",
+          "[posix][startup]") {
+  const auto space = std::format("{:08x}{:08x}", std::random_device{}(), std::random_device{}());
+  constexpr std::string_view name = "l-1234567890abcdef";
+  auto port = bind_local(space, name);
+  REQUIRE(port);
+  const std::filesystem::path path(port->path);
+  auto pending = path;
+  pending.replace_extension(".bind");
+  CHECK(std::filesystem::is_socket(path));
+  CHECK(test::file_mode(path) == 0600);
+  CHECK_FALSE(std::filesystem::exists(pending));
+  close_local(*port);
+  for (const auto& entry : {pending, path}) {
+    test::write_text(entry, "preserve");
+    const auto attempt = bind_local(space, name);
+    CHECK_FALSE(attempt);
+    if (!attempt) CHECK(attempt.error() == std::errc::permission_denied);
+    CHECK(test::read_text(entry) == "preserve");
+    std::filesystem::remove(entry);
+  }
+}
+#endif
 
 TEST_CASE("session discovery rejects a forged pid, process lifetime or root") {
   const test::TempDir h;

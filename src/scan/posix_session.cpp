@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <format>
@@ -192,22 +193,28 @@ std::expected<LocalPort, std::error_code> bind_local(std::string_view space,
     return std::unexpected(last_error());
   }
   const auto path = base + ".sock";
-  const auto addr = address(path);
+  const auto pending = base + ".bind";
+  const auto addr = address(pending);
   if (!addr) return std::unexpected(std::make_error_code(std::errc::filename_too_long));
-  if (::lstat(path.c_str(), &info) == 0) {
+  for (const auto* stale : {path.c_str(), pending.c_str()}) {
+    if (::lstat(stale, &info) != 0) {
+      if (errno == ENOENT) continue;
+      return std::unexpected(last_error());
+    }
     if (!S_ISSOCK(info.st_mode) || info.st_uid != ::geteuid())
       return std::unexpected(std::make_error_code(std::errc::permission_denied));
-    if (::unlink(path.c_str()) != 0) return std::unexpected(last_error());
-  } else if (errno != ENOENT) {
-    return std::unexpected(last_error());
+    if (::unlink(stale) != 0) return std::unexpected(last_error());
   }
   Fd fd(::socket(AF_UNIX, SOCK_STREAM, 0));
   if (fd.get() < 0 || !configure(fd.get()) ||
       ::bind(fd.get(), reinterpret_cast<const sockaddr*>(&*addr), sizeof(*addr)) != 0)
     return std::unexpected(last_error());
-  if (::chmod(path.c_str(), 0600) != 0 || ::listen(fd.get(), 16) != 0) {
+  // bind creates the socket with the process umask. A second opener must never see it
+  // before the owner-only permissions and the listener are both in place.
+  if (::chmod(pending.c_str(), 0600) != 0 || ::listen(fd.get(), 16) != 0 ||
+      ::rename(pending.c_str(), path.c_str()) != 0) {
     const auto error = last_error();
-    ::unlink(path.c_str());
+    ::unlink(pending.c_str());
     return std::unexpected(error);
   }
   return LocalPort{.endpoint = std::move(fd), .lock = std::move(lock), .path = path};
