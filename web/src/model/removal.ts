@@ -1,3 +1,4 @@
+import type { SetDeleteProgress } from "../api/set.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import type { AppState } from "../state/app-state.ts";
@@ -228,15 +229,19 @@ function singleWork(state: AppState, scanId: number): Work | null {
   };
 }
 
+/** Skips can be known in advance. Use the server's index, or the next unfinished item between updates. */
+export function setDeleteStep(p: SetDeleteProgress): number {
+  const at = p.current ?? p.members.findIndex((m) => m.state === "removing" || m.state === "waiting");
+  return at < 0 ? p.total.places : at + 1;
+}
+
 function setWork(state: AppState, scanId: number): { works: Work[]; step: number; count: number } | null {
   const p = state.setDeletion?.progress;
   const set = state.deleteSet;
   if (!p || !set || p.scanId !== scanId || set.scanId !== scanId || (p.state !== "removing" && p.state !== "done")) return null;
   const idOf = new Map(set.members.map((m) => [m.path, m.id]));
   const works: Work[] = [];
-  let finished = 0;
   for (const m of p.members) {
-    if (m.state === "removed" || m.state === "skipped" || m.state === "failed") finished++;
     if (m.state !== "waiting" && m.state !== "removing" && m.state !== "removed") continue;
     works.push({
       id: idOf.get(m.path) ?? null,
@@ -246,7 +251,7 @@ function setWork(state: AppState, scanId: number): { works: Work[]; step: number
       total: m.estimate,
     });
   }
-  return { works, step: Math.min(finished + 1, p.total.places), count: p.total.places };
+  return { works, step: setDeleteStep(p), count: p.total.places };
 }
 
 /** The block of the slot leaves room for the plate on the surface, by a width guess that is never short. */
