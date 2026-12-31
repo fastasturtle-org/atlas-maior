@@ -1,36 +1,43 @@
-import { CUT_MIN, cutHash, cutMiddle, cutToWidth, graphemes } from "../format/names.ts";
+import { cutHash, fitName } from "../format/names.ts";
 import { el } from "./dom.ts";
 
 /** A text element for a name: a hash-like name cut to its ends at once (cutHash), any name cut in the middle (see cutNames) when its box is too narrow. */
 /** `hint`: a cut name has its whole name in the native hint; off where the page shows its own tooltip. */
 export function cutSpan(tag: "span" | "b", cls: string, text: string, hint = true): HTMLElement {
   const short = cutHash(text);
-  return el(tag, { class: cls, text: short, attrs: { "data-cut": short }, ...(short !== text && hint ? { title: text } : {}) });
+  return el(tag, { class: cls, text: short, attrs: { "data-cut": text }, ...(short !== text && hint ? { title: text } : {}) });
 }
 
 let ruler: CanvasRenderingContext2D | null | undefined;
 
 /**
- * Cuts the text of each element with data-cut under `root` in the middle (cutToWidth: the start, "…",
- * the end with the extension) to the width that the layout gives it; a CSS ellipsis stays the last
- * resort. Writes all whole texts first and reads all boxes in one layout. A cut text has its whole
- * text in the hint of the element.
+ * Fit names to their boxes from the original text so a hash or a previous
+ * resize never supplies a second ellipsis. Batch the initial reads of box
+ * widths. Only a mismatch between the canvas and the DOM needs extra reads.
  */
 export function cutNames(root: ParentNode, hint = true): void {
   const items = [...root.querySelectorAll<HTMLElement>("[data-cut]")];
   if (items.length === 0) return;
   ruler ??= typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
-  for (const e of items) if (e.textContent !== e.dataset.cut) e.textContent = e.dataset.cut ?? "";
+  for (const e of items) {
+    const preferred = cutHash(e.dataset.cut ?? "");
+    if (e.textContent !== preferred) e.textContent = preferred;
+  }
   const over = items.filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 0.5).map((e) => ({ e, room: e.clientWidth, style: getComputedStyle(e) }));
   for (const { e, room, style } of over) {
     const full = e.dataset.cut ?? "";
     if (ruler) {
       ruler.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       ruler.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
-      e.textContent = cutToWidth(full, room - 1, (t) => ruler!.measureText(t).width);
+      e.textContent = fitName(full, (t) => ruler!.measureText(t).width <= room - 1);
     }
-    // A face that the canvas does not measure as the page draws it (a fallback for CJK or emoji): cut on by the box.
-    for (let keep = graphemes(e.textContent ?? "").length - 1; e.scrollWidth > e.clientWidth + 0.5 && keep >= CUT_MIN; keep--) e.textContent = cutMiddle(full, keep);
+    // A fallback font for CJK or emoji can differ from the canvas measurement.
+    if (e.scrollWidth > e.clientWidth) {
+      e.textContent = fitName(full, (candidate) => {
+        e.textContent = candidate;
+        return e.scrollWidth <= e.clientWidth;
+      });
+    }
     if (hint && !e.title) e.title = full;
   }
 }

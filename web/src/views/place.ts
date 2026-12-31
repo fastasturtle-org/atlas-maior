@@ -211,8 +211,9 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     if (!model) return;
     everShown = true;
     setText(heading, state.selection === null ? "Overview" : model.isDir ? "Selected folder" : "Selected file");
-    setText(name, model.name === "/" ? "Disk root" : cutHash(nativePath(model.name, state.status)));
-    name.dataset.cut = name.textContent ?? "";
+    const fullName = model.name === "/" ? "Disk root" : nativePath(model.name, state.status);
+    name.dataset.cut = fullName;
+    setText(name, cutHash(fullName));
     name.title = safeText(nativePath(shownPlace(state)?.path ?? "", state.status));
     setText(size, model.size || NO_TEXT);
     facts.replaceChildren(...model.facts.map((f) => el("span", { text: f })));

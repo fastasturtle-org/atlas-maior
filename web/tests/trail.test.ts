@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Kind, type NodeInfo } from "../src/api/types.ts";
-import { cutHash, cutMiddle, cutToWidth, graphemes, isHashName } from "../src/format/names.ts";
+import { cutHash, cutMiddle, cutToWidth, fitName, graphemes, isHashName } from "../src/format/names.ts";
 import { keyTarget } from "../src/model/keytarget.ts";
 import { narrowTarget, trailSteps, widenTarget, type TrailState } from "../src/model/trail.ts";
 import { hoverKeyHints } from "../src/views/keyhints.ts";
@@ -127,6 +127,20 @@ describe("long names cut in the middle", () => {
     expect(cutToWidth("abcdefghijklmnopqrstuvwxyz.txt", 300, width)).toBe("abcdefghijklmnopqrstuvwxyz.txt");
     expect(cutToWidth("abcdefghijklmnopqrstuvwxyz.txt", 200, width)).toBe("abcdefghijk…wxyz.txt");
     expect(cutToWidth("abcdefghijklmnopqrstuvwxyz.txt", 20, width)).toBe("abcdefgh…wxyz.txt");
+  });
+
+  it("fits a fixed column down to the extension without splitting graphemes", () => {
+    const name = "AbstractTransactionalRepositoryIntegrationTest.java";
+    const fit = (s: string, width: number) => fitName(s, t => graphemes(t).length <= width);
+    expect(fit(name, 24)).toBe("AbstractTransac…est.java");
+    expect(fit(name, 11)).toBe("Abstr….java");
+    expect(fit(name, 6)).toBe("….java");
+    expect(fit(name, 1)).toBe("…");
+    expect(fit(name, 0)).toBe("");
+    expect(fit("short.txt", 9)).toBe("short.txt");
+    expect(fit("🧑‍💻a\u0301-archive.zip", 7)).toBe("🧑‍💻a\u0301….zip");
+    expect(fit("aa11bb22cc33dd44ee55ff66.bundlejs", 12)).toBe("aa….bundlejs");
+    expect(fit("длинная папка/", 8)).toBe("длин…ка/");
   });
 });
 

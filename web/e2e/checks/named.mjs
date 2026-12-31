@@ -20,6 +20,45 @@ const STATE = `(() => {
   };
 })()`;
 
+async function narrowNames(p, ctx, theme, failures) {
+  p.step = `${theme}: long file names in the narrowest side panel`;
+  await p.viewport(1280, 720, theme === "light" ? 1 : 1.5);
+  await p.nav(ctx.with({ theme }, await ctx.scenario("long-names")));
+  if (!(await p.waitReady())) throw Error("the map did not appear");
+  const find = await p.rect("#commands");
+  await p.click(find.x + 10, find.y + 10);
+  await p.send("Input.insertText", { text: "AbstractTransactional" });
+  if (!(await until(() => p.js(`document.querySelector(".commands-item")?.textContent.includes("AbstractTransactional")`),
+    { timeout: 5000 }))) throw Error("no matching Java file");
+  await p.key("Enter");
+  if (!(await until(() => p.js(`document.querySelector(".place-name")?.title.endsWith(".java")`), { timeout: 5000 })))
+    throw Error("no selected Java file");
+  const path = await p.js(`document.querySelector(".place-name").title`);
+  const edge = await p.rect("#panel-edge");
+  const x = edge.x + edge.w / 2;
+  await p.mouse("mousePressed", x, 200, { button: "left", buttons: 1 });
+  await p.mouse("mouseMoved", x + 80, 200, { button: "left", buttons: 1 });
+  await p.mouse("mouseReleased", x + 80, 200, { button: "left" });
+  await sleep(450);
+  const fits = (selector) => p.js(`(() => {
+    const name = document.querySelector("${selector}");
+    return name.clientWidth > 0 && name.scrollWidth <= name.clientWidth &&
+      name.textContent.endsWith(".java") && name.textContent.split("…").length === 2;
+  })()`);
+  if ((await p.rect("#panel")).w !== 280 || (await fits(".place-name")) !== true)
+    failures.push(`${theme}: the selected name lost its extension or overflowed`);
+  await p.shot(join(ctx.out, `${theme}-narrow-file.png`));
+  await p.key("m");
+  if (!(await until(() => p.visible("#review-marks"), { timeout: 5000 }))) throw Error("missing mark");
+  await p.key("2");
+  if (!(await until(() => p.visible(".set-list-open"), { timeout: 5000 }))) throw Error("missing review row");
+  await sleep(400);
+  if ((await fits(".set-list-open .set-list-name")) !== true ||
+      !(await p.js(`document.querySelector(".set-list-open").getAttribute("aria-label")`)).endsWith(path))
+    failures.push(`${theme}: the review lost the extension or full accessible path`);
+  await p.shot(join(ctx.out, `${theme}-narrow-review.png`));
+}
+
 export default async function named(ctx) {
   const failures = [];
   const notes = [];
@@ -151,6 +190,7 @@ export default async function named(ctx) {
       await p.key("Escape");
       await sleep(350);
       if (await p.visible("#matches-root")) failures.push(`${theme}: the list did not close`);
+      await narrowNames(p, ctx, theme, failures);
       for (const e of p.takeErrors()) failures.push(`${theme}: ${e.kind} ${e.text.slice(0, 160)}`);
     } finally {
       await p.close();
