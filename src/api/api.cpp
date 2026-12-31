@@ -169,23 +169,6 @@ Response get_children(const Request& request, const ReadyScan& scan, const Backe
 
 Response no_rules() { return error(404, "no_rules", "this server has no rules"); }
 
-// The rules result of the tree of a scan, also while a match for changed rules runs.
-struct RuleView {
-  std::shared_ptr<const RulesState> state;
-  const rules::Index* index = nullptr;        // null until the rules matched this tree once
-  const rules::Entities* entities = nullptr;  // with index
-  RulesStamp stamp;
-};
-
-std::optional<RuleView> rule_view(const Backend& backend, const ReadyScan& scan) {
-  auto state = backend.rules_state();
-  if (!state) return std::nullopt;
-  const rules::Index* index = state->index_for(scan.id);
-  const RulesStamp stamp{.ready = state->matched(scan.id), .revision = state->revision};
-  const rules::Entities* entities = index != nullptr ? state->entities.get() : nullptr;
-  return RuleView{.state = std::move(state), .index = index, .entities = entities, .stamp = stamp};
-}
-
 Response get_treemap(const Request& request, const ReadyScan& scan, const Backend& backend) {
   Params params(request);
   const Tree& tree = *scan.tree;
@@ -224,18 +207,17 @@ Response get_treemap(const Request& request, const ReadyScan& scan, const Backen
     layout.emplace(tree, *metric, cuts);
     map.set = &*layout;
   }
-  std::optional<RuleView> rules;
-  if (with_places) {
-    rules = rule_view(backend, scan);
-    if (!rules) return no_rules();
-  }
+  // Keep the rules and names alive through serialization, even if a new match finishes.
+  const auto rules = with_places ? backend.rules_state() : nullptr;
+  if (with_places && !rules) return no_rules();
   const query::TreemapResult result = query::treemap(tree, *node, map);
   MapRules parts;
   if (rules) {
-    parts.stamp = rules->stamp;
-    parts.places = rules->index != nullptr ? map_places(*rules->index, result) : MapPlaces{};
+    const auto* index = rules->index_for(scan.id);
+    parts.stamp = RulesStamp{.ready = rules->matched(scan.id), .revision = rules->revision};
+    parts.places = index ? map_places(*index, result) : MapPlaces{};
     parts.entities = with_entities;
-    parts.named = rules->entities;
+    parts.named = index ? rules->entities.get() : nullptr;
   }
   std::optional<MapSet> shown_set;
   if (set) shown_set = hidden_members(tree, *node, cuts, *layout, result, set->revision);
