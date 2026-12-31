@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOSTILE_NAMES } from "../mock/scenarios.ts";
 import { generateTree, type MockNode } from "../mock/tree.ts";
-import { ApiError } from "../src/api/errors.ts";
+import { ApiError, StaleScanError } from "../src/api/errors.ts";
 import { Kind, type ScanStatus } from "../src/api/types.ts";
 import { CHILDREN_PAGE, Controller, DEFAULT_TIMING, keptChildren, type HashHistory } from "../src/app/controller.ts";
 import { BuildWatch } from "../src/app/build.ts";
@@ -965,6 +965,26 @@ describe("Controller pointer and commands", () => {
     await t.controller.navigateTo(dir.id);
     expect(t.store.get().sheetBreakdown?.id).toBe(dir.id);
     expect(breakdown).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes status once when two visits share a stale folder breakdown", async () => {
+    const t = await ready();
+    controllers.push(t.controller);
+    const dir = firstDir(t.tree().root);
+    let fail!: (e: Error) => void;
+    const breakdown = vi.spyOn(t.api, "breakdown").mockReturnValueOnce(new Promise((_, reject) => {
+      fail = reject;
+    }));
+    const first = t.controller.navigateTo(dir.id);
+    await flush();
+    await t.controller.navigateTo(t.tree().root.id);
+    const second = t.controller.navigateTo(dir.id);
+    await flush();
+    expect(breakdown).toHaveBeenCalledTimes(1);
+    const poll = vi.spyOn(t.controller, "poll");
+    fail(new StaleScanError(2));
+    await Promise.all([first, second]);
+    expect(poll).toHaveBeenCalledTimes(1);
   });
 
   it("selects the block on a click and clears it on a click on the selected block", async () => {

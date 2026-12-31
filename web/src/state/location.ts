@@ -2,12 +2,12 @@ import type { ColourMode } from "../api/types.ts";
 import { rootLength } from "../format/paths.ts";
 import type { DeletionReport, Sheet } from "./app-state.ts";
 
-/** The colour mode named in the page address: `?colour=age`; anything else (also the old `rules`) is type. */
+/** Only `?colour=age` opts out of the default Place mode. */
 export function colourFromUrl(url: URL): ColourMode {
   return url.searchParams.get("colour") === "age" ? "age" : "place";
 }
 
-/** The page address with the colour mode: `colour=age`, or no parameter for type. */
+/** Keep the default Place mode out of the URL. */
 export function withColour(url: URL, colour: ColourMode): string {
   const copy = new URL(url.href);
   if (colour !== "place") copy.searchParams.set("colour", colour);

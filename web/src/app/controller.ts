@@ -161,7 +161,15 @@ export class Controller {
     private readonly session?: TabStorage,
   ) {
     this.nodes = new NodeCache((id, signal) => this.api.node(id, signal));
-    this.breakdowns = new NodeCache((id, signal) => this.api.breakdown(id, signal));
+    this.breakdowns = new NodeCache((id, signal) => {
+      const read = this.api.breakdown(id, signal);
+      // One stale response needs one status refresh, even if several visits share the read.
+      read.catch((error: unknown) => {
+        if (signal.aborted) return;
+        if (isForbidden(error) || error instanceof StaleScanError || error instanceof NotReadyError) this.handleError(error);
+      });
+      return read;
+    });
     api.session.addEventListener("abort", () => this.denyAccess(), { once: true });
     this.itemDelete = new ItemDelete(api, store, {
       handleError: (e) => this.handleError(e),
@@ -674,12 +682,7 @@ export class Controller {
     this.treemapAbort = mapAbort;
     this.childrenAbort = listAbort;
     // Missing shares do not prevent the map from opening.
-    const breakdown = this.breakdowns.get(node.id).catch((error: unknown) => {
-      if (node.scanId === this.api.scanId && (isForbidden(error) || error instanceof StaleScanError || error instanceof NotReadyError)) {
-        this.handleError(error);
-      }
-      return null;
-    });
+    const breakdown = this.breakdowns.get(node.id).catch(() => null);
     const viewport = this.store.get().viewport;
     const withMap = viewport.width >= 1 && viewport.height >= 1;
     if (withMap) this.store.update({ layoutLoading: true });
