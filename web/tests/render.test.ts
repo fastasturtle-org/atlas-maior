@@ -6,7 +6,7 @@ import { buildLayout } from "../src/model/layout.ts";
 import { SetMark } from "../src/model/setmarks.ts";
 import { deviceBoxes, haloReach, NAME_HALO, overHatch, paintLabels, paintName, PLATE_ALPHA, type LabelContext, type NameContext } from "../src/render/canvas2d.ts";
 import type { MapLabel, RegionLabel } from "../src/render/labels.ts";
-import { buildPlan, chainUp, colouring } from "../src/render/plan.ts";
+import { buildPlan, colouring } from "../src/render/plan.ts";
 import { regions } from "../src/model/regions.ts";
 import { seamBounds } from "../src/render/seams.ts";
 import { sampleLayout } from "./helpers.ts";
@@ -152,14 +152,6 @@ describe("buildPlan by age", () => {
       return [...p.blocks, ...p.leaves, ...p.small].flatMap((b) => b.slots).sort((a, b) => a - b);
     };
     expect(slots("age")).toEqual(slots("place"));
-  });
-});
-
-describe("chainUp", () => {
-  it("goes from a block up to its top-level region, without the root", () => {
-    expect(chainUp(sampleLayout(), 5)).toEqual([5, 1]);
-    expect(chainUp(sampleLayout(), 2)).toEqual([2]);
-    expect(chainUp(sampleLayout(), 0)).toEqual([]);
   });
 });
 

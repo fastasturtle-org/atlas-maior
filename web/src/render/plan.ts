@@ -110,10 +110,3 @@ export function buildPlan(layout: TreemapLayout, palette: Palette, mode: ColourM
     inSet, kept, main, colouring: colours,
   };
 }
-
-/** The chain of rects from a slot up to its top-level region, deepest first; the root is left out. */
-export function chainUp(layout: TreemapLayout, slot: number): number[] {
-  const chain: number[] = [];
-  for (let s = slot; s > 0; s = layout.parent[s]!) chain.push(s);
-  return chain;
-}

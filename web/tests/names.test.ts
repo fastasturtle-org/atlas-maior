@@ -10,12 +10,12 @@ import type { Controller } from "../src/app/controller.ts";
 import { SEARCH_OFF, type SearchView } from "../src/app/search.ts";
 import { DECEPTIVE_MARK, deceptiveCode, displayName, middleElide, nodeName, safeText } from "../src/format/names.ts";
 import { chainRows } from "../src/model/chain.ts";
-import { buildLayout, chainNames } from "../src/model/layout.ts";
+import { buildLayout } from "../src/model/layout.ts";
 import { locatorModel, nodeTrail, type LocatorModel } from "../src/model/locator.ts";
 import { removalView } from "../src/model/removal.ts";
 import { belowRoot } from "../src/model/rules.ts";
 import { searchSection } from "../src/model/search.ts";
-import { LABEL_MIN_H, LABEL_MIN_W, placeLabels } from "../src/render/labels.ts";
+import { folderCaption, LABEL_MIN_H, LABEL_MIN_W, placeLabels } from "../src/render/labels.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { chainRowText } from "../src/views/chainmenu.ts";
 import { rowModel, upRowName } from "../src/views/childlist.ts";
@@ -36,6 +36,15 @@ const HOSTILE = "a\u202eb\u200bc\u2215d\u0007e";
 const SAFE = `a${M}b${M}c${M}d${M}e`;
 /** Characters that must never reach the page. */
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2044\u2060-\u206f\u2215\u29f8\ufeff\uff0f]/u;
+
+describe("middleElide", () => {
+  it("keeps the ends of a long name", () => {
+    const width = (s: string) => s.length;
+    expect(middleElide("node_modules", 20, width)).toBe("node_modules");
+    expect(middleElide("node_modules", 7, width)).toBe("nod…les");
+    expect(middleElide("abcdef", 1, width)).toBe("a…f");
+  });
+});
 
 describe("safeText", () => {
   const classes: [string, string[]][] = [
@@ -137,10 +146,10 @@ describe("the views show the display form", () => {
     expect(pre.path).toBe(`/Users/${SAFE}`);
   });
 
-  it("the map labels, the hover tab and the locator of a hovered chain", () => {
+  it("the stored map label and the visible folder caption", () => {
     const layout = buildLayout({ scanId: 1, rootId: 0, width: 200, height: 100, truncated: false, rects: [[0, -1, 0, 1, -1, 0, 0, 200, 100], [1, 0, 1, 1, -1, 2, 16, 120, 82]], labels: { "0": "root", "1": HOSTILE } });
     expect(layout.labels.get(1)).toBe(SAFE);
-    expect(chainNames(layout, 1)).toEqual([{ name: SAFE, tail: "" }]);
+    expect(folderCaption(layout, 1)).toBe(SAFE);
   });
 
   it("the canvas text of a whole tree has no hidden character and keeps the Hebrew name", () => {

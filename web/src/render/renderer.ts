@@ -1,5 +1,6 @@
 import type { ColourMode } from "../api/types.ts";
 import type { Palette } from "../colors/palette.ts";
+import type { LabelBox } from "../hit/focus.ts";
 import type { TreemapLayout } from "../model/layout.ts";
 import type { RemovalView } from "../model/removal.ts";
 
@@ -60,6 +61,6 @@ export interface TreemapRenderer {
   /** The selection control and its preview, in surface pixels. */
   obstruction?(layer: "plate" | "preview", box: { x: number; y: number; w: number; h: number } | null): void;
   /** The labels on the map; full: it shows the whole name of its block and its size. */
-  labelBoxes(): readonly { slot: number; type?: string; box: { x: number; y: number; w: number; h: number }; full?: boolean }[];
+  labelBoxes(): readonly LabelBox[];
   destroy(): void;
 }

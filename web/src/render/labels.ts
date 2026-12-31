@@ -1,9 +1,8 @@
 import { Kind } from "../api/types.ts";
 import { formatFigure } from "../format/format.ts";
-import { cutHash, graphemes, middleElide, safeText } from "../format/names.ts";
-import { entityName, needsCaption, tabText, type TabName } from "../model/entity.ts";
-import { placeOf, type TreemapLayout } from "../model/layout.ts";
-import { entityOfSlot } from "../model/namedlook.ts";
+import { cutHash, middleElide, safeText } from "../format/names.ts";
+import { entityName, needsCaption } from "../model/entity.ts";
+import { entityOfSlot, placeOf, type TreemapLayout } from "../model/layout.ts";
 import { regions } from "../model/regions.ts";
 
 /** Pure layout in map coordinates. Rendering, picking and the side index share these boxes. */
@@ -40,8 +39,6 @@ export interface TabLabel {
   lines?: string[];
   pad?: number;
   edge?: "left" | "right" | "low";
-  /** The tab of a named place. */
-  entity?: boolean;
   text: string;
   font: string;
   fig: string | null;
@@ -52,8 +49,6 @@ export interface TabLabel {
 export interface FileLabel {
   type: "file";
   slot: number;
-  /** The name of a named place set across its block: ink of the sheet, the italic face. */
-  entity?: boolean;
   lines: string[];
   font: string;
   lineHeight: number;
@@ -82,107 +77,20 @@ export interface LabelFonts {
   sans: string;
 }
 
-/** A named place too small for its label but large enough to matter: a small corner sign in its block. */
-export interface NamedSign {
-  slot: number;
-  x: number;
-  y: number;
-}
-
 export interface LabelPlan {
   labels: MapLabel[];
-  /** Named places that show a sign in place of their label. */
-  signs?: NamedSign[];
   /** Labels that gave way to a region name. */
   hidden: number;
 }
 
 export type Measure = (font: string, text: string) => number;
 
-/** The smallest type on the map. */
-export const MIN_LABEL_PX = 10.5;
 /** Below this width the map is a phone map: fewer labels, not smaller type. */
 export const PHONE_WIDTH = 600;
 
 /** Label thresholds to send with a treemap request: every block this large gets a name and a value. */
 export const LABEL_MIN_W = 39;
 export const LABEL_MIN_H = 14;
-
-export function labelFonts(fonts: LabelFonts) {
-  const serif = fonts.serif;
-  const sans = fonts.sans;
-  return {
-    region: (px: number) => `400 ${px}px ${serif}`,
-    tab1: `600 12.5px ${serif}`,
-    tab2: `400 11.5px ${serif}`,
-    // A named place: the italic of the same serif, the one italic of the page (as the rule notes of the path line).
-    named1: `italic 600 12.5px ${serif}`,
-    named2: `italic 400 12px ${serif}`,
-    namedRegion: (px: number) => `italic 400 ${px}px ${serif}`,
-    lake: `400 18px ${serif}`,
-    file: `400 15px ${serif}`,
-    sound: `400 11.5px ${sans}`,
-    fig: `400 11px ${sans}`,
-    regionFig: (px: number) => `400 ${px}px ${sans}`,
-  };
-}
-
-/** Sizes of the region names on a sheet of 1124×852, largest first: 4 steps by the share of the sheet. */
-export const REGION_STEPS = [44, 35, 28, 22] as const;
-const REGION_SHARES = [0.35, 0.15, 0.07, 0];
-const REFERENCE_SIDE = Math.sqrt(1124 * 852);
-
-/**
- * The region name sizes to try for a region with this share of a W×H sheet,
- * largest first. The steps scale with the side of the sheet; a phone sheet
- * keeps them at 0.62 or more, so the smallest step stays readable.
- */
-export function regionSizes(share: number, W: number, H: number): number[] {
-  const k = Math.min(1.3, Math.max(0.62, Math.sqrt(W * H) / REFERENCE_SIDE));
-  const first = REGION_SHARES.findIndex((min) => share >= min);
-  return REGION_STEPS.slice(Math.max(0, first)).map((px) => Math.max(MIN_LABEL_PX, Math.round(px * k)));
-}
-
-/** The size figure under a region name grows with the name, from 12 px (11 on a phone) to 17 px. */
-export function regionFigPx(size: number, phone: boolean): number {
-  return Math.min(17, Math.max(phone ? 11 : 12, Math.round(size * 0.4)));
-}
-
-const ELLIPSIS = "…";
-const SEP = " / ";
-
-/**
- * "a / b / c": the middle is cut first, then all after the head; the head
- * itself only when `cut`, its name before its tail.
- */
-export function fitChain(names: readonly TabName[], maxW: number, width: (s: string) => number, cut: boolean): string | null {
-  if (names.length === 0 || maxW <= 0) return null;
-  const texts = names.map(tabText);
-  let s = texts.join(SEP);
-  if (width(s) <= maxW) return s;
-  const head = texts[0]!;
-  if (texts.length > 2) {
-    let suffix = "";
-    for (let i = texts.length - 1; i >= 2; i--) {
-      const next = SEP + texts[i] + suffix;
-      if (width(head + SEP + ELLIPSIS + next) > maxW) break;
-      suffix = next;
-    }
-    if (suffix) return head + SEP + ELLIPSIS + suffix;
-  }
-  if (texts.length > 1) {
-    s = `${head}${SEP}${ELLIPSIS}`;
-    if (width(s) <= maxW) return s;
-  }
-  if (!cut) return null;
-  const { name, tail } = names[0]!;
-  const chars = graphemes(name);
-  for (let k = chars.length - 1; k >= 3; k--) {
-    s = chars.slice(0, k).join("") + ELLIPSIS + tail;
-    if (width(s) <= maxW) return s;
-  }
-  return null;
-}
 
 function overlap(a: Box, b: Box): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
@@ -220,7 +128,10 @@ export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: Labe
   const labels: MapLabel[] = [];
   if (!layout.count || !A) return { labels, hidden: 0 };
   const phone = W < PHONE_WIDTH;
-  const F = labelFonts(fonts);
+  const largeFileFont = `400 18px ${fonts.serif}`;
+  const fileFont = `400 15px ${fonts.serif}`;
+  const fileSizeFont = `400 11px ${fonts.sans}`;
+  const standaloneSizeFont = `400 11.5px ${fonts.sans}`;
   const placed: Box[] = [];
   let hidden = 0;
   const hits = (b: Box) => placed.some((p) => overlap(b, p) > 0);
@@ -242,8 +153,8 @@ export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: Labe
     const r = rectOf(layout, s);
     const name = nameOf(s)!;
     const big = area(s) >= A * 0.02;
-    for (const font of big ? [F.lake, F.file] : [F.file]) {
-      const lh = font === F.lake ? 18 : 15;
+    for (const font of big ? [largeFileFont, fileFont] : [fileFont]) {
+      const lh = font === largeFileFont ? 18 : 15;
       let lines: string[] | null = null;
       if (measure(font, name) + 12 <= r.w && r.h >= lh + 8) lines = [name];
       else if (r.h >= lh * 2 + 10) {
@@ -263,9 +174,9 @@ export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: Labe
       if (!lines) continue;
       const v = value(s);
       const figText = v === undefined ? null : formatFigure(v);
-      const fig = figText && r.h >= lines.length * lh + 26 && measure(F.fig, figText) + 10 <= r.w ? figText : null;
+      const fig = figText && r.h >= lines.length * lh + 26 && measure(fileSizeFont, figText) + 10 <= r.w ? figText : null;
       const th = lines.length * lh + (fig ? 14 : 0);
-      const wmax = Math.max(fig ? measure(F.fig, fig) : 0, ...lines.map((t) => measure(font, t)));
+      const wmax = Math.max(fig ? measure(fileSizeFont, fig) : 0, ...lines.map((t) => measure(font, t)));
       const cx = r.x + r.w / 2;
       const topY = r.y + r.h / 2 - th / 2;
       const box = { x: cx - wmax / 2 - 4, y: topY - 2, w: wmax + 8, h: th + 4 };
@@ -273,7 +184,7 @@ export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: Labe
         hidden++;
         break;
       }
-      labels.push({ type: "file", slot: s, lines, font, lineHeight: lh, x: cx, top: topY, fig, figFont: F.fig, box });
+      labels.push({ type: "file", slot: s, lines, font, lineHeight: lh, x: cx, top: topY, fig, figFont: fileSizeFont, box });
       placed.push(box);
       named.add(s);
       break;
@@ -288,14 +199,14 @@ export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: Labe
     if (figures >= maxFigures) break;
     const r = rectOf(layout, s);
     const text = formatFigure(value(s)!);
-    const w = measure(F.sound, text);
+    const w = measure(standaloneSizeFont, text);
     if (w + 8 > r.w || r.h < 17) continue;
     const box = { x: r.x + r.w / 2 - w / 2 - 3, y: r.y + r.h / 2 - 8, w: w + 6, h: 16 };
     if (hits(box)) {
       hidden++;
       continue;
     }
-    labels.push({ type: "figure", slot: s, text, font: F.sound, x: r.x + r.w / 2, y: r.y + r.h / 2 + 4, box });
+    labels.push({ type: "figure", slot: s, text, font: standaloneSizeFont, x: r.x + r.w / 2, y: r.y + r.h / 2 + 4, box });
     placed.push(box);
     figures++;
   }

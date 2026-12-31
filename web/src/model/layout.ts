@@ -1,7 +1,6 @@
 import type { EntityRef, PlaceRule } from "../api/rules.ts";
 import { Kind, type RulesStamp } from "../api/types.ts";
 import { safeText } from "../format/names.ts";
-import { tabName, type TabName } from "./entity.ts";
 
 /** One wire rect: [id, parent_id, depth, kind, group, x, y, w, h, age]; an older server sends no age. */
 export type WireRect =
@@ -199,32 +198,17 @@ export function placeOf(layout: TreemapLayout, id: number): PlaceRule | undefine
   return k === undefined ? undefined : layout.placeRules[k];
 }
 
-/** The name of a node on the map as a tab shows it: the entity text of a place by its label, else its name. */
-export function tabNameOf(layout: TreemapLayout, id: number): TabName | undefined {
-  const named = layout.entities.get(id);
-  if (named) return { name: named.name, tail: "", entity: true };
-  const name = layout.labels.get(id);
-  return name === undefined ? undefined : tabName(name, placeOf(layout, id));
-}
-
-/**
- * Names of the directories a rect shows, as tabs show them: its own, then the further members of its chain.
- * A rect that stands for a named place shows only that name.
- */
-export function chainNames(layout: TreemapLayout, slot: number): TabName[] {
+/** The named place that a rect stands for: its own node, else the outermost named member of its chain. */
+export function entityOfSlot(layout: TreemapLayout, slot: number): EntityRef | undefined {
+  if (slot <= 0 || slot >= layout.count || layout.entities.size === 0) return undefined;
   const id = layout.id[slot]!;
-  if (layout.entities.size > 0) {
-    for (const m of [id, ...(layout.chains.get(id) ?? [])]) {
-      const e = layout.entities.get(m);
-      if (e) return [{ name: e.name, tail: "", entity: true }];
-    }
+  const own = layout.entities.get(id);
+  if (own) return own;
+  for (const m of layout.chains.get(id) ?? []) {
+    const e = layout.entities.get(m);
+    if (e) return e;
   }
-  const names: TabName[] = [];
-  for (const m of [id, ...(layout.chains.get(id) ?? [])]) {
-    const name = tabNameOf(layout, m);
-    if (name !== undefined) names.push(name);
-  }
-  return names;
+  return undefined;
 }
 
 /** The node a rect stands for when it is opened: the deepest member of its chain, or its own id. */

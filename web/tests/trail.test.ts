@@ -192,7 +192,7 @@ describe("the name tag of the selection", () => {
   });
   it("picks a free corner before covering a two-line checkout caption", () => {
     const anchor = { x: 10, y: 20, w: 80, h: 100 };
-    const at = upPosition(anchor, { w: 20, h: 20 }, { w: 800, h: 600 }, [{ slot: 2, box: { ...box, h: 32 } }]);
+    const at = upPosition(anchor, { w: 20, h: 20 }, { w: 800, h: 600 }, [{ slot: 2, type: "tab", full: false, box: { ...box, h: 32 } }]);
     expect(at).toEqual({ x: 66, y: 96, side: "corner" });
   });
   it("stands beside a block with no label", () => {

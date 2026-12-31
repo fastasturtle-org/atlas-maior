@@ -1,7 +1,6 @@
 import { Kind } from "../api/types.ts";
 import type { MapTheme } from "../colors/palette.ts";
-import type { TreemapLayout } from "../model/layout.ts";
-import { entityOfSlot } from "../model/namedlook.ts";
+import { entityOfSlot, type TreemapLayout } from "../model/layout.ts";
 import { regions } from "../model/regions.ts";
 import type { Boxes, Stretch } from "./canvas2d.ts";
 import type { MapLabel } from "./labels.ts";

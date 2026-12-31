@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Kind, type NodeInfo } from "../src/api/types.ts";
-import { fullLabel } from "../src/render/hovertabs.ts";
+import { fullLabel } from "../src/hit/focus.ts";
 import type { MapLabel } from "../src/render/labels.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
@@ -97,7 +97,7 @@ describe("the selection plate", () => {
     const block = { x: 10, y: 80, w: 100, h: 60 };
     const size = { w: 20, h: 20 };
     const surface = { w: 300, h: 200 };
-    const occupied = (x: number) => ({ slot: 1, box: { x, y: block.y, w: 30, h: block.h } });
+    const occupied = (x: number) => ({ slot: 1, type: "tab" as const, full: false, box: { x, y: block.y, w: 30, h: block.h } });
     expect(upPosition(block, size, surface, [occupied(80)])).toMatchObject({ side: "corner", x: 14 });
     expect(upPosition(block, size, surface, [occupied(80), occupied(10)])).toEqual({ side: "above", x: 9, y: 59 });
   });

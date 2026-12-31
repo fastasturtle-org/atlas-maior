@@ -1,22 +1,17 @@
 import type { Controller } from "../app/controller.ts";
 import { formatFigure } from "../format/format.ts";
 import { cutHash, cutMiddle } from "../format/names.ts";
+import type { LabelBox } from "../hit/focus.ts";
 import type { TreemapLayout } from "../model/layout.ts";
 import { visibleMap } from "../model/camera.ts";
 import { trailSteps, widenTarget } from "../model/trail.ts";
+import type { Box } from "../render/labels.ts";
 import type { TreemapRenderer } from "../render/renderer.ts";
 import { anyDeleteRuns, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el } from "./dom.ts";
 import type { NodeSizes } from "./nodesizes.ts";
 import { keyCap } from "./keycap.ts";
-
-export interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
 
 /** Gap between the plate and the block it stands on. */
 const GAP = 1;
@@ -59,7 +54,6 @@ function boxOf(layout: TreemapLayout, slot: number, surface: { w: number; h: num
 
 /** Keep a printed tab, including its checkout name. Only an unlabelled
  * item or a partial file caption needs a second label. */
-type LabelBox = ReturnType<TreemapRenderer["labelBoxes"]>[number];
 export function plateMode(labels: readonly LabelBox[], slot: number): "button" | "outside" {
   return labels.some((l) => l.slot === slot && (l.full || l.type === "tab")) ? "button" : "outside";
 }

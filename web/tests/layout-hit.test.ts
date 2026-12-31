@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { layoutTreemap } from "../mock/layout.ts";
 import { generateTree } from "../mock/tree.ts";
-import { clearSlot, focusSlot, nameAt, nameTargets } from "../src/hit/focus.ts";
+import { focusSlot, isFolderLabel, labelBoxes, nameAt } from "../src/hit/focus.ts";
 import { hitTest } from "../src/hit/hit.ts";
 import type { MapLabel } from "../src/render/labels.ts";
 import { buildLayout, nearestDirSlot, topLevelSlot } from "../src/model/layout.ts";
@@ -148,48 +148,32 @@ describe("focus", () => {
     box: { x: 20, y: 48, w: 20, h: 18 },
   };
 
-  it("finds the folder of a tab or a region name, not of a file name", () => {
-    const targets = nameTargets([tab, region, file], { sx: 1, sy: 1 });
+  it("finds only folders while reserving space for every printed label", () => {
+    const figure: MapLabel = { type: "figure", slot: 4, text: "9 MB", font: "f", x: 70, y: 80, box: { x: 60, y: 72, w: 20, h: 16 } };
+    const boxes = labelBoxes([tab, region, file, figure], { sx: 1, sy: 1 });
+    expect(boxes.map((l) => l.slot)).toEqual([1, 2, 3, 4]);
+    const targets = boxes.filter(isFolderLabel);
     expect(targets.map((t) => t.slot)).toEqual([1, 2]);
     expect(nameAt(targets, 10, 20)).toBe(1);
     expect(nameAt(targets, 160, 60)).toBe(2);
     expect(nameAt(targets, 30, 55)).toBe(-1);
+    expect(nameAt(targets, 70, 80)).toBe(-1);
   });
 
-  it("moves the boxes with a stretched layout and keeps their size", () => {
-    const [t, r] = nameTargets([tab, region], { sx: 2, sy: 0.5 });
-    expect(t!.box).toEqual({ x: 4, y: 8, w: 40, h: 16 });
-    expect(r!.box).toEqual({ x: 290, y: 10, w: 60, h: 40 });
+  it("stretches tab anchors and other label centres while keeping the type at its original size", () => {
+    const boxes = labelBoxes([tab, region, file], { sx: 2, sy: 0.5 });
+    expect(boxes[0]).toEqual({ slot: 1, type: "tab", box: { x: 4, y: 8, w: 40, h: 16 }, full: false });
+    expect(boxes[1]).toEqual({ slot: 2, type: "region", box: { x: 290, y: 10, w: 60, h: 40 }, full: true });
+    expect(boxes[2]!.box).toEqual({ x: 50, y: 19.5, w: 20, h: 18 });
+    const targets = boxes.filter(isFolderLabel);
+    expect(nameAt(targets, 4, 8)).toBe(1);
+    expect(nameAt(targets, 44, 8)).toBe(-1);
+    expect(nameAt(targets, 349, 49)).toBe(2);
+    expect(nameAt(targets, 349, 50)).toBe(-1);
   });
 
   it("takes the folder of a name before the block under it", () => {
     expect(focusSlot(4, 1)).toBe(1);
     expect(focusSlot(4, -1)).toBe(4);
-  });
-
-  it("keeps the folder at level 2 clear, or the top-level block", () => {
-    const tree = buildLayout({
-      scanId: 1,
-      rootId: 0,
-      width: 100,
-      height: 100,
-      truncated: false,
-      rects: [
-        [0, -1, 0, 1, -1, 0, 0, 100, 100],
-        [1, 0, 1, 1, -1, 0, 0, 60, 100],
-        [2, 0, 1, 0, 3, 60, 0, 40, 100],
-        [3, 1, 2, 1, -1, 0, 0, 60, 50],
-        [4, 1, 2, 0, 3, 0, 50, 60, 50],
-        [5, 3, 3, 1, -1, 0, 0, 30, 50],
-        [6, 5, 4, 0, 3, 0, 0, 30, 50],
-      ],
-      labels: {},
-    });
-    expect(clearSlot(tree, tree.slotOf.get(6)!)).toBe(tree.slotOf.get(3));
-    expect(clearSlot(tree, tree.slotOf.get(3)!)).toBe(tree.slotOf.get(3));
-    expect(clearSlot(tree, tree.slotOf.get(4)!)).toBe(tree.slotOf.get(1));
-    expect(clearSlot(tree, tree.slotOf.get(1)!)).toBe(tree.slotOf.get(1));
-    expect(clearSlot(tree, tree.slotOf.get(2)!)).toBe(tree.slotOf.get(2));
-    expect(clearSlot(tree, 0)).toBe(-1);
   });
 });

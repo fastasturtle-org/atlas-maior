@@ -8,13 +8,9 @@ import { chainRows } from "../src/model/chain.ts";
 import { locatorModel, type LocatorModel } from "../src/model/locator.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountLocator } from "../src/views/locator.ts";
-import { chooseHoverTab, fitHoverTab, overlayTabs } from "../src/render/hovertabs.ts";
-import { labelFonts, placeLabels, folderCaption, type TabLabel } from "../src/render/labels.ts";
+import { folderCaption } from "../src/render/labels.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { ENTITY_RULES, entityLayout } from "./helpers.ts";
-
-const fonts = { serif: "serif", sans: "sans" };
-const measure = (font: string, text: string) => [...text].length * Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)![1]!) * 0.55;
 
 const [bazel, checkout, packages] = ENTITY_RULES;
 
@@ -61,31 +57,8 @@ describe("map tabs of entities", () => {
   });
 });
 
-describe("hover tab of the nearest entity", () => {
+describe("hover on a named folder", () => {
   const layout = entityLayout();
-  const walk = (hover: number, shown: number[], fits: Record<number, "full" | "short" | null>, entity: number) =>
-    chooseHoverTab(layout, hover, (s) => shown.includes(s), (s) => fits[s] ?? null, entity);
-
-  it("takes the entity above a shown tab", () => {
-    expect(walk(13, [12], { 7: "full" }, 7)).toEqual({ slot: 7, shown: false, fit: "full" });
-    expect(walk(13, [12], { 7: "short" }, 7)).toEqual({ slot: 7, shown: false, fit: "short" });
-    expect(walk(13, [7, 12], {}, 7)).toEqual({ slot: 7, shown: true });
-  });
-
-  it("walks as before when the entity has no room", () => {
-    expect(walk(13, [12], {}, 7)).toEqual({ slot: 12, shown: true });
-    expect(walk(13, [12], { 7: "full" }, -1)).toEqual({ slot: 12, shown: true });
-  });
-
-  it("fits the entity text in the same limits, and cuts the folder name of a label both first", () => {
-    const folder = { x: 0, y: 0, w: 80, h: 100 };
-    const spec = { names: [{ name: "Bazel output base", tail: "" }], fig: "41 GB", font: "11px f", figFont: "10px g", h: 14, inset: 0 };
-    expect(fitHoverTab(folder, spec, measure, [])).toBeNull();
-    const both = { ...spec, names: [{ name: "DerivedData", tail: " · Xcode build data" }] };
-    const wide = fitHoverTab({ ...folder, w: 400 }, both, measure, [])!;
-    expect(wide.text).toBe("DerivedData · Xcode build data");
-    expect(fitHoverTab({ ...folder, w: 300 }, both, measure, [])).toMatchObject({ text: "D…a · Xcode build data", fit: "short" });
-  });
 
   it("lights the same labelled folder for its title and files even over an unlabelled inner rule", () => {
     const labelled = new Set([1, 7]);

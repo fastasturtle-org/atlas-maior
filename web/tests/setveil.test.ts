@@ -92,6 +92,28 @@ describe("folder captions near a moving outline", () => {
     expect(clips).toHaveLength(2);
     expect(renderer.nameAt(50, 8)).toBe(1);
     expect(renderer.nameAt(50, 40)).toBe(-1);
+    const tab = renderer.labelBoxes().find((l) => l.type === "tab")!;
+    const glow = calls.filter((c) => c.canvas.startsWith("map-band") && c.method === "rect");
+    expect(glow[1]!.args).toEqual([tab.box.x, tab.box.y, tab.box.w, tab.box.h]);
+
+    calls = [];
+    renderer.highlight({ hover: 3, selected: 3, focus: null });
+    expect(calls.some((c) => c.canvas.startsWith("map-band"))).toBe(false);
+  });
+
+  it("keeps the index but clears hit targets when labels are hidden", () => {
+    const { renderer, layout } = draw({}, null);
+    const labels = renderer.mapLabels();
+    const tab = renderer.labelBoxes().find((l) => l.type === "tab")!;
+    const hit = () => renderer.nameAt(tab.box.x + 1, tab.box.y + 1);
+    expect(hit()).toBe(tab.slot);
+    const stats = renderer.draw(layout, palette, { labels: false, colour: "place" });
+    expect(stats.labels).toBe(0);
+    expect(renderer.labelBoxes()).toEqual([]);
+    expect(renderer.mapLabels()).toEqual(labels);
+    expect(hit()).toBe(-1);
+    renderer.draw(layout, palette, { labels: true, colour: "place" });
+    expect(hit()).toBe(tab.slot);
   });
 
   it("restores a title under the pointer unless a persistent selection covers it", () => {

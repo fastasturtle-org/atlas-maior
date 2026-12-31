@@ -1,7 +1,6 @@
-import type { Place, PlaceRule } from "../api/rules.ts";
-import { Kind, type NodeInfo } from "../api/types.ts";
+import type { Place } from "../api/rules.ts";
+import type { NodeInfo } from "../api/types.ts";
 import { displayName, isHashName, nodeName, safeText } from "../format/names.ts";
-import type { TreemapLayout } from "./layout.ts";
 
 /**
  * A place of the rules is an entity: its name is the title of its rule, its
@@ -32,53 +31,6 @@ export function needsCaption(name: string): boolean {
 /** The name of an entity, as the page shows it: the name of a named place, else the rule title; empty for a place of an untitled rule. */
 export function entityName(place: { title: string; untitled?: boolean; entity?: { name: string } }): string {
   return place.entity ? safeText(place.entity.name) : place.untitled ? "" : safeText(place.title);
-}
-
-/** A tab name: `name` may be cut, `tail` (" · <title>" of a label "both") stays whole. */
-export interface TabName {
-  name: string;
-  tail: string;
-  /** The name of a named place: set in its own face, never cut. */
-  entity?: boolean;
-}
-
-export function tabText(t: TabName): string {
-  return t.name + t.tail;
-}
-
-/** The tab name of a folder or file by the label of its place; its own name when it is no place. */
-export function tabName(name: string, place: PlaceRule | undefined): TabName {
-  const plain = { name, tail: "" };
-  if (!place || place.untitled) return plain;
-  switch (place.label) {
-    case "name":
-      return plain;
-    case "title":
-      return { name: entityName(place), tail: "" };
-    case "both":
-      return { name, tail: ` · ${entityName(place)}` };
-    default:
-      return saysLittle(name) ? { name: entityName(place), tail: "" } : plain;
-  }
-}
-
-/** The rect stands for a place: its own node or a member of its chain. */
-export function isPlaceSlot(layout: TreemapLayout, slot: number): boolean {
-  const id = layout.id[slot]!;
-  if (layout.places.has(id)) return true;
-  return (layout.chains.get(id) ?? []).some((m) => layout.places.has(m));
-}
-
-/**
- * The slot of the nearest folder entity at or above a slot on the map, below
- * the shown folder; -1 when there is none. A file place has a name in the path line.
- */
-export function entitySlot(layout: TreemapLayout, slot: number): number {
-  if (layout.places.size === 0) return -1;
-  for (let s = slot; s > 0 && s < layout.count; s = layout.parent[s]!) {
-    if (layout.kind[s] === Kind.Dir && isPlaceSlot(layout, s)) return s;
-  }
-  return -1;
 }
 
 /** The folder name of a place at or above the node (the last part for the scan root); empty when not on the way. */

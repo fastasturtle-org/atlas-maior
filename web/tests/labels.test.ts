@@ -4,23 +4,18 @@ import { makeScenarioServer } from "../mock/scenarios.ts";
 import { generateTree } from "../mock/tree.ts";
 import { regions as regionsOfMap } from "../src/model/regions.ts";
 import { mapIndex } from "../src/model/mapindex.ts";
-import { folderCaption } from "../src/render/labels.ts";
 import { Kind } from "../src/api/types.ts";
 import { buildLayout, type LayoutInput, type TreemapLayout, type WireRect } from "../src/model/layout.ts";
 import {
-  fitChain,
+  folderCaption,
   LABEL_MIN_H,
   LABEL_MIN_W,
-  MIN_LABEL_PX,
   placeLabels,
-  REGION_STEPS,
-  regionFigPx,
-  regionSizes,
-  labelFonts,
   type Box,
   type MapLabel,
 } from "../src/render/labels.ts";
 
+const MIN_LABEL_PX = 10.5;
 const fonts = { serif: "serif", sans: "sans" };
 
 /** A text measure close enough to a real font: 0.55 em per letter. */
@@ -162,88 +157,50 @@ function twoRegions(width: number, height: number, share: number, name = "ult"):
   return buildLayout({ scanId: 1, rootId: 0, width, height, truncated: false, rects, labels, values });
 }
 
-function regionSize(layout: TreemapLayout, slot = 1): number | undefined {
-  const l = placeLabels(layout, measure, fonts).labels.find((x) => x.type === "region" && x.slot === slot);
-  return l?.type === "region" ? l.size : undefined;
+function regionLabel(layout: TreemapLayout, slot = 1) {
+  const label = placeLabels(layout, measure, fonts).labels.find((l) => l.type === "region" && l.slot === slot);
+  if (label?.type !== "region") throw new Error(`Missing region label for slot ${slot}`);
+  return label;
 }
 
 describe("region name sizes", () => {
-  it("has four steps by the share of the sheet on a 1124×852 sheet", () => {
-    expect(regionSizes(0.76, 1124, 852)[0]).toBe(44);
-    expect(regionSizes(0.2, 1124, 852)[0]).toBe(35);
-    expect(regionSizes(0.1, 1124, 852)[0]).toBe(28);
-    expect(regionSizes(0.04, 1124, 852)).toEqual([22]);
-    expect(regionSizes(0.76, 1124, 852)).toEqual([...REGION_STEPS]);
+  it("scales names with the area and keeps the size readable on a phone", () => {
+    const small = regionLabel(twoRegions(366, 640, 0.2));
+    const large = regionLabel(twoRegions(1124, 852, 0.2));
+    expect(small.size).toBeGreaterThanOrEqual(17);
+    expect(fontPx(small.figFont)).toBeGreaterThanOrEqual(12);
+    expect(large.size).toBeGreaterThan(small.size);
+    expect(fontPx(large.figFont)).toBeGreaterThan(fontPx(small.figFont));
   });
 
-  it("scales with the sheet and keeps a phone sheet readable", () => {
-    const big = regionSizes(0.5, 1600, 1100);
-    const phone = regionSizes(0.5, 366, 640);
-    expect(big[0]).toBeGreaterThan(44);
-    expect(phone[0]).toBeLessThan(44);
-    for (const px of phone) expect(px).toBeGreaterThanOrEqual(13);
-    expect(regionSizes(0.5, 100, 100)).toEqual(phone);
+  it("caps the size of names on large regions", () => {
+    const layout = twoRegions(1124, 852, 0.76);
+    expect(regionLabel(layout).size).toBe(31);
+    expect(regionLabel(layout, 2).size).toBe(31);
   });
 
-  it("gives a region of three quarters of the sheet the largest step", () => {
-    expect(regionSize(twoRegions(1124, 852, 0.76))).toBe(31);
-    expect(regionSize(twoRegions(1124, 852, 0.76), 2)).toBe(31);
-  });
-
-  it("takes a smaller step when the name does not fit the region", () => {
-    const size = regionSize(twoRegions(1124, 852, 0.4, "medium-folder-name"));
-    expect(size).toBeDefined();
-    expect(size!).toBeLessThan(44);
+  it("shrinks the name to fit the region", () => {
+    const layout = twoRegions(1124, 852, 0.4, "medium-folder-name-with-more-letters");
+    expect(regionLabel(layout).size).toBeLessThan(31);
   });
 
   it("puts the size next to the name when there is room", () => {
-    const l = placeLabels(twoRegions(1124, 852, 0.76), measure, fonts).labels.find((x) => x.type === "region");
-    expect(l?.type).toBe("region");
-    if (l?.type !== "region") return;
+    const l = regionLabel(twoRegions(1124, 852, 0.76));
     expect(l.figY).toBe(l.y);
     expect(l.figureOffset!).toBeGreaterThan(l.nameOffset!);
     expect(l.figY).toBeLessThanOrEqual(l.box.y + l.box.h);
-    expect(regionFigPx(44, false)).toBeGreaterThan(regionFigPx(22, false));
-    expect(regionFigPx(14, true)).toBeGreaterThanOrEqual(MIN_LABEL_PX);
-  });
-});
-
-describe("fitChain", () => {
-  const width = (s: string) => s.length;
-  const plain = (names: string[]) => names.map((name) => ({ name, tail: "" }));
-
-  it("keeps the whole chain when it fits", () => {
-    expect(fitChain(plain(["a", "b", "c"]), 20, width, false)).toBe("a / b / c");
-  });
-
-  it("cuts the middle first, then all after the head", () => {
-    expect(fitChain(plain(["src", "very-long-name", "lib", "test"]), 20, width, false)).toBe("src / … / lib / test");
-    expect(fitChain(plain(["head", "middle", "tail"]), 15, width, false)).toBe("head / … / tail");
-    expect(fitChain(plain(["head", "middle", "tail"]), 10, width, false)).toBe("head / …");
-  });
-
-  it("cuts the head only when allowed", () => {
-    expect(fitChain(plain(["longname"]), 6, width, false)).toBeNull();
-    expect(fitChain(plain(["longname"]), 6, width, true)).toBe("longn…");
-    expect(fitChain(plain(["lib👩🏽‍💻-cache"]), 7, width, true)).toBe("lib…");
-  });
-
-  it("cuts the name of a head with a tail, never the tail", () => {
-    const both = [{ name: "DerivedData", tail: " · Xcode build data" }];
-    expect(fitChain(both, 40, width, false)).toBe("DerivedData · Xcode build data");
-    expect(fitChain(both, 26, width, true)).toBe("Derive… · Xcode build data");
-    expect(fitChain(both, 20, width, true)).toBeNull();
   });
 });
 
 describe("type", () => {
   it("uses the serif roman for names and the sans for figures, never italic", () => {
-    const f = labelFonts({ serif: "S", sans: "A" });
-    for (const font of [f.region(30), f.tab1, f.tab2, f.lake, f.file]) {
-      expect(font).toMatch(/ S$/);
-      expect(font).not.toMatch(/italic/);
+    const { labels } = placeLabels(mapOf(1124, 852), measure, { serif: "S", sans: "A" });
+    expect(labels.length).toBeGreaterThan(0);
+    for (const l of labels) {
+      expect(l.font).toMatch(l.type === "figure" ? / A$/ : / S$/);
+      expect(l.font).not.toMatch(/italic/);
+      if ("figFont" in l) expect(l.figFont).toMatch(/ A$/);
     }
-    for (const font of [f.fig, f.sound, f.regionFig(14)]) expect(font).toMatch(/ A$/);
   });
 });
 

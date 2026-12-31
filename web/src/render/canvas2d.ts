@@ -1,14 +1,14 @@
 import { Kind } from "../api/types.ts";
 import { span } from "../app/spans.ts";
 import { mixOklab } from "../colors/oklch.ts";
-import { mixHex, type MapTheme, type Palette } from "../colors/palette.ts";
-import { nameAt, nameTargets, type NameTarget } from "../hit/focus.ts";
+import type { MapTheme, Palette } from "../colors/palette.ts";
+import { isFolderLabel, labelBoxes, nameAt, type LabelBox } from "../hit/focus.ts";
 import { glowFolder } from "../model/regions.ts";
 import { paintSeams } from "./seams.ts";
 import type { TreemapLayout } from "../model/layout.ts";
 import type { RemovalView } from "../model/removal.ts";
 import { SetMark } from "../model/setmarks.ts";
-import { labelBoxes } from "./hovertabs.ts";
+import { paintGlow } from "./glow.ts";
 import { placeLabels, type LabelPlan, type MapLabel, type Measure, type RegionLabel } from "./labels.ts";
 import { buildPlan, type DrawPlan } from "./plan.ts";
 import { plateFit, plainLine, PLATE, type PlateLine, type RemovalPlate } from "../model/removal.ts";
@@ -25,7 +25,6 @@ import {
   type Box,
   type Tween,
 } from "./removal.ts";
-import { paintFeather } from "./named.ts";
 import { NO_HIGHLIGHT, type DrawOptions, type DrawStats, type Highlight, type TreemapRenderer } from "./renderer.ts";
 
 /** Step of the set hatch in CSS pixels. */
@@ -247,18 +246,13 @@ export function paintLabels(
         const w = Math.max(l.box.w, l.fig ? ctx.measureText(l.fig).width + 8 : 0);
         plate(l.slot, cx - w / 2, top - 2, w, l.box.h);
       }
-      if (l.entity && !hatched.has(l.slot)) {
-        // A named place across its block: on a plate of paper, as a name on a printed map stands clear of the ground.
-        ctx.fillStyle = theme.paperAlpha(dark ? 0.72 : 0.8);
-        ctx.fillRect(snap(cx - l.box.w / 2), snap(top - 2), snap(l.box.w), snap(l.box.h));
-      }
       ctx.textAlign = "center";
       ctx.font = l.font;
-      ctx.fillStyle = hatched.has(l.slot) || l.entity ? theme.ink(dark ? 0.97 : 0.9) : fileInk(l.slot).name;
+      ctx.fillStyle = hatched.has(l.slot) ? theme.ink(dark ? 0.97 : 0.9) : fileInk(l.slot).name;
       l.lines.forEach((s, i) => ctx.fillText(s, cx, snap(top + l.lineHeight * (i + 1) - 4)));
       if (l.fig) {
         ctx.font = l.figFont;
-        ctx.fillStyle = hatched.has(l.slot) ? plateFigureInk(theme) : l.entity ? theme.ink(dark ? 0.8 : 0.62) : fileInk(l.slot).figure;
+        ctx.fillStyle = hatched.has(l.slot) ? plateFigureInk(theme) : fileInk(l.slot).figure;
         ctx.fillText(l.fig, cx, snap(top + l.lines.length * l.lineHeight + 10));
       }
       drawn++;
@@ -389,8 +383,8 @@ export class Canvas2DRenderer implements TreemapRenderer {
   private tweens = new Map<number, Tween>();
   private wipeFrame = 0;
   private box: Boxes | null = null;
-  private targets: NameTarget[] = [];
-  private drawnLabels: ReturnType<typeof labelBoxes> = [];
+  private folderLabels: LabelBox[] = [];
+  private drawnLabels: LabelBox[] = [];
   private indexLabels: readonly MapLabel[] = [];
   private folders = new Set<number>();
   private width = 0;
@@ -529,7 +523,7 @@ export class Canvas2DRenderer implements TreemapRenderer {
     this.palette = palette;
     this.plan = null;
     this.focusBatches = null;
-    this.targets = [];
+    this.folderLabels = [];
     this.drawnLabels = [];
     const ctx = this.baseCtx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -564,7 +558,7 @@ export class Canvas2DRenderer implements TreemapRenderer {
       const placement = this.labelPlan(layout, palette.map);
       placeMs = placement.ms;
       this.indexLabels = placement.plan.labels;
-      for (const l of this.indexLabels) if (l.type === "region" || l.type === "tab") this.folders.add(l.slot);
+      for (const l of this.indexLabels) if (isFolderLabel(l)) this.folders.add(l.slot);
       const placed = options.labels ? placement : null;
       const setHatch = plan.inSet.length > 0 ? this.hatch(palette.map.setHatch) : null;
       if (setHatch) {
@@ -608,15 +602,15 @@ export class Canvas2DRenderer implements TreemapRenderer {
       if (placed) {
         labels += paintLabels(ctx, layout, placed.plan.labels, palette, plan, s, layer);
         for (const l of placed.plan.labels) if (l.type === "region") regions.push(l);
-        this.targets = nameTargets(placed.plan.labels, s);
         this.drawnLabels = labelBoxes(placed.plan.labels, s);
+        this.folderLabels = this.drawnLabels.filter(isFolderLabel);
       }
     }
     this.paintNames(regions, palette);
     labels += regions.length;
     this.paintRemovalLayer(performance.now());
     this.bandKey = "";
-    this.paintBands();
+    this.paintBand();
     this.drawMarks();
     this.startFade();
     span("draw", start);
@@ -628,7 +622,7 @@ export class Canvas2DRenderer implements TreemapRenderer {
     this.marks = marks;
     // Only the pointer or the tooltip moved: the marks and the tabs stay.
     if (marks.hover === prev.hover && marks.selected === prev.selected && marks.focus === prev.focus) return;
-    this.paintBands();
+    this.paintBand();
     this.drawMarks();
   }
 
@@ -651,7 +645,7 @@ export class Canvas2DRenderer implements TreemapRenderer {
     }
   }
 
-  labelBoxes(): readonly { slot: number; type?: string; box: { x: number; y: number; w: number; h: number }; full?: boolean }[] {
+  labelBoxes(): readonly LabelBox[] {
     return this.drawnLabels;
   }
 
@@ -663,7 +657,7 @@ export class Canvas2DRenderer implements TreemapRenderer {
   }
 
   nameAt(x: number, y: number): number {
-    const slot = nameAt(this.targets, x, y);
+    const slot = nameAt(this.folderLabels, x, y);
     return this.blockedNames.has(slot) ? -1 : slot;
   }
 
@@ -924,17 +918,17 @@ export class Canvas2DRenderer implements TreemapRenderer {
     return pattern;
   }
 
-  private paintBands(): void {
+  private paintBand(): void {
     const { layout, palette, marks } = this;
     if (!layout || !palette) {
       this.band.classList.remove("is-on");
       return;
     }
     const slot = glowFolder(layout, this.folders, marks.hover);
-    const slots = slot > 0 && Math.min(layout.w[slot]!, layout.h[slot]!) >= 24 ? [slot] : [];
-    const key = slots.join();
-    this.band.classList.toggle("is-on", slots.length > 0);
-    if (!slots.length || this.bandKey === key) return;
+    const visible = slot > 0 && Math.min(layout.w[slot]!, layout.h[slot]!) >= 24;
+    this.band.classList.toggle("is-on", visible);
+    const key = String(slot);
+    if (!visible || this.bandKey === key) return;
     this.bandKey = key;
     const start = performance.now();
     const g = context(this.band);
@@ -942,12 +936,9 @@ export class Canvas2DRenderer implements TreemapRenderer {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.band.width, this.band.height);
     g.setTransform(s.ratio, 0, 0, s.ratio, 0, 0);
-    const rects = slots.map((i) => ({ x: layout.x[i]! * s.sx, y: layout.y[i]! * s.sy, w: layout.w[i]! * s.sx, h: layout.h[i]! * s.sy }));
-    // Tags have opaque paper. Region names are already above this layer:
-    // clipping out their bounds cuts a rectangular notch into the glow.
-    const holes = this.drawnLabels.filter((l) => l.type === "tab").map((l) => l.box);
+    const rect = { x: layout.x[slot]! * s.sx, y: layout.y[slot]! * s.sy, w: layout.w[slot]! * s.sx, h: layout.h[slot]! * s.sy };
     const theme = palette.map;
-    paintFeather(g, { wash: theme.scheme === "dark" ? theme.ink(0.35) : theme.paperAlpha(0.68) }, rects, holes, s.ratio);
+    paintGlow(g, rect, this.folderLabels, theme.scheme === "dark" ? theme.ink(0.35) : theme.paperAlpha(0.68), s.ratio);
     this.bandMs = performance.now() - start;
   }
 
@@ -991,7 +982,7 @@ export class Canvas2DRenderer implements TreemapRenderer {
       // outline behind them, including the paper stroke around the ink.
       const bounds = { x: x / s.ratio, y: y / s.ratio, w: w / s.ratio, h: h / s.ratio };
       let clipped = false;
-      for (const tag of this.drawnLabels) {
+      for (const tag of this.folderLabels) {
         if (tag.type !== "tab" || tag.slot === slot || !cutsName(bounds, tag.box)) continue;
         if (!clipped) {
           ctx.save();

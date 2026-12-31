@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { Kind, type NodeInfo } from "../src/api/types.ts";
-import type { Place } from "../src/api/rules.ts";
-import { clearSlot } from "../src/hit/focus.ts";
-import { entityName, entitySlot, placeFolderName, saysLittle, tabName } from "../src/model/entity.ts";
+import type { Place, PlaceRule } from "../src/api/rules.ts";
+import { entityName, placeFolderName, saysLittle } from "../src/model/entity.ts";
 import { subjectLine } from "../src/model/locator.ts";
 import { initialState } from "../src/state/app-state.ts";
-import { buildLayout, chainNames } from "../src/model/layout.ts";
-import { ENTITY_RULES, entityLayout } from "./helpers.ts";
+import { buildLayout, entityOfSlot } from "../src/model/layout.ts";
+import { folderCaption } from "../src/render/labels.ts";
+import { ENTITY_RULES } from "./helpers.ts";
 
 const bazel = ENTITY_RULES[0];
 const checkout = ENTITY_RULES[1];
@@ -26,66 +26,41 @@ describe("names that say little", () => {
   });
 });
 
-describe("tab text by the label of the rule", () => {
-  it("auto: the entity name only for a name that says little", () => {
-    expect(tabName("3f9a0c21d8e4b7aa", bazel)).toEqual({ name: "Bazel output base", tail: "" });
-    expect(tabName("node_modules", packages)).toEqual({ name: "node_modules", tail: "" });
+function caption(name: string, rule: PlaceRule): string {
+  const layout = buildLayout({
+    scanId: 1, rootId: 0, width: 100, height: 100, truncated: false,
+    rects: [[0, -1, 0, 1, -1, 0, 0, 100, 100], [5, 0, 1, 1, -1, 0, 0, 100, 100]],
+    labels: { 5: name, 6: "3f9a0c21d8e4b7aa" },
+    chains: { 5: [6] },
+    places: { stamp: { state: "ready", revision: 1 }, ids: { 6: 0 }, rules: [rule] },
+  });
+  return folderCaption(layout, 1);
+}
+
+describe("folder captions on collapsed chains", () => {
+  it("uses the rule of a chain member only when the folder name says little", () => {
+    expect(caption("3f9a0c21d8e4b7aa", bazel)).toBe("Bazel output base");
+    expect(caption("_bazel_x", bazel)).toBe("_bazel_x");
+    expect(caption("node_modules", { ...packages, label: "title" })).toBe("node_modules");
   });
 
-  it("name, title and both", () => {
-    expect(tabName("a1", checkout)).toEqual({ name: "a1", tail: "" });
-    expect(tabName("node_modules", { ...packages, label: "title" })).toEqual({ name: "Packages of a Node project", tail: "" });
-    expect(tabName("DerivedData", { ...packages, title: "Xcode build data", label: "both" })).toEqual({ name: "DerivedData", tail: " · Xcode build data" });
-    expect(tabName("plain", undefined)).toEqual({ name: "plain", tail: "" });
+  it("escapes hidden characters in a rule title", () => {
+    expect(caption("ab", { ...bazel, title: "A\u202Eb" })).toBe("A¤b");
   });
 
-  it("gives the rule title only as text", () => {
-    expect(tabName("ab", { ...bazel, title: "A‮b" }).name).toBe("A¤b");
-  });
-
-  it("names the places of a chain by their tab text", () => {
+  it("takes the first named place, including the folder itself", () => {
+    const place = (name: string) => ({ name, key: name, total: 1, places: 1 });
     const layout = buildLayout({
-      scanId: 1,
-      rootId: 0,
-      width: 100,
-      height: 100,
-      truncated: false,
-      rects: [[0, -1, 0, 1, -1, 0, 0, 100, 100], [5, 0, 1, 1, -1, 0, 0, 100, 100]],
-      labels: { "0": "r", "5": "_bazel_x", "6": "3f9a0c21d8e4b7aa" },
-      chains: { "5": [6] },
-      places: { stamp: { state: "ready", revision: 1 }, ids: { "6": 0 }, rules: [bazel] },
+      scanId: 1, rootId: 0, width: 100, height: 100, truncated: false,
+      rects: [[0, -1, 0, 1, -1, 0, 0, 100, 100], [5, 0, 1, 1, -1, 0, 0, 50, 100], [8, 0, 1, 1, -1, 50, 0, 50, 100]],
+      labels: { 5: "ab", 8: "cd" },
+      chains: { 5: [6, 7], 8: [9] },
+      entities: { 6: place("A\u202Eb"), 7: place("inner"), 8: place("own"), 9: place("nested") },
     });
-    expect(chainNames(layout, 1).map((t) => t.name)).toEqual(["_bazel_x", "Bazel output base"]);
-    expect(entitySlot(layout, 1)).toBe(1);
-  });
-});
-
-describe("the nearest entity of a slot", () => {
-  const layout = entityLayout();
-
-  it("is the nearest folder place at or above the slot, below the shown folder", () => {
-    expect(entitySlot(layout, 5)).toBe(2); // a.o in the Bazel output base
-    expect(entitySlot(layout, 2)).toBe(2);
-    expect(entitySlot(layout, 10)).toBe(8); // a.js: node_modules, not the checkout
-    expect(entitySlot(layout, 13)).toBe(7); // main.c: the checkout
-    expect(entitySlot(layout, 3)).toBe(-1); // install.bin: no place above
-    expect(entitySlot(layout, 0)).toBe(-1);
-  });
-
-  it("does not give a file the highlight of a folder", () => {
-    expect(entitySlot(layout, 14)).toBe(-1);
-  });
-
-  it("is none on a map without places", () => {
-    expect(entitySlot(entityLayout(false), 5)).toBe(-1);
-  });
-
-  it("is the area the veil keeps clear; else the folder at level 2 as before", () => {
-    expect(clearSlot(layout, 5)).toBe(2);
-    expect(clearSlot(layout, 13)).toBe(7);
-    expect(clearSlot(layout, 3)).toBe(1);
-    expect(clearSlot(entityLayout(false), 13)).toBe(12);
-    expect(clearSlot(entityLayout(false), 5)).toBe(2);
+    expect(entityOfSlot(layout, 0)).toBeUndefined();
+    expect(entityOfSlot(layout, 1)?.name).toBe("A¤b");
+    expect(folderCaption(layout, 1)).toBe("A¤b");
+    expect(folderCaption(layout, 2)).toBe("own");
   });
 });
 
@@ -174,9 +149,9 @@ describe("entities along the hovered path", () => {
 describe("a place of an untitled rule", () => {
   const caches = { rule: "macos/app-cache", title: "App caches (per user)", untitled: true, label: "auto" } as const;
 
-  it("has no entity name: its tab is its folder name, even a name that says little", () => {
+  it("keeps the folder caption even for a short name", () => {
     expect(entityName(caches)).toBe("");
-    expect(tabName("0a1b2c3d-4e5f-6789-abcd-ef0123456789", caches)).toEqual({ name: "0a1b2c3d-4e5f-6789-abcd-ef0123456789", tail: "" });
+    expect(caption("ab", caches)).toBe("ab");
   });
 
   it("shows the folder name without repeating it as a rule of the path", () => {
