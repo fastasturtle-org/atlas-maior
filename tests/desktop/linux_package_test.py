@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from urllib.parse import urlsplit
 
 
@@ -163,9 +164,21 @@ def headless(cli, temp):
     stub = temp / "xdg-open"
     stub.write_text('#!/bin/sh\ncase "$1" in http://127.0.0.1:*/#token=*) : > "$HOME/opened" ;; *) exit 1 ;; esac\n')
     stub.chmod(0o700)
-    run(cli, "serve", "--standalone", "--exit-on-eof", "--", folder, input=b"",
-        env=env | dict(PATH=str(temp), DISPLAY=":unused"), stderr=subprocess.DEVNULL)
-    check((home / "opened").exists(), "Browser handoff failed")
+    # EOF requests immediate shutdown, including cancellation of a pending launcher.
+    # Keep the server alive until the stand-in has received the browser URL.
+    with subprocess.Popen([cli, "serve", "--standalone", "--exit-on-eof", "--", folder],
+                          env=env | dict(PATH=str(temp), DISPLAY=":unused"), stdin=subprocess.PIPE,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as host:
+        try:
+            deadline = time.monotonic() + 10
+            while not (home / "opened").exists() and host.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            check((home / "opened").exists(), "Browser handoff failed")
+            host.stdin.close()
+            check(host.wait(timeout=10) == 0, "Server did not stop after the browser handoff")
+        finally:
+            if host.poll() is None:
+                host.kill()
 
 
 def replaced_folder(cli, temp):
