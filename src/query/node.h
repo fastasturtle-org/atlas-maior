@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,5 +52,10 @@ struct ChildrenPage {
 
 // An absolute path, matched name by name from the root. "." and ".." are resolved as text.
 [[nodiscard]] std::optional<tree::NodeRef> resolve(const tree::Tree& tree, std::string_view path);
+
+// The same lookup in input order, with kNoNode for misses. Searches each
+// parent's children once, keeping only names requested by this batch.
+[[nodiscard]] std::vector<tree::NodeRef> resolve_many(const tree::Tree& tree,
+                                                      std::span<const std::string_view> paths);
 
 }  // namespace maior::query

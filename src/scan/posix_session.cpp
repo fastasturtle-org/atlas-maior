@@ -174,8 +174,8 @@ std::expected<std::vector<std::string>, std::error_code> local_names(std::string
   return names;
 }
 
-std::expected<LocalPort, std::error_code> bind_local(std::string_view space,
-                                                     std::string_view name) {
+std::expected<LocalPort, std::error_code> bind_local(std::string_view space, std::string_view name,
+                                                     bool concurrent) {
   const auto dir = directory(space, true);
   if (!dir) return std::unexpected(dir.error());
   const auto base = *dir + '/' + std::string(name);
@@ -206,8 +206,13 @@ std::expected<LocalPort, std::error_code> bind_local(std::string_view space,
     if (::unlink(stale) != 0) return std::unexpected(last_error());
   }
   Fd fd(::socket(AF_UNIX, SOCK_STREAM, 0));
-  if (fd.get() < 0 || !configure(fd.get()) ||
-      ::bind(fd.get(), reinterpret_cast<const sockaddr*>(&*addr), sizeof(*addr)) != 0)
+  if (fd.get() < 0 || !configure(fd.get())) return std::unexpected(last_error());
+  Fd second;
+  if (concurrent) {
+    second = Fd(::fcntl(fd.get(), F_DUPFD_CLOEXEC, 0));
+    if (second.get() < 0) return std::unexpected(last_error());
+  }
+  if (::bind(fd.get(), reinterpret_cast<const sockaddr*>(&*addr), sizeof(*addr)) != 0)
     return std::unexpected(last_error());
   // bind creates the socket with the process umask. A second opener must never see it
   // before the owner-only permissions and the listener are both in place.
@@ -217,17 +222,20 @@ std::expected<LocalPort, std::error_code> bind_local(std::string_view space,
     ::unlink(pending.c_str());
     return std::unexpected(error);
   }
-  return LocalPort{.endpoint = std::move(fd), .lock = std::move(lock), .path = path};
+  return LocalPort{.endpoint = std::move(fd),
+                   .second = std::move(second),
+                   .lock = std::move(lock),
+                   .path = path};
 }
 
-void listen_local(const LocalPort& port, std::stop_token stop,
+void listen_local(const Fd& endpoint, std::stop_token stop,
                   FunctionRef<std::string(std::string_view)> respond) {
   while (!stop.stop_requested()) {
-    pollfd wait{.fd = port.endpoint.get(), .events = POLLIN};
+    pollfd wait{.fd = endpoint.get(), .events = POLLIN};
     const auto ready = retry_eintr([&] { return ::poll(&wait, 1, 100); });
     if (!ready) return;
     if (*ready == 0) continue;
-    Fd fd(::accept(port.endpoint.get(), nullptr, nullptr));
+    Fd fd(::accept(endpoint.get(), nullptr, nullptr));
     if (fd.get() < 0 || !configure(fd.get()) || !peer(fd.get())) continue;
     Socket socket(fd.get(), stop);
     if (const auto request = socket.receive(kMaxLocalRequest)) {
@@ -237,6 +245,7 @@ void listen_local(const LocalPort& port, std::stop_token stop,
 }
 
 void close_local(LocalPort& port) {
+  port.second = Fd();
   port.endpoint = Fd();
   if (!port.path.empty()) ::unlink(port.path.c_str());
   port.lock = Fd();
@@ -268,9 +277,7 @@ std::expected<LocalAnswer, std::error_code> ask_local(std::string_view space, st
   Socket socket(fd.get(), {});
   if (!socket.send(request, kMaxLocalRequest))
     return std::unexpected(std::make_error_code(std::errc::io_error));
-  auto answer = socket.receive(kMaxLocalAnswer);
-  if (!answer) return std::unexpected(std::make_error_code(std::errc::io_error));
-  identity->body = std::move(*answer);
+  identity->body = socket.receive(kMaxLocalAnswer);
   return std::move(*identity);
 }
 

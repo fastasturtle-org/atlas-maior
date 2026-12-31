@@ -96,11 +96,27 @@ working directory. Use the spelling of the current scan. A parent component
 (`..`) is refused. Links are never expanded into the target of a proposal.
 An invalid item rejects the entire batch.
 
-The session checks the current scan and review revision. A successful batch
-changes the list once and adds one Undo step. The open map sees the new
-revision on its next status check. If another client edited the list, read
-it again before making a new proposal. A failed or interrupted write is
-never replayed automatically.
+The session checks the current scan and review revision. A batch that adds
+items changes the list once and adds one Undo step. A batch that changes
+nothing returns the same revision. The open map sees a new revision on its
+next status check.
+
+The CLI never replays a proposal. Check the outcome before submitting another.
+
+* Success returns the scan ID, the resulting revision and a result for each path.
+* `request_not_sent` means the CLI could not deliver the proposal.
+  `stale_session` means the owner or root changed. A refusal such as
+  `stale_revision` leaves the proposal unapplied. Read the current list
+  before deciding what to propose.
+* `outcome_unknown` (exit 7) means the CLI sent the proposal but received
+  no usable confirmation. The write may already have completed or may still
+  finish. The JSON error includes the original `tree` and `scan_id`. Check
+  `maior set list --tree ID --json` for the revision and the affected paths.
+  A timeout does not cancel the write.
+
+While a local review command is running, `status` and window focus remain
+available. A concurrent `set list` or `set add` can return `review_busy`.
+Wait for the running command to finish and check the list again.
 
 ```json
 {"schema":"maior.set.add/1","tree":"l-0123456789abcdef","root_path":"C:/work/project","review_required":true,"scan_id":17,"revision":43,"results":[{"path":"C:/work/project/build","result":"added"},{"path":"C:/work/project/out","result":"added"}]}
@@ -142,12 +158,13 @@ fields in version 1. Errors include a stable code and readable message.
 | Exit | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Launch, scan or server failure |
+| 1 | Launch, scan or server failure, undelivered request or busy review |
 | 2 | Invalid arguments or ambiguous selection |
 | 3 | No matching local session |
 | 4 | Missing folder or path |
 | 5 | Scan not ready, cancelled or timed out |
 | 6 | Access refused or session changed |
+| 7 | Proposal sent, outcome unknown. Check the review list. |
 
 ## Scan diagnostics
 

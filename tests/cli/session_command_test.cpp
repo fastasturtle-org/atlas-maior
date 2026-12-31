@@ -13,7 +13,10 @@
 #include "cli/review_command.h"
 #include "cli/session.h"
 #include "scan/os.h"
+#include "server/map_server.h"
+#include "server/system.h"
 #include "support/files.h"
+#include "support/mark_commit.h"
 #include "support/temp_dir.h"
 #include "support/wait.h"
 #include "util/json.h"
@@ -33,6 +36,18 @@ struct Fixture {
   Fixture() {
     test::require_test_home();
     test::write_file(data.path() / "a folder/日本.txt", 30);
+  }
+
+  Session mock_session() const {
+    return {.tree = session_tree(root),
+            .root = root,
+            .state = "ready",
+            .scan = 7,
+            .revision = 5,
+            .review = true,
+            .pid = os::process_id(),
+            .started = os::local_start_time(),
+            .instance = std::string(32, 'a')};
   }
 };
 
@@ -126,30 +141,24 @@ TEST_CASE("set add accepts 1000 paths and rejects 1001 before session lookup",
 
 TEST_CASE("the CLI limits set add JSON before adding the session prefix", "[proposal-limits]") {
   const Fixture f;
-  const Session session{.tree = session_tree(f.root),
-                        .root = f.root,
-                        .state = "ready",
-                        .scan = 7,
-                        .revision = 5,
-                        .review = true,
-                        .pid = os::process_id(),
-                        .started = os::local_start_time(),
-                        .instance = std::string(32, 'a')};
+  const Session session = f.mock_session();
   auto port = os::bind_local(session_space(), session.tree);
   REQUIRE(port);
+  constexpr std::string_view empty = R"({"op":"set.add","scan_id":7,"revision":5,"paths":[""]})";
+  std::vector<std::string> paths{session.root + "/"};
+  paths.front().resize(1'000'000 - empty.size(), 'x');
+  JsonWriter path;
+  path.string(paths.front());
+  const auto answer =
+      R"({"scan_id":7,"revision":6,"results":[{"path":)" + path.text() + R"(,"result":"added"}]})";
   std::vector<std::size_t> received;
   {
     std::jthread listener([&](std::stop_token stop) {
-      os::listen_local(*port, stop, [&](std::string_view request) {
-        if (request.ends_with(R"({"op":"set.list"})"))
-          return std::string(R"({"scan_id":7,"revision":5})");
+      os::listen_local(port->endpoint, stop, [&](std::string_view request) {
         received.push_back(request.size());
-        return std::string(R"({"scan_id":7,"revision":6,"results":[]})");
+        return answer;
       });
     });
-    constexpr std::string_view empty = R"({"op":"set.add","scan_id":7,"revision":5,"paths":[""]})";
-    std::vector<std::string> paths{session.root + "/"};
-    paths.front().resize(1'000'000 - empty.size(), 'x');
     REQUIRE(review_command(session, paths, true));
     paths.front() += 'y';
     const auto rejected = review_command(session, paths, true);
@@ -158,6 +167,111 @@ TEST_CASE("the CLI limits set add JSON before adding the session prefix", "[prop
   }
   os::close_local(*port);
   CHECK(received == std::vector<std::size_t>{1'000'000 + 32 + 1});
+}
+
+TEST_CASE("a lost set add reply leaves one pending commit while status and focus work") {
+  const Fixture f;
+  const auto tree = session_tree(f.root);
+  auto map = server::MapServer::start({.root = f.root,
+                                       .scan = server::disk_scanner(2),
+                                       .token = "test",
+                                       .agent_review_enabled = true});
+  REQUIRE(map);
+  auto& service = (*map)->service();
+  service.wait_until_idle();
+  auto port = os::bind_local(session_space(), tree, true);
+  REQUIRE(port);
+  SessionOwner owner(std::move(*port), f.root, "desktop", os::identity_of(f.root).value());
+  SECTION("failure to start the second listener releases the first and both endpoints") {
+    int calls = 0;
+    const WorkerLauncher launch = [&](WorkerTask task) {
+      if (++calls == 2) return std::jthread{};
+      return std::jthread(std::move(task));
+    };
+    REQUIRE_FALSE(owner.start(**map, launch));
+    CHECK(calls == 2);
+    auto other = os::bind_local(session_space(), tree, true);
+    REQUIRE(other);
+    os::close_local(*other);
+  }
+  SECTION("the server can commit after the client's real receive deadline") {
+    REQUIRE(owner.start(**map));
+    const auto session = read_session(tree);
+    REQUIRE(session);
+    REQUIRE(session->revision);
+    const auto before = *session->revision;
+    {
+      const auto blocked = server::MarkCommitTest::hold_publication(service);
+      const auto lost =
+          command({"set", "add", "--tree", tree, "--json", "--", f.root + "/a folder"}, 7);
+      JsonFields fields(&lost);
+      CHECK(fields.text("schema") == "maior.set.add/1");
+      CHECK(fields.text("error") == "outcome_unknown");
+      CHECK(fields.text("tree") == tree);
+      CHECK(fields.count("scan_id") == session->scan);
+      CHECK(fields.text("message").contains("maior set list --tree " + tree));
+      const auto busy = command({"set", "list", "--tree", tree, "--json"}, 1);
+      CHECK(JsonFields(&busy).text("error") == "review_busy");
+      const auto live = reuse_session(f.root, true);
+      REQUIRE(live);
+      CHECK(live->revision == before);
+      CHECK(live->instance == session->instance);
+    }
+    owner.stop();
+    const auto committed = service.delete_set(false);
+    REQUIRE(committed);
+    REQUIRE(committed->members.size() == 1);
+    CHECK(committed->members.front().path == f.root + "/a folder");
+    CHECK(committed->revision == before + 1);
+    REQUIRE(service.undo_set(before + 1));
+    CHECK(service.delete_set(false)->members.empty());
+    CHECK_FALSE(service.undo_set(before + 2));
+  }
+}
+
+TEST_CASE("set add distinguishes no delivery, wrong peer, refusal and an incomplete answer") {
+  const Fixture f;
+  const auto session = f.mock_session();
+  const std::vector<std::string> paths{f.root + "/a folder"};
+  const auto unsent = review_command(session, paths, true);
+  REQUIRE_FALSE(unsent);
+  CHECK(unsent.error().error == "request_not_sent");
+  auto port = os::bind_local(session_space(), session.tree);
+  REQUIRE(port);
+  std::vector<std::string> received;
+  {
+    std::jthread listener([&](std::stop_token stop) {
+      os::listen_local(port->endpoint, stop, [&](std::string_view request) {
+        received.emplace_back(request);
+        if (request.ends_with(R"({"op":"set.list"})"))
+          return std::string(R"({"scan_id":7,"revision":5})");
+        if (received.size() == 1) return std::string{};
+        if (received.size() == 2) return std::string(R"({"scan_id":7,"revision":6,"results":[]})");
+        return std::string(R"({"error":"stale_revision","message":"Changed."})");
+      });
+    });
+    auto stale = session;
+    ++stale.started;
+    const auto rejected = review_command(stale, paths, true);
+    REQUIRE_FALSE(rejected);
+    CHECK(rejected.error().error == "stale_session");
+    for (bool json : {true, false}) {
+      const auto lost = review_command(session, paths, json);
+      REQUIRE_FALSE(lost);
+      CHECK(lost.error().error == "outcome_unknown");
+      CHECK(lost.error().code == 7);
+    }
+    auto older = session;
+    older.revision.reset();
+    const auto conflict = review_command(older, paths, true);
+    REQUIRE_FALSE(conflict);
+    CHECK(conflict.error().error == "stale_revision");
+  }
+  os::close_local(*port);
+  REQUIRE(received.size() == 4);
+  CHECK(received[0] == received[1]);
+  CHECK(received[2].ends_with(R"({"op":"set.list"})"));
+  CHECK(received[3] == received[0]);
 }
 
 TEST_CASE("session status never scans and command errors are one JSON object") {
@@ -207,7 +321,9 @@ TEST_CASE("desktop session is reused and focused without returning its URL or re
   REQUIRE(answer.ok());
   auto stale = *now;
   stale.instance.assign(32, 'f');
-  CHECK_FALSE(send_session(stale, "focus"));
+  const auto outdated = send_session(stale, "focus");
+  REQUIRE_FALSE(outdated);
+  CHECK(outdated.error().error == "stale_session");
   CHECK_FALSE(send_session(*now, "delete"));
   CHECK_FALSE(send_session(*now, "confirm"));
   CHECK_FALSE(send_session(*now, "GET /api/v1/status"));

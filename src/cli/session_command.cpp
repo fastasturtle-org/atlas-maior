@@ -36,6 +36,7 @@ constexpr std::string_view kHelp =
     "its window. --wait waits for the scan (default timeout 300 s).\n"
     "Status lists the current user's local sessions. It starts no scan.\n"
     "Set adds paths as one review. Use --tree when several roots match.\n"
+    "If set add exits 7, check set list before proposing again.\n"
     "Only a person can confirm removal in the app.\n";
 
 struct Options {
@@ -212,6 +213,10 @@ int report(std::string_view command, bool json, const SessionError& problem) {
     writer.string(problem.error);
     writer.key("message");
     writer.string(problem.message);
+    if (problem.tree) {
+      writer.key("tree");
+      writer.string(*problem.tree);
+    }
     if (problem.path) {
       writer.key("path");
       writer.string(*problem.path);

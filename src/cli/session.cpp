@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <format>
+#include <future>
 #include <utility>
 
 #include "api/access.h"
@@ -162,7 +163,8 @@ SessionResult<Session> probe_session(std::string_view tree, bool listing) {
   // omit that reply. Explicit lookups and all other verification failures
   // still reject the session.
   if (listing && reply->body == kStale) return no_session();
-  const auto json = parse_json(reply->body);
+  if (!reply->body) return unsafe_session();
+  const auto json = parse_json(*reply->body);
   if (!json) return unsafe_session();
   JsonFields fields(&*json);
   Session session{.tree = fields.text("tree"),
@@ -213,9 +215,12 @@ SessionResult<std::string> send_session(const Session& session, std::string_view
   if (space.empty() || !valid_session_tree(session.tree)) return unsafe_session();
   const auto payload = std::format("{}\n{}", session.instance, request);
   auto reply = os::ask_local(space, session.tree, payload, session.pid, session.started);
+  if (!reply && reply.error() != std::errc::no_such_process)
+    return problem(1, "request_not_sent", "Could not send the request to the local session.");
   if (!reply || reply->body == kStale)
     return problem(6, "stale_session", "The local session changed. Check its status again.");
-  return std::move(reply->body);
+  if (!reply->body) return problem(1, "no_reply", "The local session did not reply.");
+  return std::move(*reply->body);
 }
 
 SessionResult<Session> reuse_session(std::string_view root, bool focus) {
@@ -245,25 +250,43 @@ SessionOwner::SessionOwner(os::LocalPort port, std::string root, std::string mod
 
 SessionOwner::~SessionOwner() { stop(); }
 
-bool SessionOwner::start(server::MapServer& server) {
-  if (session_.mode == "desktop" && !desktop_event("ready", session_, server.url())) return false;
-  listener_ = std::jthread([this, &server](std::stop_token stop) {
-    os::listen_local(port_, stop, [&](std::string_view request) {
-      try {
-        return answer(server, request, stop);
-      } catch (...) {
-        return std::string(kStale);
-      }
+bool SessionOwner::start(server::MapServer& server, const WorkerLauncher& launch) {
+  if (port_.second.get() == -1) return false;
+  // Neither listener may dispatch (or emit focus) before both are running
+  // and the desktop has received its ready event.
+  std::promise<bool> started;
+  const auto ready = started.get_future().share();
+  const auto listen = [&](const Fd& endpoint) {
+    return start_worker(launch, [this, &server, &endpoint, ready](std::stop_token stop) {
+      if (!ready.get()) return;
+      os::listen_local(endpoint, stop, [&](std::string_view request) {
+        try {
+          return answer(server, request, stop);
+        } catch (...) {
+          // A failure formatting the reply can happen after publication.
+          return std::string{};
+        }
+      });
     });
-  });
-  return true;
+  };
+  bool ok = false;
+  try {
+    listener_ = listen(port_.endpoint);
+    second_ = listen(port_.second);
+    ok = session_.mode != "desktop" || desktop_event("ready", session_, server.url());
+  } catch (...) {
+    // The first worker may already be waiting for the second.
+  }
+  started.set_value(ok);
+  if (!ok) stop();
+  return ok;
 }
 
 void SessionOwner::stop() {
-  if (listener_.joinable()) {
-    listener_.request_stop();
-    listener_.join();
-  }
+  listener_.request_stop();
+  second_.request_stop();
+  if (listener_.joinable()) listener_.join();
+  if (second_.joinable()) second_.join();
   if (port_.endpoint.get() != -1) os::close_local(port_);
 }
 
@@ -273,9 +296,10 @@ std::string SessionOwner::answer(server::MapServer& server, std::string_view req
   if (request == kProbe) {
     server.note_client();
     const auto status = server.service().status();
-    update(session_, status);
-    session_.review = status.review_enabled && server.service().agent_review_enabled();
-    return describe(session_);
+    auto snapshot = session_;
+    update(snapshot, status);
+    snapshot.review = status.review_enabled && server.service().agent_review_enabled();
+    return describe(snapshot);
   }
   const auto newline = request.find('\n');
   if (newline == request.npos || request.substr(0, newline) != session_.instance)
@@ -292,7 +316,13 @@ std::string SessionOwner::answer(server::MapServer& server, std::string_view req
     }
     return std::string(kOk);
   }
-  if (request.starts_with('{')) return server::agent_review(server.service(), request);
+  if (request.starts_with('{')) {
+    // A second review could wait on the first one's draft and block status
+    // and focus again. Refuse it before it reaches the service.
+    const std::unique_lock lock(review_, std::try_to_lock);
+    if (!lock) return R"({"error":"review_busy","message":"Another review is in progress."})";
+    return server::agent_review(server.service(), request);
+  }
   return std::string(kStale);
 }
 

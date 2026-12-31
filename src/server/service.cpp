@@ -904,12 +904,11 @@ std::optional<api::DeleteRefusal> Service::addable(
 }
 
 bool Service::overlaps_paused(const tree::Tree& tree, const removal::DeleteSet& set,
-                              std::string_view path, bool include_self) {
+                              std::string_view path, std::optional<tree::NodeRef> self) {
   return std::ranges::any_of(set.members(), [&](const removal::SetMember& member) {
-    const bool overlaps = (include_self && member.path == path) ||
-                          removal::is_inside(path, member.path) ||
-                          removal::is_inside(member.path, path);
-    if (!overlaps) return false;
+    if (member.path == path) return self && !member.matches_kind(tree.is_dir(*self));
+    if (!removal::is_inside(path, member.path) && !removal::is_inside(member.path, path))
+      return false;
     const auto node = query::resolve(tree, member.path);
     return node && !member.matches_kind(tree.is_dir(*node));
   });
@@ -925,13 +924,23 @@ std::expected<api::SetView, api::DeleteRefusal> Service::delete_set(bool check) 
   const auto scan = ready();
   const tree::Tree* tree = scan ? scan->tree.get() : nullptr;
   if (scan) view.scan_id = scan->id;
-  const auto node_of = [&](const std::string& path) {
-    return tree ? query::resolve(*tree, path).value_or(tree::kNoNode) : tree::kNoNode;
-  };
+  // Resolve together before moving any paths out of the copy. Consume each
+  // member followed by its exclusions in the same order below.
+  std::vector<tree::NodeRef> nodes;
+  if (tree) {
+    std::vector<std::string_view> paths;
+    for (const auto& member : copy->members) {
+      paths.push_back(member.path);
+      for (const auto& kept : member.kept) paths.push_back(kept.path);
+    }
+    nodes = query::resolve_many(*tree, paths);
+  }
+  std::size_t next = 0;
+  const auto next_node = [&] { return tree ? nodes.at(next++) : tree::kNoNode; };
   std::vector<os::FileIdentity> protected_ids;
   if (check && tree) protected_ids = removal::protected_identities(places_);
   for (removal::SetMember& member : copy->members) {
-    api::SetMember shown{.entry = member.entry, .path = member.path, .node = node_of(member.path)};
+    api::SetMember shown{.entry = member.entry, .path = member.path, .node = next_node()};
     shown.owner_reviewed = member.drive_review.has_value();
     if (member.drive_review && shown.node != tree::kNoNode &&
         (tree->path(shown.node) != member.path ||
@@ -960,7 +969,7 @@ std::expected<api::SetView, api::DeleteRefusal> Service::delete_set(bool check) 
     counted.reserve(member.kept.size());
     for (removal::KeptPlace& kept : member.kept) {
       api::SetKept item{.entry = kept.entry, .path = std::move(kept.path)};
-      item.node = node_of(item.path);
+      item.node = next_node();
       if (shown.node != tree::kNoNode) {
         counted.push_back(item.node);
         item.unsure = unsure_kept(*tree, shown.node, shown.path, item.path);
@@ -1033,7 +1042,7 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::mark(std::uint64_t 
   const auto existing = std::ranges::find(set.members(), path, &removal::SetMember::path);
   const bool member = existing != set.members().end();
   const bool resume = member && !existing->matches_kind(tree.is_dir(node));
-  if (overlaps_paused(tree, set, path, false))
+  if (overlaps_paused(tree, set, path, std::nullopt))
     return refuse(DeleteError::changed, "review the paused mark in To delete first");
   std::optional<os::DriveReview> reviewed;
   if (intent == MarkIntent::reviewed_owner) {
@@ -1076,7 +1085,7 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::keep_in_set(std::ui
   if (!draft) return std::unexpected(draft.error());
   const auto& tree = *draft->scan()->tree;
   const auto path = tree.path(node);
-  if (overlaps_paused(tree, draft->set(), path, true))
+  if (overlaps_paused(tree, draft->set(), path, node))
     return refuse(DeleteError::changed, "review the paused mark in To delete first");
   const auto edit = draft->set().keep(path);
   if (!edit) return refuse(DeleteError::not_in_set, "the item is not inside a marked item");

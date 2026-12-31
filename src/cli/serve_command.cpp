@@ -103,7 +103,7 @@ int run_serve(const ServeArgs& args) {
         return 1;
       }
     } else {
-      auto port = os::bind_local(space, session_tree(path));
+      auto port = os::bind_local(space, session_tree(path), true);
       if (!port) {
         if (port.error() == std::errc::address_in_use) {
           // On Unix a competing owner can have its lock just before bind().
@@ -215,7 +215,7 @@ int run_serve(const ServeArgs& args) {
     os::stop_at_input_end();
   }
   if (session && !session->start(**server)) {
-    std::print(stderr, "maior: the desktop closed its startup pipe\n");
+    std::print(stderr, "maior: could not start the local session\n");
     return 1;
   }
   std::jthread idle;

@@ -342,6 +342,7 @@ void ignore_broken_pipe();
 // Local control uses a socket or named pipe owned by this user, never a browser token.
 struct LocalPort {
   Fd endpoint;
+  Fd second;
   Fd lock;
   std::string path;
 };
@@ -349,7 +350,9 @@ struct LocalPort {
 struct LocalAnswer {
   int pid = 0;
   std::uint64_t started = 0;
-  std::string body;
+  // An error from ask_local means no complete frame was sent. A verified
+  // peer with no answer may still finish the request.
+  std::optional<std::string> body;
 };
 
 [[nodiscard]] bool desktop_pipes();
@@ -358,8 +361,9 @@ struct LocalAnswer {
 [[nodiscard]] std::expected<std::vector<std::string>, std::error_code> local_names(
     std::string_view space);
 [[nodiscard]] std::expected<LocalPort, std::error_code> bind_local(std::string_view space,
-                                                                   std::string_view name);
-void listen_local(const LocalPort& port, std::stop_token stop,
+                                                                   std::string_view name,
+                                                                   bool concurrent = false);
+void listen_local(const Fd& endpoint, std::stop_token stop,
                   FunctionRef<std::string(std::string_view)> respond);
 void close_local(LocalPort& port);
 [[nodiscard]] std::expected<LocalAnswer, std::error_code> ask_local(

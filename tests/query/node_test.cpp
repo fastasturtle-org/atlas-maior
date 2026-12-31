@@ -110,5 +110,31 @@ TEST_CASE("a path resolves name by name") {
   CHECK_FALSE(resolve(tree, ""));
 }
 
+TEST_CASE("batch resolution agrees with individual lookups for mixed depths and misses") {
+  const tree::Tree tree = test::sample_tree();
+  const std::vector<std::string_view> paths{"/r/a/y",
+                                            "/r",
+                                            "/r/a/empty",
+                                            "/r/./a/../a/empty",
+                                            "//r//a",
+                                            "/r/a/x/deeper",
+                                            "/r/a/missing",
+                                            "/rr/a",
+                                            "/r/z",
+                                            "r/a",
+                                            "",
+                                            "/r/b",
+                                            "/r/a/y",
+                                            "/r/A/y"};
+  const auto found = resolve_many(tree, paths);
+  REQUIRE(found.size() == paths.size());
+  for (std::size_t i = 0; i < paths.size(); ++i) {
+    INFO(paths[i]);
+    CHECK(found[i] == resolve(tree, paths[i]).value_or(tree::kNoNode));
+  }
+  CHECK(resolve_many(tree, {}).empty());
+  CHECK(resolve_many(tree, std::span(paths).first(1)) == std::vector<NodeRef>{found.front()});
+}
+
 }  // namespace
 }  // namespace maior::query

@@ -107,8 +107,9 @@ class Pipe final : public LocalWire {
       if (waited != WAIT_TIMEOUT) break;
     }
     ::CancelIoEx(pipe_, &operation);
-    (void)::GetOverlappedResult(pipe_, &operation, &count, TRUE);
-    return false;
+    // A write can complete just before cancellation. Count those bytes too,
+    // so a sent request cannot be reported as a failed send.
+    return ::GetOverlappedResult(pipe_, &operation, &count, TRUE) != 0;
   }
 
   bool transfer(char* buffer, std::size_t size, bool writing) override {
@@ -177,8 +178,8 @@ std::expected<std::vector<std::string>, std::error_code> local_names(std::string
   return names;
 }
 
-std::expected<LocalPort, std::error_code> bind_local(std::string_view space,
-                                                     std::string_view name) {
+std::expected<LocalPort, std::error_code> bind_local(std::string_view space, std::string_view name,
+                                                     bool concurrent) {
   if (owner().empty()) return std::unexpected(std::make_error_code(std::errc::permission_denied));
   const auto acl = std::format(L"O:{}D:P(A;;GA;;;{})", owner(), owner());
   PSECURITY_DESCRIPTOR descriptor = nullptr;
@@ -188,24 +189,29 @@ std::expected<LocalPort, std::error_code> bind_local(std::string_view space,
   SECURITY_ATTRIBUTES security{.nLength = sizeof(SECURITY_ATTRIBUTES),
                                .lpSecurityDescriptor = descriptor,
                                .bInheritHandle = FALSE};
-  const HANDLE raw = ::CreateNamedPipeW(
-      address(space, name).c_str(),
-      PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
-      PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 16 * 1024,
-      16 * 1024, 100, &security);
+  const auto path = address(space, name);
+  const auto create = [&](DWORD flags) {
+    return own(::CreateNamedPipeW(
+        path.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | flags,
+        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+        concurrent ? 2 : 1, 16 * 1024, 16 * 1024, 100, &security));
+  };
+  LocalPort port{.endpoint = create(FILE_FLAG_FIRST_PIPE_INSTANCE)};
+  if (concurrent && port.endpoint.get() != -1) port.second = create(0);
   const DWORD error = ::GetLastError();
   ::LocalFree(descriptor);
-  if (raw == INVALID_HANDLE_VALUE) {
+  if (port.endpoint.get() == -1) {
     if (error == ERROR_ACCESS_DENIED || error == ERROR_PIPE_BUSY)
       return std::unexpected(std::make_error_code(std::errc::address_in_use));
     return std::unexpected(win::win_error(error));
   }
-  return LocalPort{.endpoint = own(raw)};
+  if (concurrent && port.second.get() == -1) return std::unexpected(win::win_error(error));
+  return port;
 }
 
-void listen_local(const LocalPort& port, std::stop_token stop,
+void listen_local(const Fd& endpoint, std::stop_token stop,
                   FunctionRef<std::string(std::string_view)> respond) {
-  const HANDLE handle = handle_of(port.endpoint);
+  const HANDLE handle = handle_of(endpoint);
   while (!stop.stop_requested()) {
     Pipe pipe(handle, stop);
     if (pipe.accept() && peer(handle, true)) {
@@ -219,7 +225,10 @@ void listen_local(const LocalPort& port, std::stop_token stop,
   }
 }
 
-void close_local(LocalPort& port) { port.endpoint = Fd(); }
+void close_local(LocalPort& port) {
+  port.second = Fd();
+  port.endpoint = Fd();
+}
 
 std::expected<LocalAnswer, std::error_code> ask_local(std::string_view space, std::string_view name,
                                                       std::string_view request, int expected_pid,
@@ -248,10 +257,8 @@ std::expected<LocalAnswer, std::error_code> ask_local(std::string_view space, st
   Pipe pipe(handle, {});
   if (!pipe.send(request, kMaxLocalRequest))
     return std::unexpected(std::make_error_code(std::errc::io_error));
-  auto answer = pipe.receive(kMaxLocalAnswer);
-  if (!answer) return std::unexpected(std::make_error_code(std::errc::io_error));
-  (void)pipe.acknowledge();
-  identity->body = std::move(*answer);
+  identity->body = pipe.receive(kMaxLocalAnswer);
+  if (identity->body) (void)pipe.acknowledge();
   return std::move(*identity);
 }
 

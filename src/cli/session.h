@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "scan/os.h"
+#include "util/worker.h"
 
 namespace maior {
 class JsonWriter;
@@ -43,6 +45,7 @@ struct SessionError {
   std::string message;
   std::optional<std::string> path = std::nullopt;
   std::optional<std::uint64_t> scan = std::nullopt;
+  std::optional<std::string> tree = std::nullopt;
 };
 
 template <class T>
@@ -67,16 +70,18 @@ class SessionOwner {
   SessionOwner& operator=(const SessionOwner&) = delete;
   ~SessionOwner();
 
-  [[nodiscard]] bool start(server::MapServer& server);
+  [[nodiscard]] bool start(server::MapServer& server, const WorkerLauncher& launch = {});
   void stop();
 
  private:
   std::string answer(server::MapServer& server, std::string_view request, std::stop_token stop);
 
   os::LocalPort port_;
-  Session session_;
+  const Session session_;
   os::FileIdentity identity_;
+  std::mutex review_;
   std::jthread listener_;
+  std::jthread second_;
 };
 
 }  // namespace cli

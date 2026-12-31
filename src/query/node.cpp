@@ -2,9 +2,12 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "util/path_root.h"
@@ -121,6 +124,40 @@ std::optional<NodeRef> resolve(const Tree& tree, std::string_view path) {
     current = *found;
   }
   return current;
+}
+
+std::vector<NodeRef> resolve_many(const Tree& tree, std::span<const std::string_view> paths) {
+  if (paths.size() == 1) return {resolve(tree, paths.front()).value_or(tree::kNoNode)};
+  std::vector<NodeRef> nodes(paths.size(), tree::kNoNode);
+  if (tree.empty()) return nodes;
+  std::vector<std::vector<std::string_view>> parts(paths.size());
+  std::vector<std::size_t> pending;
+  for (std::size_t i = 0; i < paths.size(); ++i) {
+    auto below = parts_below(tree.name(tree::kRoot), paths[i]);
+    if (!below) continue;
+    nodes[i] = tree::kRoot;
+    if (below->empty()) continue;
+    parts[i] = std::move(*below);
+    pending.push_back(i);
+  }
+  for (std::size_t depth = 0; !pending.empty(); ++depth) {
+    std::map<NodeRef, std::unordered_map<std::string_view, NodeRef>> groups;
+    for (const auto i : pending) groups[nodes[i]].try_emplace(parts[i][depth]);
+    for (auto& [parent, names] : groups) {
+      auto missing = names.size();
+      for (const auto child : tree.children(parent)) {
+        const auto match = names.find(tree.name(child));
+        if (match == names.end() || match->second != tree::kNoNode) continue;
+        match->second = child;
+        if (--missing == 0) break;
+      }
+    }
+    std::erase_if(pending, [&](std::size_t i) {
+      nodes[i] = groups.at(nodes[i]).at(parts[i][depth]);
+      return nodes[i] == tree::kNoNode || parts[i].size() == depth + 1;
+    });
+  }
+  return nodes;
 }
 
 }  // namespace maior::query

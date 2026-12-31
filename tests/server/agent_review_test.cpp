@@ -19,29 +19,12 @@
 #include "support/delete_fakes.h"
 #include "support/files.h"
 #include "support/json_body.h"
+#include "support/mark_commit.h"
 #include "support/temp_dir.h"
 #include "util/json.h"
 #include "util/path_root.h"
 
 namespace maior::server {
-
-// Synchronize with the actual publication point without sleeping in production code.
-struct MarkCommitTest {
-  static bool publishing(Service& service) {
-    const std::unique_lock lock(service.publication_, std::try_to_lock);
-    return !lock.owns_lock();
-  }
-
-  static auto begin(Service& service, std::uint64_t revision, std::uint64_t scan,
-                    tree::NodeRef node) {
-    return service.begin_marks(revision, Service::MarkTarget{scan, node});
-  }
-
-  static auto commit(Service& service, Service::MarkEdit& draft) {
-    return service.commit_marks(draft);
-  }
-};
-
 namespace {
 
 namespace fs = std::filesystem;
@@ -220,6 +203,55 @@ TEST_CASE("the proposal parser enforces both batch size limits", "[proposal-limi
   paths.push_back(env.path("out"));
   CHECK(code(env.propose(paths, revision, stale)) == "bad_request");
   CHECK(env.revision() == revision);
+}
+
+TEST_CASE("a full batch of siblings checks exact spelling and commits as one edit") {
+  Env env;
+  std::vector<std::string> paths;
+  for (std::size_t i = 0; i < kMaxProposalPaths; ++i) {
+    const auto path = std::format("wide/file-{:04}", i);
+    test::write_text(env.root / path, "test");
+    paths.push_back(env.path(path));
+  }
+  auto& service = env.start();
+  const auto before = env.revision();
+  // Two renames work on case-insensitive volumes as well. A stat by the
+  // old spelling can still succeed with unchanged identity and metadata.
+  const auto renamed = env.root / "wide/FILE-0999";
+  fs::rename(paths.back(), env.home / "aside");
+  fs::rename(env.home / "aside", renamed);
+  const auto rejected = env.propose(paths);
+  CHECK(code(rejected) == "changed");
+  CHECK(JsonFields(&rejected).text("path") == paths.back());
+  CHECK(env.revision() == before);
+  CHECK(service.delete_set(false)->members.empty());
+  fs::rename(renamed, env.home / "aside");
+  fs::rename(env.home / "aside", paths.back());
+  const auto added = env.propose(paths);
+  CHECK(results(added) == std::vector<std::string>(paths.size(), "added"));
+  CHECK(env.revision() == before + 1);
+  CHECK(service.delete_set(false)->present == paths.size());
+  REQUIRE(service.undo_set(before + 1));
+  CHECK(service.delete_set(false)->members.empty());
+}
+
+TEST_CASE("exact names are checked independently for shared ancestors and different parents") {
+  Env env;
+  test::write_text(env.root / "build/more", "ok");
+  env.start();
+  SECTION("a sibling in another directory cannot satisfy a missing name") {
+    fs::rename(env.root / "out/file", env.home / "aside");
+    fs::rename(env.home / "aside", env.root / "out/FILE");
+  }
+  SECTION("an intermediate directory changed case") {
+    fs::rename(env.root / "out", env.home / "aside");
+    fs::rename(env.home / "aside", env.root / "OUT");
+  }
+  const auto result =
+      env.propose({env.path("build/file"), env.path("build/more"), env.path("out/file")});
+  CHECK(code(result) == "changed");
+  CHECK(JsonFields(&result).text("path") == env.path("out/file"));
+  CHECK(env.service->delete_set(false)->members.empty());
 }
 
 TEST_CASE("local review is independent of delete and grants no delete endpoint") {

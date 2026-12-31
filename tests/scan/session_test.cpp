@@ -30,7 +30,8 @@ TEST_CASE("a local session accepts only its own live endpoint and rejects a seco
   if (!other) CHECK(other.error() == std::errc::address_in_use);
   {
     std::jthread listening([&](std::stop_token stop) {
-      listen_local(*port, stop, [](std::string_view request) { return std::string(request); });
+      listen_local(port->endpoint, stop,
+                   [](std::string_view request) { return std::string(request); });
     });
     const auto names = local_names(space);
     REQUIRE(names);
@@ -95,7 +96,7 @@ TEST_CASE("session discovery rejects a forged pid, process lifetime or root") {
     REQUIRE(port);
     {
       std::jthread listening([&](std::stop_token stop) {
-        listen_local(*port, stop, [&](std::string_view protocol) {
+        listen_local(port->endpoint, stop, [&](std::string_view protocol) {
           JsonWriter writer(JsonWriter::Style::compact);
           writer.begin_object();
           writer.key("protocol");

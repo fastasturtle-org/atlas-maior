@@ -1,7 +1,9 @@
 #include "server/agent_review.h"
 
 #include <algorithm>
+#include <map>
 #include <optional>
+#include <span>
 #include <unordered_set>
 #include <vector>
 
@@ -61,10 +63,47 @@ bool same(const os::Dir& dir, const os::FileIdentity& expected) {
   return info && os::FileIdentity{info->dev, info->file_id} == expected;
 }
 
+// On a case-insensitive volume a lookup alone would accept a renamed entry.
+// Check spelling once per parent in this batch. Only keep requested names,
+// never a whole directory or a handle that might outlive its path.
+class DiskNames {
+ public:
+  DiskNames(const tree::Tree& tree, std::span<const tree::NodeRef> nodes) {
+    for (auto node : nodes) {
+      while (node != tree::kRoot && node != tree::kNoNode) {
+        const auto parent = tree.parent(node);
+        if (!directories_[parent].missing.insert(tree.name(node)).second) break;
+        node = parent;
+      }
+    }
+  }
+
+  bool exact(const os::Dir& dir, tree::NodeRef parent, std::string_view name) {
+    auto& names = directories_.at(parent);
+    if (!names.listed) {
+      const auto listed = dir.read_names(SIZE_MAX, [&](std::string_view found, os::Kind) {
+        names.missing.erase(found);
+        return !names.missing.empty();
+      });
+      if (!listed) return false;
+      names.listed = true;
+    }
+    return !names.missing.contains(name);
+  }
+
+ private:
+  struct Directory {
+    std::unordered_set<std::string_view> missing;
+    bool listed = false;
+  };
+  std::map<tree::NodeRef, Directory> directories_;
+};
+
 std::optional<std::string> check_disk(const tree::Tree& tree, tree::NodeRef node,
                                       std::string_view path, std::string_view root,
                                       const os::FileIdentity& anchor,
-                                      const std::vector<os::FileIdentity>& protected_ids) {
+                                      const std::vector<os::FileIdentity>& protected_ids,
+                                      DiskNames& names) {
   const auto changed = [&] {
     return problem("changed", "The path changed or cannot be read.", path);
   };
@@ -76,13 +115,7 @@ std::optional<std::string> check_disk(const tree::Tree& tree, tree::NodeRef node
   while (true) {
     const auto end = rest.find('/');
     const std::string name(rest.substr(0, end));
-    // On a case-insensitive volume a lookup alone would also accept a renamed entry.
-    bool exact = false;
-    const auto listed = dir->read_names(SIZE_MAX, [&](std::string_view found, os::Kind) {
-      exact = found == name;
-      return !exact;
-    });
-    if (!listed || !exact) return changed();
+    if (!names.exact(*dir, parents.at(depth - 1), name)) return changed();
     const auto item = dir->stat_at(name);
     if (!item) return changed();
     const os::FileIdentity id{item->dev, item->file_id};
@@ -209,12 +242,20 @@ std::string agent_review(Service& service, std::string_view request) {
     return problem("changed", "The scanned folder was replaced.");
   }
   const auto protected_ids = removal::protected_identities(service.places_);
+  std::vector<std::string_view> requested;
+  for (const auto& value : *paths->array()) {
+    const auto* path = value.string();
+    if (!path || !plain(*path)) return invalid();
+    requested.push_back(*path);
+  }
+  const auto nodes = query::resolve_many(tree, requested);
+  DiskNames names(tree, nodes);
   std::unordered_set<std::string_view> unique;
   std::vector<Proposal> proposals;
   std::vector<std::size_t> order;
   for (const auto& value : *paths->array()) {
     const auto* path = value.string();
-    if (!path || !plain(*path)) return invalid();
+    const auto node = nodes[proposals.size()];
     if (!unique.insert(*path).second) {
       proposals.push_back({path, "duplicate"});
       continue;
@@ -225,15 +266,14 @@ std::string agent_review(Service& service, std::string_view request) {
     if (!removal::is_inside(*path, root)) {
       return problem("not_found", "The path is outside this tree.", *path);
     }
-    const auto node = query::resolve(tree, *path);
-    if (!node || tree.path(*node) != *path) {
+    if (node == tree::kNoNode || tree.path(node) != *path) {
       return problem("not_found", "No item with this exact path in the scan.", *path);
     }
-    if (Service::overlaps_paused(tree, draft->set(), *path, true))
+    if (Service::overlaps_paused(tree, draft->set(), *path, node))
       return problem("changed", "Review the paused mark in To delete first.", *path);
     if (removal::drive_child(*path, service.places_)) {
       // Only an explicit path qualifies for the same ownership check as a manual mark.
-      if (auto refusal = service.addable(tree, *node, protected_ids)) {
+      if (auto refusal = service.addable(tree, node, protected_ids)) {
         const auto code =
             refusal->error == api::DeleteError::protected_item ? "protected" : "changed";
         return problem(code, refusal->message, *path);
@@ -241,11 +281,12 @@ std::string agent_review(Service& service, std::string_view request) {
     } else if (auto reason = service.protection(*path)) {
       return problem("protected", *reason, *path);
     }
-    if (auto error = check_disk(tree, *node, *path, root, *service.agent_root_, protected_ids)) {
+    if (auto error =
+            check_disk(tree, node, *path, root, *service.agent_root_, protected_ids, names)) {
       return *error;
     }
     order.push_back(proposals.size());
-    proposals.push_back({path, {}, removal::mark_kind(tree.is_dir(*node))});
+    proposals.push_back({path, {}, removal::mark_kind(tree.is_dir(node))});
   }
   // Parents first, so a covered path has the same result in either input order.
   std::ranges::stable_sort(order, {}, [&](std::size_t i) { return proposals[i].path->size(); });

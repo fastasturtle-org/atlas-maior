@@ -23,7 +23,8 @@ int exit_code(std::string_view code) {
   if (code == "no_session") return 3;
   if (code == "not_found") return 4;
   if (code == "not_ready" || code == "scan_running") return 5;
-  if (code == "bad_response" || code == "set_unavailable") return 1;
+  if (code == "bad_response" || code == "set_unavailable" || code == "review_busy") return 1;
+  if (code == "outcome_unknown") return 7;
   return 6;
 }
 
@@ -33,6 +34,16 @@ std::unexpected<SessionError> problem(std::string code, std::string message) {
 
 std::unexpected<SessionError> invalid_response() {
   return problem("bad_response", "The local review service returned an invalid answer.");
+}
+
+std::unexpected<SessionError> unconfirmed(const Session& session) {
+  auto result = problem("outcome_unknown",
+                        std::format("The request was sent and may still take effect. Check "
+                                    "'maior set list --tree {} --json' before proposing again.",
+                                    session.tree));
+  result.error().tree = session.tree;
+  result.error().scan = session.scan;
+  return result;
 }
 
 // The caller decides what to mark. Following a link here, or shortening
@@ -83,45 +94,73 @@ SessionResult<Session> choose(const std::optional<Session>& selected,
   return session;
 }
 
-SessionResult<JsonValue> request(const Session& session, std::string_view body) {
+SessionResult<JsonValue> request(const Session& session, std::string_view body,
+                                 std::span<const std::string> paths = {}) {
   const auto answer = send_session(session, body);
-  if (!answer) return std::unexpected(answer.error());
+  if (!answer) {
+    if (!paths.empty() && answer.error().error == "no_reply") return unconfirmed(session);
+    return std::unexpected(answer.error());
+  }
+  const auto invalid = [&] { return paths.empty() ? invalid_response() : unconfirmed(session); };
   auto value = parse_json(*answer);
-  if (!value || !value->object()) return invalid_response();
+  if (!value || !value->object()) return invalid();
   JsonFields fields(&*value);
   if (fields.optional("error")) {
     auto code = fields.text("error");
     auto message = fields.text("message");
-    if (!fields.ok()) return invalid_response();
+    if (!fields.ok() || code.empty() || fields.optional("results")) return invalid();
     SessionError refusal{exit_code(code), std::move(code), std::move(message)};
     if (fields.optional("path")) refusal.path = fields.text("path");
     if (fields.optional("scan_id")) refusal.scan = fields.count("scan_id");
-    if (!fields.ok()) return invalid_response();
+    if (!fields.ok()) return invalid();
     return std::unexpected(std::move(refusal));
+  }
+  if (!paths.empty()) {
+    const auto* results = fields.get("results");
+    if (!results || !results->array() || results->array()->size() != paths.size() ||
+        fields.count("scan_id") != session.scan)
+      return invalid();
+    bool changed = false;
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+      JsonFields item(&results->array()->at(i));
+      const auto result = item.text("result");
+      if (item.text("path") != paths[i] ||
+          (result != "added" && result != "present" && result != "inside" && result != "excluded" &&
+           result != "duplicate"))
+        return invalid();
+      changed |= result == "added";
+    }
+    if (fields.count("revision") != *session.revision + (changed ? 1 : 0) || !fields.ok())
+      return invalid();
   }
   return std::move(*value);
 }
 
-SessionResult<JsonValue> proposed(const Session& session, const std::vector<std::string>& paths) {
-  auto list = request(session, R"({"op":"set.list"})");
-  if (!list || paths.empty()) return list;
-  JsonFields fields(&*list);
-  if (!fields.optional("scan_id")) return problem("not_ready", "The scan is not ready.");
-  const auto scan = fields.count("scan_id");
-  const auto revision = fields.count("revision");
-  if (!fields.ok()) return invalid_response();
-  if (session.scan != scan) return problem("stale_scan", "The scan changed during review.");
-  if (session.revision && session.revision != revision)
-    return problem("stale_revision", "The review list changed. Check it again.");
+SessionResult<JsonValue> proposed(Session session, const std::vector<std::string>& paths) {
+  constexpr std::string_view list = R"({"op":"set.list"})";
+  if (paths.empty()) return request(session, list);
+  if (!session.scan) return problem("not_ready", "The scan is not ready.");
+  // The owner checks both versions when it opens the draft. Avoid resolving
+  // every existing mark just to obtain a revision already in the probe.
+  if (!session.revision) {
+    auto current = request(session, list);
+    if (!current) return current;
+    JsonFields fields(&*current);
+    if (!fields.optional("scan_id")) return problem("not_ready", "The scan is not ready.");
+    const auto scan = fields.count("scan_id");
+    session.revision = fields.count("revision");
+    if (!fields.ok()) return invalid_response();
+    if (scan != session.scan) return problem("stale_scan", "The scan changed during review.");
+  }
 
   JsonWriter writer(JsonWriter::Style::compact);
   writer.begin_object();
   writer.key("op");
   writer.string("set.add");
   writer.key("scan_id");
-  writer.integer(scan);
+  writer.integer(*session.scan);
   writer.key("revision");
-  writer.integer(revision);
+  writer.integer(*session.revision);
   writer.key("paths");
   writer.begin_array();
   for (const auto& path : paths) writer.string(path);
@@ -129,7 +168,7 @@ SessionResult<JsonValue> proposed(const Session& session, const std::vector<std:
   writer.end_object();
   if (writer.text().size() > kMaxProposalJsonBytes)
     return problem("bad_request", "The batch exceeds the local request size limit.");
-  return request(session, writer.text());
+  return request(session, writer.text(), paths);
 }
 
 SessionResult<std::string> as_json(const Session& session, const JsonValue& value, bool add) {
