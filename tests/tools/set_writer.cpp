@@ -12,6 +12,12 @@ int main(int argc, char** argv) {
   const std::filesystem::path dir(argv[1]);
   const auto file = dir / "delete-set.json";
   const std::string root(argv[2]);
+  if (root == "hold-estimates") {
+    const auto held = maior::os::lock_private_file(dir / "scans.json.lock");
+    if (!held) return 2;
+    std::cout << '!' << std::flush;
+    return std::cin.get() == 'g' ? 0 : 4;
+  }
   if (root == "interrupt") {
     const auto held = maior::os::lock_private_file(dir / "delete-set.json.lock");
     const auto temp = dir / std::format("delete-set.json.{}.tmp", maior::os::process_id());

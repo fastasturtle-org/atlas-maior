@@ -234,21 +234,26 @@ TEST_CASE("places outside the root come back as the file has them") {
   CHECK(load_delete_set(file, "/r").value().members == set);
 }
 
-TEST_CASE("a broken set file is not used, and the next save replaces it") {
+TEST_CASE("an unreadable set file cannot be replaced by an edit") {
   const test::TempDir t;
   const fs::path file = t.path() / "delete-set.json";
   for (const std::string text :
        {"", "{", "[]", R"({"format":2,"sets":[]})", R"({"format":1})",
         R"({"format":1,"sets":[{"root":"/r","members":[{"path":"/r/a"}]}]})",
         R"({"format":1,"sets":[{"root":"r","members":[]}]})",
+        R"({"format":1,"sets":[{"root":"/r","members":[],"generation":null}]})",
+        R"({"format":1,"sets":[{"root":"/r","members":[]},{"root":"/r","members":[]}]})",
+        R"({"format":1,"sets":[{"root":"/r","members":[{"path":"/r/a","kind":1,"kept":[]}]}]})",
         R"({"format":1,"sets":[{"root":"/r","members":[{"path":"/r/a","kept":[1]}]}]})",
         R"({"format":1,"sets":[{"root":"/r","members":[{"path":"hex:2f7","kept":[]}]}]})"}) {
     test::write_text(file, text);
     fs::permissions(file, kPrivateFile);
-    CHECK(load_delete_set(file, "/r").value().members.empty());
+    const auto loaded = load_delete_set(file, "/r");
+    REQUIRE_FALSE(loaded);
+    CHECK(loaded.error().error == api::DeleteError::set_unavailable);
+    CHECK_FALSE(save_delete_set(file, "/r", kSet));
+    CHECK(test::read_text(file) == text);
   }
-  REQUIRE(save_delete_set(file, "/r", kSet));
-  CHECK(load_delete_set(file, "/r").value().members == kSet);
 }
 
 TEST_CASE("a set file open to other users, or a link, is not trusted", "[posix]") {
@@ -256,16 +261,18 @@ TEST_CASE("a set file open to other users, or a link, is not trusted", "[posix]"
   const fs::path file = t.path() / "delete-set.json";
   REQUIRE(save_delete_set(file, "/r", kSet));
   fs::permissions(file, kPrivateFile | fs::perms::others_read);
-  CHECK(load_delete_set(file, "/r").value().members.empty());
-
-  REQUIRE(save_delete_set(file, "/r", kSet));
+  CHECK_FALSE(load_delete_set(file, "/r"));
+  CHECK_FALSE(save_delete_set(file, "/other", {}));
+  CHECK(test::has_mode(file, kPrivateFile | fs::perms::others_read));
+  fs::permissions(file, kPrivateFile);
+  REQUIRE(load_delete_set(file, "/r").value().members == kSet);
   const fs::path target = t.path() / "elsewhere.json";
   fs::rename(file, target);
   const std::string before = test::read_text(target);
   fs::create_symlink(target, file);
-  CHECK(load_delete_set(file, "/r").value().members.empty());
-  REQUIRE(save_delete_set(file, "/r", {{.path = "/r/c"}}));
-  CHECK_FALSE(fs::is_symlink(fs::symlink_status(file)));
+  CHECK_FALSE(load_delete_set(file, "/r"));
+  CHECK_FALSE(save_delete_set(file, "/r", {{.path = "/r/c"}}));
+  CHECK(fs::is_symlink(fs::symlink_status(file)));
   CHECK(test::read_text(target) == before);
 }
 

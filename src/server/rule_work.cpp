@@ -103,15 +103,20 @@ std::expected<std::uint64_t, api::RulesRefusal> RuleWork::set_off(std::string_vi
     return std::unexpected(api::RulesRefusal{.error = api::RulesError::not_found,
                                              .message = std::format("no rule '{}'", rule)});
   }
-  // A broken file is replaced only by a change, which starts from empty settings.
-  rules::Settings settings = state_->settings_error ? rules::Settings{} : state_->settings;
-  if (!rules::set_off(settings, rule, off)) return state_->revision;
+  rules::Settings settings;
   if (sources_.paths) {
-    const auto written = write_settings_file(sources_.paths->settings_file, settings);
-    if (!written) {
+    auto latest = set_rule_off_in_file(sources_.paths->settings_file, rule, off);
+    if (!latest) {
       return std::unexpected(
-          api::RulesRefusal{.error = api::RulesError::write_failed, .message = written.error()});
+          api::RulesRefusal{.error = api::RulesError::write_failed, .message = latest.error()});
     }
+    settings = std::move(*latest);
+    if (!state_->settings_error && settings.off == state_->settings.off &&
+        settings.last_scan == state_->settings.last_scan)
+      return state_->revision;
+  } else {
+    settings = state_->settings;
+    if (!rules::set_off(settings, rule, off)) return state_->revision;
   }
   api::RulesState next = *state_;
   next.settings_error.reset();

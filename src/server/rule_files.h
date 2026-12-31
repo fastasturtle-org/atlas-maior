@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "rules/catalog.h"
@@ -36,7 +37,9 @@ struct SettingsFile {
 };
 
 [[nodiscard]] SettingsFile read_settings_file(const std::filesystem::path& file);
-[[nodiscard]] std::expected<void, std::string> write_settings_file(
-    const std::filesystem::path& file, const rules::Settings& settings);
+// Apply one switch to the latest file under the writer lock. Return the current settings
+// even if another window already made this change.
+[[nodiscard]] std::expected<rules::Settings, std::string> set_rule_off_in_file(
+    const std::filesystem::path& file, std::string_view rule, bool off);
 
 }  // namespace maior::server

@@ -1,7 +1,6 @@
 #include "server/set_file.h"
 
 #include <algorithm>
-#include <chrono>
 #include <format>
 
 #include "scan/os.h"
@@ -46,14 +45,14 @@ int digit(char c) {
 }
 
 // Presence is significant. An invalid pin must never turn into an ordinary mark.
-os::DriveReview read_review(const JsonValue& value) {
+std::optional<os::DriveReview> read_review(const JsonValue& value) {
   JsonFields fields(&value);
   const auto volume = fields.count("volume");
   os::DriveReview review{.identity = {static_cast<std::int32_t>(volume), fields.count("file_id")},
                          .creation_ticks = fields.count("creation_ticks"),
                          .account_sid = fields.text("account_sid"),
                          .owner_sid = fields.text("owner_sid")};
-  if (!fields.ok() || volume > UINT32_MAX || value.object()->size() != 5) return {};
+  if (!fields.ok() || volume > UINT32_MAX || value.object()->size() != 5) return std::nullopt;
   return review;
 }
 
@@ -92,66 +91,80 @@ std::optional<std::string> decoded(std::string_view text) {
   return path;
 }
 
-std::optional<std::vector<Record>> parse_sets(std::string_view text) {
+std::unexpected<api::DeleteRefusal> unavailable(
+    std::string message = "cannot read or save the review list") {
+  return std::unexpected(api::DeleteRefusal{.error = api::DeleteError::set_unavailable,
+                                            .message = std::move(message)});
+}
+
+std::unexpected<api::DeleteRefusal> invalid_file(std::string_view reason) {
+  return unavailable(std::format(
+      "~/.local/state/maior/delete-set.json {}. Stop all sessions and restore a backup, or rename "
+      "the file to keep a copy and start with empty lists.",
+      reason));
+}
+
+std::expected<std::vector<Record>, api::DeleteRefusal> parse_sets(std::string_view text) {
   const auto json = parse_json(text);
-  if (!json) return std::nullopt;
+  if (!json) return invalid_file("contains invalid JSON");
   JsonFields top(&*json);
   const std::uint64_t format = top.count("format");
+  if (!top.ok()) return invalid_file("has no valid format number");
+  if (format != kFormat) return invalid_file(std::format("uses unsupported format {}", format));
   const JsonValue* sets = top.get("sets");
-  if (!top.ok() || format != kFormat || sets->array() == nullptr) return std::nullopt;
+  if (!top.ok() || !sets->array()) return invalid_file("has no valid list of sets");
   std::vector<Record> all;
   for (const JsonValue& item : *sets->array()) {
     JsonFields fields(&item);
     const auto root = decoded(fields.text("root"));
     const JsonValue* members = fields.get("members");
-    if (!fields.ok() || !root || members->array() == nullptr) return std::nullopt;
+    if (!fields.ok() || !root || !members->array()) return invalid_file("has an invalid set");
+    if (std::ranges::contains(all, *root, &Record::root))
+      return invalid_file("has two sets for the same folder");
     Record record{.root = *root};
-    record.set.generation = fields.optional("generation") ? fields.count("generation") : 1;
-    if (!fields.ok() || record.set.generation == 0) return std::nullopt;
+    record.set.generation = item.find("generation") ? fields.count("generation") : 1;
+    if (!fields.ok() || record.set.generation == 0)
+      return invalid_file("has an invalid set generation");
     for (const JsonValue& entry : *members->array()) {
       JsonFields member(&entry);
       const auto path = decoded(member.text("path"));
       const JsonValue* kept = member.get("kept");
-      if (!member.ok() || !path || kept->array() == nullptr) return std::nullopt;
+      if (!member.ok() || !path || !kept->array()) return invalid_file("has an invalid mark");
       SavedMember saved{.path = *path};
-      if (const auto* kind = entry.find("kind"); kind && kind->string()) {
-        if (*kind->string() == "folder") saved.kind = removal::MarkKind::folder;
-        if (*kind->string() == "file") saved.kind = removal::MarkKind::file;
+      if (entry.find("kind")) {
+        const auto kind = member.text("kind");
+        if (kind == "folder")
+          saved.kind = removal::MarkKind::folder;
+        else if (kind == "file")
+          saved.kind = removal::MarkKind::file;
+        else
+          return invalid_file("has an invalid mark kind");
       }
-      if (const auto* review = entry.find("drive_review"))
+      if (const auto* review = entry.find("drive_review")) {
         saved.drive_review = read_review(*review);
+        if (!saved.drive_review) return invalid_file("has an invalid drive folder review");
+      }
       for (const JsonValue& k : *kept->array()) {
         const auto kept_path = k.string() != nullptr ? decoded(*k.string()) : std::nullopt;
-        if (!kept_path) return std::nullopt;
+        if (!kept_path) return invalid_file("has an invalid exclusion");
         saved.kept.push_back(*kept_path);
       }
       record.set.members.push_back(std::move(saved));
     }
-    if (std::ranges::none_of(all, [&](const Record& s) { return s.root == record.root; })) {
-      all.push_back(std::move(record));
-    }
+    all.push_back(std::move(record));
   }
   return all;
 }
 
-std::unexpected<api::DeleteRefusal> unavailable() {
-  return std::unexpected(api::DeleteRefusal{.error = api::DeleteError::set_unavailable,
-                                            .message = "cannot read or save the review list"});
-}
-
 std::expected<std::vector<Record>, api::DeleteRefusal> load_all(const fs::path& file) {
   const auto text = os::read_private_file(file, kMaxFileSize);
-  if (!text) {
-    const auto error = text.error();
-    if (error == std::errc::no_such_file_or_directory ||
-        error == std::errc::too_many_symbolic_link_levels ||
-        error == std::errc::operation_not_permitted) {
-      return std::vector<Record>{};
-    }
-    // A transient read failure must never turn a valid file into an empty one.
-    return unavailable();
-  }
-  return parse_sets(*text).value_or(std::vector<Record>{});
+  if (text) return parse_sets(*text);
+  // Only a missing file permits a first edit to create a new set of lists.
+  if (text.error() == std::errc::no_such_file_or_directory) return std::vector<Record>{};
+  if (text.error() == std::errc::too_many_symbolic_link_levels ||
+      text.error() == std::errc::operation_not_permitted)
+    return unavailable("delete-set.json must be a regular, private file you own");
+  return unavailable(std::format("cannot read delete-set.json: {}", text.error().message()));
 }
 
 std::unexpected<api::DeleteRefusal> stale() {
@@ -162,7 +175,7 @@ std::unexpected<api::DeleteRefusal> stale() {
 std::expected<Fd, api::DeleteRefusal> lock_file(const fs::path& file) {
   // An edit pins the scan here. Allow short writes by other windows to finish, but
   // release the scan if the writer stalls. A retry must check the saved generation again.
-  auto lock = lock_state_file(file, std::chrono::steady_clock::now() + std::chrono::seconds(1));
+  auto lock = lock_state_file(file);
   if (!lock) return unavailable();
   return std::move(*lock);
 }

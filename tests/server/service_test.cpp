@@ -4,9 +4,12 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <future>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "scan/os.h"
@@ -185,6 +188,51 @@ TEST_CASE("a scan expects the items of the saved scan of its root and saves its 
   CHECK(scans[0].allocated == 1450);
   CHECK(scans[0].finished_unix_ms == service.status().ready->stats.finished_unix_ms);
   CHECK(scans[1].root == "/other");
+}
+
+TEST_CASE("a busy estimates file cannot hold a completed scan or block a rescan", "[threads]") {
+  using namespace std::chrono_literals;
+  const test::TempDir temp;
+  const auto file = temp.path() / "scans.json";
+  const SavedScan other{.root = "/other", .files = 123};
+  REQUIRE(save_scan(file, other));
+  const std::vector<std::string> argv{SET_WRITER, temp.path().string(), "hold-estimates"};
+  auto child = os::spawn(argv, os::Output::capture, os::Output::discard, os::Input::pipe);
+  REQUIRE(child);
+  char ready{};
+  REQUIRE(os::read_some(child->output, std::span(&ready, 1)) == 1);
+  REQUIRE(ready == '!');
+
+  Gate gate;
+  Service service("/r", gate.scanner(), nullptr, nullptr, std::nullopt,
+                  EstimateSources{.saved_scans = file});
+  REQUIRE(service.start_rescan() == api::RescanStart::started);
+  gate.release();
+  const auto deadline = std::chrono::steady_clock::now() + 2s;
+  while (!service.ready() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(1ms);
+  const bool published = service.ready() != nullptr;
+  const bool stopping = service.cancel_scan();
+  auto idle = std::async(std::launch::async, [&] { service.wait_until_idle(); });
+  const auto status = idle.wait_for(2s);
+  // Always release the other writer, including when the wait above timed out.
+  REQUIRE(os::write_all(child->input, "g"));
+  CHECK(os::wait_child(child->pid).value().code == 0);
+  idle.get();
+  CHECK(published);
+  CHECK_FALSE(stopping);
+  CHECK(status == std::future_status::ready);
+  CHECK(service.status().state == api::ScanState::ready);
+  CHECK(load_saved_scans(file) == std::vector{other});
+
+  REQUIRE(service.start_rescan() == api::RescanStart::started);
+  gate.release();
+  service.wait_until_idle();
+  CHECK(service.status().state == api::ScanState::ready);
+  const auto scans = load_saved_scans(file);
+  REQUIRE(scans.size() == 2);
+  CHECK(scans.front().root == "/r");
+  CHECK(scans.back() == other);
 }
 
 TEST_CASE("the first scan of a volume root expects its used nodes, a rescan the tree it has") {

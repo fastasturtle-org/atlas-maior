@@ -360,7 +360,8 @@ std::expected<api::FolderMap, api::FolderRefusal> Service::scan_folder(std::int6
 
 bool Service::cancel_scan() {
   const std::lock_guard lock(mutex_);
-  if (!scanning_) return false;
+  // A published tree already counts as finished, even while we save its scan estimates.
+  if (!scanning_ || (ready_ && ready_->id == next_id_ - 1)) return false;
   thread_.request_stop();
   guided_stop_.request_stop();
   return true;

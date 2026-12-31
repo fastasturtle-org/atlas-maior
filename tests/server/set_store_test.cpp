@@ -4,11 +4,13 @@
 #include <filesystem>
 #include <format>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "server/set_file.h"
 #include "server/state_file.h"
+#include "support/files.h"
 #include "support/temp_dir.h"
 
 namespace maior::server {
@@ -47,21 +49,31 @@ TEST_CASE("a duplicate mark cannot override a drive review or drop exclusions", 
   CHECK(copy.warnings.size() == 1);
 }
 
-TEST_CASE("a malformed drive review never degrades to a plain path", "[windows]") {
+TEST_CASE("a malformed drive review blocks edits and an unverifiable one is skipped", "[windows]") {
   const test::TempDir temp;
   const auto file = temp.path() / "delete-set.json";
+  const auto with_review = [](const char* invalid) {
+    return std::string(R"({"format":1,"sets":[{"root":"Q:/","members":[)") +
+           R"({"path":"Q:/Work","kept":[],"drive_review":)" + invalid +
+           R"(},{"path":"Q:/Other","kept":[]}]}]})";
+  };
   for (
       const auto* invalid :
       {"null", "false", "{}",
-       R"({"volume":1,"file_id":1,"creation_ticks":0,"account_sid":"S-1-1-0","owner_sid":"S-1-5-32-544"})",
        R"({"volume":4294967296,"file_id":1,"creation_ticks":7,"account_sid":"S-1-1-0","owner_sid":"S-1-5-32-544"})",
-       R"({"volume":1,"file_id":1.5,"creation_ticks":7,"account_sid":"S-1-1-0","owner_sid":"S-1-5-32-544"})",
+       R"({"volume":1,"file_id":1.5,"creation_ticks":7,"account_sid":"S-1-1-0","owner_sid":"S-1-5-32-544"})"}) {
+    const auto text = with_review(invalid);
+    REQUIRE(write_state_file(file, text));
+    CHECK_FALSE(load_delete_set(file, "Q:/"));
+    CHECK_FALSE(save_delete_set(file, "R:/", {{.path = "R:/new"}}));
+    CHECK(test::read_text(file) == text);
+  }
+  for (
+      const auto* invalid :
+      {R"({"volume":1,"file_id":1,"creation_ticks":0,"account_sid":"S-1-1-0","owner_sid":"S-1-5-32-544"})",
        R"({"volume":1,"file_id":1,"creation_ticks":7,"account_sid":"S-1-1-0","owner_sid":"S-1-1-0"})",
        R"({"volume":1,"file_id":1,"creation_ticks":7,"account_sid":"S-1-1-0","owner_sid":"a\u0000b"})"}) {
-    const auto text = std::string(R"({"format":1,"sets":[{"root":"Q:/","members":[)") +
-                      R"({"path":"Q:/Work","kept":[],"drive_review":)" + invalid +
-                      R"(},{"path":"Q:/Other","kept":[]}]}]})";
-    REQUIRE(write_state_file(file, text));
+    REQUIRE(write_state_file(file, with_review(invalid)));
     SetStore store(file, "Q:/", [](std::string_view, const auto&) { return std::nullopt; });
     const auto copy = store.copy().value();
     REQUIRE(copy.members.size() == 1);
@@ -273,6 +285,56 @@ TEST_CASE("a set batch has one Undo and an external edit invalidates only this r
   const auto saved = load_delete_set(file, "/r").value();
   REQUIRE(saved.members.size() == 3);
   CHECK(saved.members[0].kept == std::vector<std::string>{"/r/a/k"});
+}
+
+TEST_CASE("an edit of a third root preserves an unreadable review file and allows recovery") {
+  const test::TempDir t;
+  const auto file = t.path() / "delete-set.json";
+  const auto a = save_delete_set(file, "/a", {{.path = "/a/m", .kept = {"/a/m/k"}}}).value();
+  const auto b = save_delete_set(file, "/b", {{.path = "/b/f"}}).value();
+  const auto original = test::read_text(file);
+  std::string damaged = original;
+  std::string reason;
+  SECTION("a newer format") {
+    const std::string field = "\"format\": 1";
+    damaged.replace(damaged.find(field), field.size(), "\"format\": 2");
+    reason = "unsupported format 2";
+  }
+  SECTION("an invalid exclusion under the second root") {
+    const std::string field = "\"kept\": []";
+    damaged.replace(damaged.find(field), field.size(), "\"kept\": [1]");
+    reason = "invalid exclusion";
+  }
+
+  SetStore third(file, "/c");
+  const auto revision = third.summary().revision;
+  {
+    // The file changes after the third window opens its draft. The write must check again.
+    auto edit = third.lock();
+    edit.set().add("/c/new");
+    REQUIRE(write_state_file(file, damaged));
+    const auto result = edit.commit();
+    REQUIRE_FALSE(result);
+    CHECK(result.error().error == api::DeleteError::set_unavailable);
+    CHECK(result.error().message.contains(reason));
+    CHECK(result.error().message.contains("keep a copy"));
+    CHECK(edit.undo_steps() == 0);
+    CHECK(edit.revision() == revision);
+  }
+  CHECK_FALSE(third.copy());
+  CHECK_FALSE(third.lock().reserve_delete());
+  CHECK(test::read_text(file) == damaged);
+
+  REQUIRE(write_state_file(file, original));
+  REQUIRE(third.copy());
+  {
+    auto edit = third.lock();
+    edit.set().add("/c/new");
+    REQUIRE(edit.commit());
+  }
+  CHECK(load_delete_set(file, "/a").value() == a);
+  CHECK(load_delete_set(file, "/b").value() == b);
+  CHECK(third.summary().places == 1);
 }
 
 TEST_CASE("a failed set commit publishes neither its draft nor an Undo step") {

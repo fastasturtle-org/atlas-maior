@@ -490,15 +490,19 @@ last_scan = false
 ```
 
 Omitting `off` enables all available rules. Omitting `[cache]` leaves
-`last_scan` enabled by default. Changing a rule switch preserves
-`last_scan = false`. Loading the file leaves it untouched. An explicit
-change writes a new private file and renames it over the old one.
-Comments and formatting are lost on rewrite. On POSIX the new file has
-mode 0600.
+`last_scan` enabled by default. When you change one switch, the server
+locks `settings.toml.lock` and rereads the file. This preserves switches
+changed in other windows and a `last_scan = false` you entered since
+opening the map. A change replaces the file with a private copy (mode
+0600 on POSIX). Comments and formatting are lost on rewrite. Reloading
+the settings or requesting a switch already set leaves the file intact.
 
-If the settings file is invalid, the server reports the error, uses
-empty rule settings and disables the saved shape at startup. The next
-change to a rule switch can replace the invalid file.
+If the settings file is invalid at startup, the server reports the error,
+uses empty rule settings and disables the saved shape. A switch request
+fails if the file cannot be read, the edited list would exceed the reader
+limits or the lock stays busy for one second. The server leaves the file
+and the window's current settings intact. Repair the file or restore a
+backup before retrying a failed read.
 
 ## Validation
 

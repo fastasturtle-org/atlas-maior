@@ -27,10 +27,9 @@ namespace maior::server {
 [[nodiscard]] std::expected<void, std::string> make_private_dirs(const std::filesystem::path& dir);
 
 // Hold the sibling lock from before reading the current contents until after replacement.
-// The optional deadline limits how long to wait for another writer to release the lock.
+// Allow a short wait for another writer. Optional statistics use a smaller budget than edits.
 [[nodiscard]] std::expected<Fd, std::string> lock_state_file(
-    const std::filesystem::path& file,
-    std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt);
+    const std::filesystem::path& file, std::chrono::milliseconds wait = std::chrono::seconds(1));
 
 // The directory with make_private_dirs, then the text in a new 0600 file renamed over the path.
 [[nodiscard]] std::expected<void, std::string> write_state_file(const std::filesystem::path& file,

@@ -1,6 +1,7 @@
 #include "server/rule_files.h"
 
 #include <algorithm>
+#include <format>
 #include <system_error>
 
 #include "rules/settings.h"
@@ -86,9 +87,24 @@ SettingsFile read_settings_file(const fs::path& file) {
   return result;
 }
 
-std::expected<void, std::string> write_settings_file(const fs::path& file,
-                                                     const rules::Settings& settings) {
-  return write_state_file(file, rules::settings_text(settings));
+std::expected<rules::Settings, std::string> set_rule_off_in_file(const fs::path& file,
+                                                                 std::string_view rule, bool off) {
+  const auto writer = lock_state_file(file);
+  if (!writer) return std::unexpected(writer.error());
+  auto current = read_settings_file(file);
+  if (current.error) {
+    const auto& error = *current.error;
+    return std::unexpected(std::format("{}: {}", error.file, error.message));
+  }
+  if (rules::set_off(current.settings, rule, off)) {
+    const auto text = rules::settings_text(current.settings);
+    // Adding an ID or reformatting the list can take a valid file past a reader limit.
+    if (auto parsed = rules::parse_settings(text, shown(file)); !parsed)
+      return std::unexpected(std::format("{}: {}", parsed.error().file, parsed.error().message));
+    if (auto written = write_state_file(file, text); !written)
+      return std::unexpected(written.error());
+  }
+  return std::move(current.settings);
 }
 
 }  // namespace maior::server

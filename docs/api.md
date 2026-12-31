@@ -42,7 +42,7 @@ Errors include `error` and `message`. A stale scan also returns the current
 | `set_unavailable` | 503 | the server could not read or save the review list | set routes |
 | `nothing_to_undo` | 409 | no change of the set is kept for undo | `set/undo` |
 | `rules_pending` | 409 | the rules have not matched the current tree yet; try again soon | `rules/places` |
-| `write_failed` | 500 | the settings file could not be written | `rules/rule` |
+| `write_failed` | 500 | the settings file could not be locked, read or updated | `rules/rule` |
 | `reveal_failed` | 500 | The file manager could not show the item. | `reveal` |
 | `not_supported` | 501 | Reveal is unavailable on Linux and for host trees. A server started with `--exit-on-eof` opens no hosts. | `reveal`, `trees/<id>/reveal`, `sources/open` |
 | `not_ready` | 503 | the first scan has not finished | data routes, `reveal`, `delete` (POST), `set/add`, `set/keep`, `set/delete` (POST), `rules` or `rules/groups` with `id` or `scan`, `rules/places` |
@@ -176,16 +176,19 @@ binary gives the same id in every start; other page files give another id
 first `build` it sees and reloads itself once when a later answer has another.
 
 `scanning.expected` is how many items (files + dirs) the running scan will
-likely count, or null. The sources, in this order: `last_scan`, the counts of
-the last finished scan of the same root (the tree in memory, else the file
-`$HOME/.local/state/maior/scans.json`, which the server writes after each
-finished scan: root, counts and finish time of the 50 newest roots, mode
-0600, directory 0700; a file that is broken, a link or open to other users is
-not read and is replaced); `volume`, the used file nodes of the volume
-(`statfs`: `f_files - f_ffree`), only when the root is the mount point of a
-volume, and for `/` together with `/System/Volumes/Data`. The volume count is
+likely count, or null. The first source, `last_scan`, uses counts for the same
+root from the tree in memory, the saved shape or
+`$HOME/.local/state/maior/scans.json`. The fallback, `volume`, uses the file
+nodes in use on the volume (`f_files - f_ffree` from `statfs`) only when the
+root is a mount point. For `/` it also counts `/System/Volumes/Data`. The volume count is
 a little high (about 9 % on a whole-disk scan). It is null in the first moment
 of a scan, before the server has read its sources.
+
+After each finished scan the server tries to save the root, counts and
+finish time for the 50 newest roots in `scans.json` (mode 0600, directory
+0700 on POSIX). It skips this update if another writer holds the lock for
+250 ms. A broken or untrusted estimates file is ignored and can be
+replaced without following links.
 
 `system` identifies the machine that reads the tree. For a remote tree this
 is the host system. File manager actions also require `reveal_enabled`.
@@ -395,8 +398,9 @@ counts as a normal scan.
 `POST /api/v1/scan/cancel`: asks the running scan (the first one, a rescan, or
 the scan after a delete with errors) to stop. 202 `{"stopping":true}`; the scan
 ends soon after (the walk stops between two folders), and `status` tells the
-result. 409 `no_scan` when no scan runs. Server stop (Ctrl-C) stops a running
-scan the same way.
+result. Cancellation returns 409 `no_scan` when no scan is running or when
+the new tree is already published, even while the server saves estimates.
+Server stop (Ctrl-C) stops a running scan the same way.
 
 `GET /api/v1/node?id=N`
 
@@ -797,9 +801,19 @@ it when `review_enabled` is true. Both methods of `set/delete` and `delete`
 require `--allow-delete`. A missing permission gives 403 `delete_off`.
 See [Local agent review](#local-agent-review) for the separate agent protocol.
 The set is kept by path in `$HOME/.local/state/maior/delete-set.json`
-(mode 0600, directory 0700 on POSIX). A file that is broken, a link or
-open to other users is ignored. The file holds up to 50 nonempty sets
-and 4 MiB. A change that would exceed either limit fails with `set_full`.
+(mode 0600, directory 0700 on POSIX). If the file is missing, the server
+starts with empty lists. For a malformed document, an unsupported format
+or an unsafe file (including a link), the server returns 503
+`set_unavailable` with a reason.
+This blocks reads and edits for all roots and preserves the file.
+For an unsupported format, try a compatible version of Atlas Maior.
+To recover from corruption, stop all maps and background sessions
+sharing this profile and restore a private backup. To start over
+explicitly, rename the file to keep a private copy before reopening
+the map. This resets the lists for every root.
+
+The file holds up to 50 nonempty sets and 4 MiB. A change that would
+exceed either limit fails with `set_full`.
 The server locks a sibling file across processes, checks the saved generation
 and paths for this root and keeps the other roots. An empty set retains its
 generation. A temporary file left by an interrupted write is ignored.
@@ -1121,8 +1135,10 @@ is `auto`, `name`, `title` or `both`. A rule with a title borrowed through
 #### Reload and switch a rule
 
 `POST /api/v1/rules/reload` rereads the rule and settings files.
-`POST /api/v1/rules/rule?rule=<full id>&off=0|1` updates the disabled
-rule ids in the settings file and keeps the cache preference. Both return
+`POST /api/v1/rules/rule?rule=<full id>&off=0|1` updates one switch in the
+latest [settings file](rules.md#settings) under a writer lock. A failure
+returns 500 `write_failed` and leaves the window's settings unchanged.
+On success both routes return
 `{"revision":R}` and work without delete permission. The match runs in the
 background. These are the only POST routes for rules.
 

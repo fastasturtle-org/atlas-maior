@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <chrono>
 #include <expected>
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <future>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -16,7 +18,9 @@
 #include "removal/question_json.h"
 #include "rules/builtin.h"
 #include "server/agent_review.h"
+#include "server/last_scan.h"
 #include "server/service.h"
+#include "server/state_file.h"
 #include "server/system.h"
 #include "support/delete_fakes.h"
 #include "support/files.h"
@@ -186,7 +190,73 @@ TEST_CASE("disabling a rule preserves other settings and existing marks", "[thre
   CHECK(env.confirmation->asked_sets().empty());
 }
 
-TEST_CASE("settings survive a restart; a broken settings file is reported", "[threads]") {
+TEST_CASE("two open services preserve each other's switches and a manual cache opt-out",
+          "[threads]") {
+  Env env(false);
+  const test::TempHome home(env.home);
+  const auto file = env.config / "settings.toml";
+  Service& second = env.start();
+  Service first(env.root.generic_string(), disk_scanner(1), nullptr, nullptr, {}, {},
+                RuleSources{.paths = default_rule_paths()});
+  REQUIRE(first.set_rule_off("mine/cache", true));
+  REQUIRE(write_state_file(file, test::read_text(file) + "\n[cache]\nlast_scan = false\n"));
+  REQUIRE(second.set_rule_off("mine/data", true));
+  second.wait_rules_idle();
+  CHECK(env.rule_at("a/cache").empty());
+  CHECK(env.rule_at("data").empty());
+  CHECK_FALSE(second.rules_state()->settings.last_scan);
+
+  // An unchanged switch still refreshes the window, without rewriting the file.
+  const auto text = test::read_text(file) + "# owner comment\n";
+  REQUIRE(write_state_file(file, text));
+  REQUIRE(first.set_rule_off("mine/cache", true));
+  CHECK(first.rules_state()->settings.off == second.rules_state()->settings.off);
+  CHECK_FALSE(first.rules_state()->settings.last_scan);
+  CHECK(test::read_text(file) == text);
+
+  env.service.reset();
+  env.start();
+  CHECK(env.rule_at("a/cache").empty());
+  CHECK(env.rule_at("data").empty());
+  const auto options = last_scan_options(env.root.generic_string(), {}, false, false);
+  REQUIRE(options);
+  CHECK_FALSE(options->enabled);
+}
+
+TEST_CASE("a rule change reads after locking and has a bounded wait", "[threads]") {
+  using namespace std::chrono_literals;
+  Env env(false);
+  Service& service = env.start();
+  const auto before = service.rules_state();
+  const auto file = env.config / "settings.toml";
+  auto writer = lock_state_file(file).value();
+  auto edit =
+      std::async(std::launch::async, [&] { return service.set_rule_off("mine/data", true); });
+  SECTION("another writer finishes") {
+    const auto waiting = edit.wait_for(50ms);
+    const auto saved = write_state_file(file, "off = [\"mine/cache\"]\n");
+    writer = Fd{};
+    REQUIRE(saved);
+    REQUIRE(edit.get());
+    CHECK(waiting == std::future_status::timeout);
+    CHECK(service.rules_state()->settings.off ==
+          std::vector<std::string>{"mine/cache", "mine/data"});
+  }
+  SECTION("another writer stalls") {
+    const auto status = edit.wait_for(3s);
+    writer = Fd{};
+    const auto result = edit.get();
+    CHECK(status == std::future_status::ready);
+    REQUIRE_FALSE(result);
+    CHECK(result.error().error == api::RulesError::write_failed);
+    CHECK_THAT(result.error().message, ContainsSubstring("timed out"));
+    CHECK_FALSE(fs::exists(file));
+    CHECK(service.rules_state() == before);
+    CHECK(service.set_rule_off("mine/data", true));
+  }
+}
+
+TEST_CASE("settings survive a restart and an invalid file needs repair", "[threads]") {
   Env env;
   env.start();
   REQUIRE(env.service->set_rule_off("mine/cache", true));
@@ -202,10 +272,66 @@ TEST_CASE("settings survive a restart; a broken settings file is reported", "[th
   CHECK(state->settings_error->key == "off");
   CHECK(env.rule_at("a/cache") == "mine/cache");
   CHECK(test::read_text(env.config / "settings.toml") == "off = 3\n");
-  // A change starts from empty settings and replaces the broken file.
+  const auto refused = again.set_rule_off("mine/data", true);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().error == api::RulesError::write_failed);
+  CHECK_THAT(refused.error().message, ContainsSubstring("settings.toml"));
+  CHECK_THAT(refused.error().message, ContainsSubstring("off"));
+  CHECK(again.rules_state() == state);
+  CHECK(test::read_text(env.config / "settings.toml") == "off = 3\n");
+  REQUIRE(write_state_file(env.config / "settings.toml", "[cache]\nlast_scan = false\n"));
   REQUIRE(again.set_rule_off("mine/data", true));
   CHECK_FALSE(again.rules_state()->settings_error);
+  CHECK_FALSE(again.rules_state()->settings.last_scan);
   CHECK_THAT(test::read_text(env.config / "settings.toml"), ContainsSubstring("mine/data"));
+}
+
+TEST_CASE("a switch cannot replace unreadable settings or create an unreadable list", "[threads]") {
+  Env env(false);
+  Service& service = env.start();
+  const auto before = service.rules_state();
+  const auto file = env.config / "settings.toml";
+  std::string text;
+  SECTION("a parse error since startup") { text = "off = 3\n"; }
+  SECTION("the file is too large to read") { text.assign(1024 * 1024 + 1, ' '); }
+  SECTION("the off list is full") {
+    text = "off = [";
+    for (int i = 0; i < 100; ++i) text += std::format("\"other/{}\",", i);
+    text += "]\n";
+  }
+  REQUIRE(write_state_file(file, text));
+  const auto result = service.set_rule_off("mine/data", true);
+  REQUIRE_FALSE(result);
+  CHECK(result.error().error == api::RulesError::write_failed);
+  CHECK(service.rules_state() == before);
+  CHECK(test::read_text(file) == text);
+}
+
+TEST_CASE("rule edits preserve unsafe settings and refuse linked locks", "[threads][posix]") {
+  Env env(false);
+  Service& service = env.start();
+  const auto file = env.config / "settings.toml";
+  const auto other = env.config / "other";
+  const std::string text = "[cache]\nlast_scan = false\n";
+  REQUIRE(write_state_file(other, text));
+  SECTION("another user may change the file") {
+    REQUIRE(write_state_file(file, text));
+    test::set_file_mode(file, 0666);
+    CHECK_FALSE(service.set_rule_off("mine/cache", true));
+    CHECK(test::file_mode(file) == 0666);
+    CHECK(test::read_text(file) == text);
+  }
+  SECTION("the settings are a link") {
+    fs::create_symlink(other, file);
+    CHECK_FALSE(service.set_rule_off("mine/cache", true));
+    CHECK(fs::is_symlink(file));
+  }
+  SECTION("the lock is a link") {
+    fs::create_symlink(other, env.config / "settings.toml.lock");
+    CHECK_FALSE(service.set_rule_off("mine/cache", true));
+    CHECK_FALSE(fs::exists(file));
+  }
+  CHECK(test::read_text(other) == text);
 }
 
 TEST_CASE("reload and rescan read new rule files", "[threads]") {

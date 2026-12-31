@@ -1,6 +1,7 @@
 #include "server/scan_estimate.h"
 
 #include <algorithm>
+#include <chrono>
 
 #include "server/state_file.h"
 #include "util/json.h"
@@ -73,7 +74,8 @@ std::vector<SavedScan> load_saved_scans(const fs::path& file) {
 }
 
 std::expected<void, std::string> save_scan(const fs::path& file, const SavedScan& scan) {
-  const auto writer = lock_state_file(file);
+  // These counts only improve the next estimate. Skip a sample if another writer stalls.
+  const auto writer = lock_state_file(file, std::chrono::milliseconds(250));
   if (!writer) return std::unexpected(writer.error());
   std::vector<SavedScan> scans = load_saved_scans(file);
   std::erase_if(scans, [&](const SavedScan& s) { return s.root == scan.root; });
