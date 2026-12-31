@@ -190,8 +190,7 @@ std::string agent_review(Service& service, std::string_view request) {
     writer.boolean(status.review_enabled);
     writer.key("delete_enabled");
     writer.boolean(status.delete_enabled);
-    const auto rules = service.rules_state();
-    api::write_set_fields(writer, *view, rules ? rules->index_for(view->scan_id) : nullptr);
+    api::write_set_fields(writer, service, *view);
     writer.end_object();
     return writer.text();
   }

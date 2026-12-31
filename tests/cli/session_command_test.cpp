@@ -393,6 +393,38 @@ TEST_CASE("session review refuses overlapping roots until the caller picks one")
   first.close();
 }
 
+// Compare the entire shared object, including optional and nested fields. The
+// CLI envelope has its own routing information and two capability flags.
+JsonValue matching_review(Helper& helper) {
+  const auto cli = command({"set", "list", "--json"});
+  httplib::Client page("127.0.0.1", helper.port);
+  const httplib::Headers auth{{"X-Maior-Token", helper.token}};
+  const auto reply = page.Get("/api/v1/set", auth);
+  REQUIRE(reply);
+  REQUIRE(reply->status == 200);
+  const auto http = parse_json(reply->body);
+  REQUIRE(http);
+  REQUIRE(http->object());
+  REQUIRE(cli.object());
+  JsonFields fields(&cli);
+  CHECK(fields.text("schema") == "maior.set.list/1");
+  CHECK(fields.text("tree") == session_tree(fields.text("root_path")));
+  CHECK(fields.boolean("review_enabled"));
+  CHECK_FALSE(fields.boolean("delete_enabled"));
+  REQUIRE(fields.ok());
+  CHECK(cli.object()->size() == http->object()->size() + 5);
+  for (const auto& member : *http->object()) {
+    INFO(member.key);
+    const auto* value = cli.find(member.key);
+    REQUIRE(value);
+    JsonWriter expected, actual;
+    write_json(expected, member.value);
+    write_json(actual, *value);
+    CHECK(actual.text() == expected.text());
+  }
+  return cli;
+}
+
 TEST_CASE("session review lists share the map's hard link and recognition details") {
   const Fixture f;
   const auto modules = f.data.path() / "project/node_modules";
@@ -402,7 +434,7 @@ TEST_CASE("session review lists share the map's hard link and recognition detail
   Helper helper(f.root);
   REQUIRE(helper.event() == "ready");
   (void)command({"open", f.root, "--no-open", "--wait", "--json"});
-  const auto empty = command({"set", "list", "--json"});
+  const auto empty = matching_review(helper);
   CHECK_FALSE(empty.find("hard_links"));
   (void)command({"set", "add", "--json", "--", modules.generic_string()});
   REQUIRE(test::wait_until([&] {
@@ -417,6 +449,64 @@ TEST_CASE("session review lists share the map's hard link and recognition detail
     CHECK(JsonFields(rule).text("id") == "developer-tools/node-modules");
     return true;
   }));
+  (void)matching_review(helper);
+  helper.close();
+}
+
+TEST_CASE("review JSON stays identical for exclusions, missing members and paused replacements") {
+  const Fixture f;
+  const auto gone = f.data.path() / "gone";
+  const auto changed = f.data.path() / "was-file";
+  const auto directory = f.data.path() / "plain";
+  const auto excluded = directory / "keep.bin";
+  test::write_file(gone / "a", 900);
+  test::write_file(changed, 1000);
+  test::write_file(directory / "another.bin", 1600);
+  test::write_file(excluded, 700);
+  Helper helper(f.root);
+  REQUIRE(helper.event() == "ready");
+  (void)command({"open", f.root, "--no-open", "--wait", "--json"});
+  (void)command({"set", "add", "--json", "--", directory.generic_string(), gone.generic_string(),
+                 changed.generic_string()});
+  const auto before = matching_review(helper);
+  const auto scan = JsonFields(&before).count("scan_id");
+  const auto revision = JsonFields(&before).count("revision");
+  httplib::Client page("127.0.0.1", helper.port);
+  const httplib::Headers auth{{"X-Maior-Token", helper.token}};
+  const auto response =
+      page.Get("/api/v1/resolve", httplib::Params{{"path", excluded.generic_string()}}, auth);
+  REQUIRE(response);
+  REQUIRE(response->status == 200);
+  const auto resolved = parse_json(response->body);
+  REQUIRE(resolved);
+  const auto id = JsonFields(&*resolved).count("id");
+  const auto kept = page.Post(
+      std::format("/api/v1/set/keep?id={}&scan={}&revision={}", id, scan, revision), auth);
+  REQUIRE(kept);
+  REQUIRE(kept->status == 200);
+  const auto with_keep = matching_review(helper);
+  CHECK(JsonFields(&with_keep).count("kept") == 1);
+  fs::rename(gone, f.data.path() / "moved");
+  fs::rename(changed, f.data.path() / "original");
+  test::write_file(changed / "different.bin", 500);
+  const auto rescan = page.Post("/api/v1/rescan", auth);
+  REQUIRE(rescan);
+  REQUIRE(rescan->status == 202);
+  REQUIRE(test::wait_until([&] {
+    const auto current = read_session(session_tree(f.root));
+    return current && current->state == "ready" && current->scan && *current->scan != scan;
+  }));
+  const auto after = matching_review(helper);
+  JsonFields fields(&after);
+  CHECK(fields.count("present") == 1);
+  CHECK(fields.count("places") == 3);
+  CHECK(fields.count("kept") == 1);
+  const auto* members = fields.get("members")->array();
+  REQUIRE(members);
+  CHECK(std::ranges::count_if(*members, [](const auto& m) { return m.find("paused_id"); }) == 1);
+  CHECK(std::ranges::count_if(*members, [](const auto& m) {
+          return m.find("id")->is_null() && !m.find("paused_id");
+        }) == 1);
   helper.close();
 }
 

@@ -6,6 +6,7 @@
 #include "api/backend.h"
 #include "api/message.h"
 #include "util/json.h"
+#include "util/json_value.h"
 
 namespace maior::api {
 
@@ -15,9 +16,11 @@ namespace maior::api {
 
 // GET /api/v1/delete.
 [[nodiscard]] std::string progress_body(const DeleteProgress& progress);
-// GET /api/v1/set. With an index of the tree of the view, each member gets its own rule.
-void write_set_fields(JsonWriter& writer, const SetView& view, const rules::Index* index = nullptr);
-[[nodiscard]] std::string set_body(const SetView& view, const rules::Index* index = nullptr);
+// The same public fields are written for HTTP and the local agent. Only the envelope differs.
+void write_set_fields(JsonWriter& writer, const Backend& backend, const SetView& view);
+[[nodiscard]] std::string set_body(const Backend& backend, const SetView& view);
+// Copy just those public fields from the agent reply to the CLI. No session internals.
+[[nodiscard]] bool copy_set_fields(JsonWriter& writer, const JsonValue& reply);
 // POST /api/v1/set/add and /set/keep.
 [[nodiscard]] Response edit_body(const SetEditDone& done);
 // POST /api/v1/set/remove.

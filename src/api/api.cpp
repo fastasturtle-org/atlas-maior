@@ -478,8 +478,7 @@ Response Api::set_view(const Request& request) const {
   if (!params.ok()) return bad_parameter(params);
   const auto view = backend_.delete_set(check);
   if (!view) return delete_refused(view.error());
-  const auto rules = backend_.rules_state();
-  return json_response(200, set_body(*view, rules ? rules->index_for(view->scan_id) : nullptr));
+  return json_response(200, set_body(backend_, *view));
 }
 
 Response Api::set_add(const Request& request) const {
