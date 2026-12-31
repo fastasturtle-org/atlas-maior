@@ -128,7 +128,7 @@ struct FileRecord {
   UnixTime modified = kNoTime;
 };
 
-// Sparse, scan-local facts for names of a file seen more than once on Windows.
+// POSIX reports the link count even for a single visible name. Windows finds repeated IDs.
 // The tree charges a single name but must still check the real length at every link.
 struct HardLinkRecord {
   std::uint32_t record;

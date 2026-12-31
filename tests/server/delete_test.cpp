@@ -168,8 +168,7 @@ TEST_CASE("the surviving APFS clone regains its full allocation after a test del
 }
 #endif
 
-#if defined(_WIN32)
-TEST_CASE("a folder with a complete Windows hard link group needs no follow-up scan") {
+TEST_CASE("a folder with a complete hard link group needs no follow-up scan") {
   Env env;
   fs::create_hard_link(env.root / "t/a/b/f1", env.root / "t/a/alias");
   fs::create_hard_link(env.root / "t/c/f3", env.root / "z");
@@ -188,7 +187,7 @@ TEST_CASE("a folder with a complete Windows hard link group needs no follow-up s
   CHECK(service.ready()->tree->logical(env.node("z")) == 70);
 }
 
-TEST_CASE("deleting the credited Windows link returns the bytes to the other name") {
+TEST_CASE("deleting the credited hard link returns the bytes to the other name") {
   Env env;
   const auto owner = env.root / "first";
   const auto survivor = env.root / "t/a/b/f1";
@@ -205,9 +204,14 @@ TEST_CASE("deleting the credited Windows link returns the bytes to the other nam
   CHECK(service.ready()->stats.logical == before);
   CHECK(service.ready()->tree->allocated(env.node("t/a/b/f1")) == bytes);
   CHECK(service.ready()->tree->logical(env.node("t/a/b/f1")) == 5000);
+  const auto fresh = scan(env.root, {});
+  REQUIRE(fresh);
+  CHECK(service.ready()->stats.allocated == fresh->root().total.allocated);
+  CHECK(service.ready()->stats.logical == fresh->root().total.logical);
+  CHECK(service.ready()->stats.files == fresh->root().total.files);
 }
 
-TEST_CASE("a Windows hard link keeps its bytes when the follow-up scan stops or fails") {
+TEST_CASE("a hard link keeps its bytes when the follow-up scan stops or fails") {
   const bool cancel = GENERATE(true, false);
   Env env;
   const auto file = env.root / "t/a/b/f1";
@@ -240,7 +244,7 @@ TEST_CASE("a Windows hard link keeps its bytes when the follow-up scan stops or 
   CHECK(pruned->tree->allocated(env.node("t/a/b/f1")) == bytes);
 }
 
-TEST_CASE("a changed Windows hard link fails the check before confirmation") {
+TEST_CASE("a changed hard link fails the check before confirmation") {
   Env env;
   const auto file = env.root / "t/a/b/f1";
   const auto alias = env.root / "z";
@@ -266,7 +270,6 @@ TEST_CASE("a changed Windows hard link fails the check before confirmation") {
   CHECK(env.confirmation->asked().empty());
   CHECK(fs::exists(alias));
 }
-#endif
 
 TEST_CASE("a folder that was not entered keeps its mark after a delete elsewhere") {
   Env env;

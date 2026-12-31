@@ -422,6 +422,12 @@ void Walk::read(std::size_t worker, DirTask task, std::shared_ptr<const os::Dir>
             link.record = results.chunk.records.size() - 1;
           }
           if (entry->link_count > 1) {
+            // Record in insertion order, even if the other names are outside the
+            // scan or unreadable. The charge is assigned later by add_links().
+            if (file_mode_ && entry->kind == os::Kind::file && entry->file_id) {
+              results.chunk.hard_links.push_back({static_cast<std::uint32_t>(link.record),
+                                                  entry->dev, entry->file_id, entry->logical});
+            }
             link.name = entry->name;
             links_.add(entry->dev, entry->file_id, std::move(link));
           } else {
@@ -625,10 +631,9 @@ ScanResult Walk::take_result() {
   for (std::uint32_t id = count - 1; id > 0; --id) {
     result.dirs[result.dirs[id].parent].total.add(result.dirs[id].total);
   }
-#if defined(_WIN32)
+  // The walk's counters did not yet include deferred sizes on POSIX.
   if (progress_)
     progress_->allocated.store(result.root().total.allocated, std::memory_order_relaxed);
-#endif
 
   result.errors.reserve(raw_errors.size());
   for (RawError& error : raw_errors) {

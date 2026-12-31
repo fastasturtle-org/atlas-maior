@@ -217,8 +217,35 @@ TEST_CASE("a reviewed member cannot become an ordinary target after the native q
   }
 }
 
-#if defined(_WIN32)
-TEST_CASE("Windows hard links affect only marks that include them after exclusions") {
+TEST_CASE("a hard link can have just one visible name in the scan", "[posix]") {
+  Env env;
+  const auto file = env.root / "t/a/b/f1";
+  const auto outside = env.root.parent_path() / "outside";
+  fs::create_hard_link(file, outside);
+  auto& service = env.start();
+  env.add("t/a/b/f1");
+  const auto shown = env.view(true);
+  REQUIRE(shown.hard_links);
+  CHECK(shown.allocated == test::allocated_bytes(file));
+  CHECK(shown.files == 1);
+  REQUIRE(shown.members.size() == 1);
+  CHECK_FALSE(shown.members.front().changed);
+  env.add("t/a");
+  CHECK(env.view().hard_links);
+  SECTION("excluding the folder with the link leaves only ordinary files") {
+    env.keep("t/a/b");
+    CHECK_FALSE(env.view(true).hard_links);
+  }
+  SECTION("deleting the marked folder preserves the outside name") {
+    env.delete_set();
+    REQUIRE(service.set_delete_progress().state == DeleteState::done);
+    CHECK_FALSE(fs::exists(file));
+    CHECK(fs::file_size(outside) == 5000);
+    CHECK_FALSE(service.ready()->tree->has_hard_links(tree::kRoot));
+  }
+}
+
+TEST_CASE("hard links affect only marks that include them after exclusions") {
   Env env;
   fs::create_hard_link(env.root / "t/a/b/f1", env.root / "first");
   auto& service = env.start();
@@ -243,7 +270,7 @@ TEST_CASE("Windows hard links affect only marks that include them after exclusio
   CHECK(service.ready()->tree->logical(env.node("t/a/b/f1")) == 5000);
 }
 
-TEST_CASE("both Windows hard links in a set still match after the first removal") {
+TEST_CASE("both hard links in a set still match after the first removal") {
   Env env;
   fs::create_hard_link(env.root / "t/a/b/f1", env.root / "z");
   auto& service = env.start();
@@ -262,7 +289,7 @@ TEST_CASE("both Windows hard links in a set still match after the first removal"
   CHECK_FALSE(fs::exists(env.root / "z"));
 }
 
-TEST_CASE("one Windows hard link kept by an exclusion still needs a refresh") {
+TEST_CASE("one hard link kept by an exclusion still needs a refresh") {
   Env env;
   const auto kept = env.root / "t/a/b/f1";
   fs::create_hard_link(kept, env.root / "t/a/alias");
@@ -280,9 +307,14 @@ TEST_CASE("one Windows hard link kept by an exclusion still needs a refresh") {
   CHECK_FALSE(fs::exists(env.root / "t/c"));
   CHECK(service.ready()->tree->logical(env.node("t/a/b/f1")) == 5000);
   CHECK(service.ready()->tree->allocated(env.node("t/a/b/f1")) == test::allocated_bytes(kept));
+  const auto fresh = scan(env.root, {});
+  REQUIRE(fresh);
+  CHECK(service.ready()->stats.allocated == fresh->root().total.allocated);
+  CHECK(service.ready()->stats.logical == fresh->root().total.logical);
+  CHECK(service.ready()->stats.files == fresh->root().total.files);
 }
 
-TEST_CASE("a skipped Windows hard link does not count as removed with its group") {
+TEST_CASE("a skipped hard link does not count as removed with its group") {
   Env env;
   const auto alias = env.root / "z";
   fs::create_hard_link(env.root / "t/a/b/f1", alias);
@@ -299,7 +331,7 @@ TEST_CASE("a skipped Windows hard link does not count as removed with its group"
   CHECK_FALSE(env.view().hard_links);
 }
 
-TEST_CASE("a replaced Windows hard-link exclusion keeps the whole marked folder") {
+TEST_CASE("a replaced hard-link exclusion keeps the whole marked folder") {
   Env env;
   const auto alias = env.root / "t/a/b/f1";
   fs::create_hard_link(alias, env.root / "first");
@@ -317,7 +349,6 @@ TEST_CASE("a replaced Windows hard-link exclusion keeps the whole marked folder"
   CHECK(fs::exists(alias));
   CHECK(fs::exists(env.root / "t/a/f2"));
 }
-#endif
 
 TEST_CASE("places are added by node, inside places are not, folders take members' places") {
   Env env;

@@ -58,6 +58,25 @@ TEST_CASE("an unreadable directory is reported", "[posix]") {
   CHECK(res->dirs[*a].total.logical == 10'000 + 200'000 + 4'096);
 }
 
+TEST_CASE("a hard link record survives an unreadable second folder", "[posix]") {
+  const test::TempDir temp;
+  const auto hidden = temp.path() / "hidden";
+  test::write_file(hidden / "data", 5000);
+  fs::create_hard_link(hidden / "data", temp.path() / "visible");
+  const Locked locked(hidden);
+  const auto result = scan(temp.path(), ScanOptions{.file_mode = true});
+  REQUIRE(result);
+  REQUIRE(result->errors.size() == 1);
+  CHECK(result->errors.front().path == hidden);
+  CHECK(result->root().total.logical == 5000);
+  REQUIRE(result->files);
+  REQUIRE(result->files->size() == 1);
+  const auto& chunk = result->files->front();
+  REQUIRE(chunk.hard_links.size() == 1);
+  CHECK(chunk.hard_links.front().record == 0);
+  CHECK(chunk.hard_links.front().logical == 5000);
+}
+
 TEST_CASE("entries removed during the scan") {
   const test::TempDir t;
   for (int d = 0; d < 50; ++d) {

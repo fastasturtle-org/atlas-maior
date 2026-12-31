@@ -1,5 +1,9 @@
 #include "server/live_map.h"
 
+#if defined(__APPLE__)
+#include <fcntl.h>
+#endif
+
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <condition_variable>
@@ -11,6 +15,7 @@
 #include "api/api.h"
 #include "query/treemap.h"
 #include "scan/cross.h"
+#include "scan/os.h"
 #include "scan/scan.h"
 #include "server/live_folder.h"
 #include "server/quick_pass.h"
@@ -555,10 +560,31 @@ TEST_CASE("live map: a later top-level link loses its provisional size in the fi
   CHECK(files.front().name == "z");
   CHECK(tracker->final_size(0, 0) == 0);
   CHECK(result->root().total.logical == 100'000);
-#if defined(_WIN32)
   CHECK(progress.allocated.load() == result->root().total.allocated);
-#endif
 }
+
+#if defined(__APPLE__)
+TEST_CASE("live map: APFS clones keep their shares when one has two hard links") {
+  const test::TempDir temp;
+  const fs::path root = fs::canonical(temp.path());
+  const auto source = root / "a";
+  test::write_file(source, 1 << 20);
+  if (!os::clone_at(AT_FDCWD, source.string(), AT_FDCWD, (root / "b").string()))
+    SKIP("no clone support on test volume");
+  fs::create_hard_link(source, root / "z");
+  const auto bytes = test::allocated_bytes(source);
+  const LiveScan run = live_scan(root, nullptr);
+  CHECK(run.tree.logical(tree::kRoot) == (2 << 20));
+  CHECK(size_in(run.tree, {"z"}) == 0);
+  for (const char* name : {"a", "b"}) {
+    INFO(name);
+    CHECK(run.tree.has_hard_links(test::find_child(run.tree, tree::kRoot, name)) ==
+          (std::string_view(name) == "a"));
+    CHECK(size_in(run.tree, {name}) == bytes / 2);
+    CHECK(top_named(run.final_map, name).size == bytes / 2);
+  }
+}
+#endif
 
 TEST_CASE("live map: the inner map of a read folder while the walk goes on", "[threads]") {
   const test::TempDir temp;

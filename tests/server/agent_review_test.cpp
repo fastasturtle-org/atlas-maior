@@ -293,8 +293,7 @@ TEST_CASE("an agent cannot rebase a stale scan or overwrite another window's edi
   CHECK(service.delete_set(false)->members.size() == 1);
 }
 
-#if defined(_WIN32)
-TEST_CASE("a Windows hard link from the scan stays protected if its other name goes") {
+TEST_CASE("a hard link from the scan stays protected if its other name goes") {
   Env env;
   fs::create_hard_link(env.root / "out/file", env.root / "z");
   env.start();
@@ -302,7 +301,6 @@ TEST_CASE("a Windows hard link from the scan stays protected if its other name g
   CHECK(code(env.propose({env.path("out/file")})) == "protected");
   CHECK(env.service->delete_set(false)->members.empty());
 }
-#endif
 
 TEST_CASE("replacements and hard links cannot redirect a local proposal") {
   Env env;

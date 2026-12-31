@@ -809,9 +809,11 @@ A missing revision gives 400 `bad_parameter` once list editing is enabled.
 ```
 
 An optional `"hard_links":true` means that at least one marked name, after
-exclusions, belongs to a file seen under multiple names in this Windows
-scan. The disk bar omits its free-space projection for that set. An
-unmarked link can keep the data on disk.
+exclusions, belongs to a file with multiple hard links. Linux and macOS
+use the file's link count, even when another name lies outside the scan
+or in an unreadable folder. Windows detects names seen together in the
+scan. The disk bar omits its free-space projection for that set because
+an unmarked link can keep the data on disk.
 
 Places come largest first, places that are gone last. `allocated` and `files`
 of a place are what the delete would take: they leave out its kept items (only

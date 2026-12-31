@@ -168,6 +168,7 @@ void LiveTracker::listed(std::size_t worker, std::uint32_t key) {
 
 void LiveTracker::ending(const ScanResult& result) {
   if (!result.files) return;
+#if defined(_WIN32)
   // Windows learns about repeated IDs after publishing the live listings.
   // Revisit only those records, without changing a listing a reader may hold.
   if (std::ranges::any_of(*result.files, [](const auto& c) { return !c.hard_links.empty(); })) {
@@ -191,8 +192,10 @@ void LiveTracker::ending(const ScanResult& result) {
         sizes[static_cast<std::size_t>(item - files.begin())] = record.allocated;
       }
     }
-    return;
   }
+#else
+  // POSIX defers both hard links and APFS clones. A clone with a single
+  // name has no hard-link record, even when other files have several.
   struct Links {
     std::uint32_t track = 0;
     std::vector<std::size_t> files;  // the links among the files of its listing
@@ -224,6 +227,7 @@ void LiveTracker::ending(const ScanResult& result) {
       }
     }
   }
+#endif
 }
 
 std::uint64_t LiveTracker::final_size(std::uint32_t track, std::size_t file) const {

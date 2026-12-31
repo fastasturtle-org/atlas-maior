@@ -160,12 +160,11 @@ TEST_CASE("a hard link counts one time in the tree") {
   CHECK(tree.logical(owner) == (1 << 20));
   CHECK(tree.logical(alias) == 0);
   CHECK(tree.allocated(alias) == 0);
-#if defined(_WIN32)
   REQUIRE(tree.hard_link(owner));
   REQUIRE(tree.hard_link(alias));
   CHECK(tree.hard_link(owner)->file_id == tree.hard_link(alias)->file_id);
+  CHECK(tree.hard_link(owner)->dev == tree.hard_link(alias)->dev);
   CHECK(tree.hard_link(alias)->logical == (1 << 20));
-#endif
 }
 
 TEST_CASE("the tree has the times of the scan, and a directory the time of its newest file",
