@@ -62,15 +62,65 @@ void write_counts(JsonWriter& w, std::string_view key, std::uint64_t files, std:
   w.end_object();
 }
 
-void write_attempt(JsonWriter& w, std::uint64_t attempt, bool busy) {
-  if (attempt) {
+// Keep the common job fields in wire order. Only an individual item has an id and parent.
+void write_progress_header(JsonWriter& w, const auto& job, std::optional<tree::NodeRef> node = {}) {
+  const bool idle = job.state == DeleteState::idle;
+  w.key("state");
+  w.string(delete_state_name(job.state));
+  if (job.attempt) {
     w.key("attempt");
-    w.integer(attempt);
+    w.integer(job.attempt);
   }
-  if (busy) {
+  if (job.busy) {
     w.key("busy");
     w.boolean(true);
   }
+  if (node) {
+    w.key("id");
+    if (idle)
+      w.null();
+    else
+      w.integer(node->value());
+  }
+  w.key("scan_id");
+  if (idle)
+    w.null();
+  else
+    w.integer(job.scan_id);
+}
+
+void write_item_errors(JsonWriter& w, const auto& item) {
+  w.key("errors");
+  w.integer(item.errors);
+  write_causes(w, item.errors, item.denied, item.locked);
+  w.key("messages");
+  w.begin_array();
+  for (const std::string& message : item.messages) w.string(message);
+  w.end_array();
+}
+
+void write_progress_result(JsonWriter& w, const auto& progress,
+                           std::optional<tree::NodeRef> parent = {}) {
+  write_optional_string(w, "problem", progress.problem.has_value(), progress.problem.value_or(""));
+  write_optional_string(w, "log_error", progress.log_error.has_value(),
+                        progress.log_error.value_or(""));
+  w.key("result");
+  if (progress.new_scan_id) {
+    w.begin_object();
+    w.key("scan_id");
+    w.integer(*progress.new_scan_id);
+    if (parent) {
+      w.key("parent_id");
+      write_wire_id(w, *parent);
+    }
+    w.end_object();
+  } else {
+    w.null();
+  }
+  w.key("rescan");
+  w.boolean(progress.rescan);
+  w.key("elapsed_ms");
+  w.integer(progress.elapsed_ms);
 }
 
 }  // namespace
@@ -132,65 +182,15 @@ Response delete_refused(const DeleteRefusal& refusal) {
 }
 
 std::string progress_body(const DeleteProgress& progress) {
-  const bool idle = progress.state == DeleteState::idle;
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("state");
-  w.string(delete_state_name(progress.state));
-  write_attempt(w, progress.attempt, progress.busy);
-  w.key("id");
-  if (idle) {
-    w.null();
-  } else {
-    w.integer(progress.node.value());
-  }
-  w.key("scan_id");
-  if (idle) {
-    w.null();
-  } else {
-    w.integer(progress.scan_id);
-  }
-  write_optional_string(w, "path", !idle, progress.path);
-  w.key("total");
-  w.begin_object();
-  w.key("files");
-  w.integer(progress.total_files);
-  w.key("bytes");
-  w.integer(progress.total_bytes);
-  w.end_object();
-  w.key("removed");
-  w.begin_object();
-  w.key("files");
-  w.integer(progress.removed_files);
-  w.key("bytes");
-  w.integer(progress.removed_bytes);
-  w.end_object();
+  write_progress_header(w, progress, progress.node);
+  write_optional_string(w, "path", progress.state != DeleteState::idle, progress.path);
+  write_counts(w, "total", progress.total_files, progress.total_bytes);
+  write_counts(w, "removed", progress.removed_files, progress.removed_bytes);
   write_optional_string(w, "current", !progress.current.empty(), progress.current);
-  w.key("errors");
-  w.integer(progress.errors);
-  write_causes(w, progress.errors, progress.denied, progress.locked);
-  w.key("messages");
-  w.begin_array();
-  for (const std::string& message : progress.messages) w.string(message);
-  w.end_array();
-  write_optional_string(w, "problem", progress.problem.has_value(), progress.problem.value_or(""));
-  write_optional_string(w, "log_error", progress.log_error.has_value(),
-                        progress.log_error.value_or(""));
-  w.key("result");
-  if (progress.new_scan_id) {
-    w.begin_object();
-    w.key("scan_id");
-    w.integer(*progress.new_scan_id);
-    w.key("parent_id");
-    write_wire_id(w, progress.parent);
-    w.end_object();
-  } else {
-    w.null();
-  }
-  w.key("rescan");
-  w.boolean(progress.rescan);
-  w.key("elapsed_ms");
-  w.integer(progress.elapsed_ms);
+  write_item_errors(w, progress);
+  write_progress_result(w, progress, progress.parent);
   w.end_object();
   return w.text();
 }
@@ -357,7 +357,6 @@ Response remove_body(const SetRemoveDone& done) {
 }
 
 std::string set_progress_body(const SetDeleteProgress& progress) {
-  const bool idle = progress.state == DeleteState::idle;
   std::uint64_t removed_files = 0;
   std::uint64_t removed_bytes = 0;
   for (const MemberProgress& member : progress.members) {
@@ -366,15 +365,7 @@ std::string set_progress_body(const SetDeleteProgress& progress) {
   }
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("state");
-  w.string(delete_state_name(progress.state));
-  write_attempt(w, progress.attempt, progress.busy);
-  w.key("scan_id");
-  if (idle) {
-    w.null();
-  } else {
-    w.integer(progress.scan_id);
-  }
+  write_progress_header(w, progress);
   w.key("total");
   w.begin_object();
   w.key("places");
@@ -402,35 +393,14 @@ std::string set_progress_body(const SetDeleteProgress& progress) {
     write_optional_string(w, "reason", member.reason.has_value(), member.reason.value_or(""));
     write_counts(w, "estimate", member.estimate_files, member.estimate_bytes);
     write_counts(w, "removed", member.removed_files, member.removed_bytes);
-    w.key("errors");
-    w.integer(member.errors);
-    write_causes(w, member.errors, member.denied, member.locked);
-    w.key("messages");
-    w.begin_array();
-    for (const std::string& message : member.messages) w.string(message);
-    w.end_array();
+    write_item_errors(w, member);
     w.end_object();
   }
   w.end_array();
   w.key("errors");
   w.integer(progress.errors);
   write_causes(w, progress.errors, progress.denied, progress.locked);
-  write_optional_string(w, "problem", progress.problem.has_value(), progress.problem.value_or(""));
-  write_optional_string(w, "log_error", progress.log_error.has_value(),
-                        progress.log_error.value_or(""));
-  w.key("result");
-  if (progress.new_scan_id) {
-    w.begin_object();
-    w.key("scan_id");
-    w.integer(*progress.new_scan_id);
-    w.end_object();
-  } else {
-    w.null();
-  }
-  w.key("rescan");
-  w.boolean(progress.rescan);
-  w.key("elapsed_ms");
-  w.integer(progress.elapsed_ms);
+  write_progress_result(w, progress);
   w.end_object();
   return w.text();
 }
