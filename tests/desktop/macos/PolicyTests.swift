@@ -59,6 +59,11 @@ struct PolicyTests {
     }
 
     static func main() {
+        check(MapReadiness(pageValue: nil) == .waiting, "Missing page state")
+        check(MapReadiness(pageValue: "waiting") == .waiting, "Pending page")
+        check(MapReadiness(pageValue: "ready") == .ready, "Ready page")
+        check(MapReadiness(pageValue: "failed") == .failed, "Failed first scan")
+        check(MapReadiness(pageValue: true) == .waiting, "Unexpected page value")
         let server = "http://127.0.0.1:23456"
         let fragment = "#token=" + String(repeating: "x", count: 40)
         let start = server + "/" + fragment

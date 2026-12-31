@@ -2,7 +2,7 @@ import { Kind } from "../api/types.ts";
 import type { Controller } from "../app/controller.ts";
 import { formatSize } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
-import { canLeaveMap, currentScan, isNewPlaces, placesNotice, switchSafe, type Place, type Places } from "../model/home.ts";
+import { canLeaveMap, currentScan, homeState, isNewPlaces, placesNotice, switchSafe, type Place, type Places } from "../model/home.ts";
 import { hostMoves } from "../model/hosts.ts";
 import { nativePath } from "../model/platform.ts";
 import { hasTree, type AppState } from "../state/app-state.ts";
@@ -132,7 +132,7 @@ export function mountHome(page: HTMLElement, store: Store<AppState>, controller:
     // so focus can return there synchronously when the modal closes.
     const enabled = (safe || !!s.hostDialog) && !s.switchingRoot;
     const entering = open && !prev?.homeOpen;
-    app.dataset.homeReady = String(s.status?.state === "scanning" || s.status?.state === "ready");
+    app.dataset.homeState = homeState(s.status);
     app.dataset.homeOpen = String(open);
     app.dataset.switchSafe = String(safe);
     if (!prev || open !== prev.homeOpen) {

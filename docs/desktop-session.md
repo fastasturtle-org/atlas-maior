@@ -25,6 +25,14 @@ Cancel or a failed start leaves the current map available. After a successful
 switch, the new map takes over and the window closes its previous helper.
 The review list belongs to the scanned folder and loads again when reopened.
 
+During a folder switch, the shell reads `data-home-state` on the staged
+page’s `#app`. An absent value or `waiting` means the page is starting.
+`ready` means the scan is running or a map is available. The shell checks
+`data-home-open` and `data-switch-safe` on the previous page again before
+switching. A failed or cancelled first scan reports `failed`. The shell
+discards that candidate immediately and shows the error on Home. On the
+first launch there is no previous map, so the page itself offers recovery.
+
 ## Launch a folder
 
 When called with `-- <absolute directory>`, open that

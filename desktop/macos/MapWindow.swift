@@ -156,14 +156,21 @@ final class MapWindow: NSObject, NSWindowDelegate {
         guard let previous = current else { install(session); return }
         Task { [weak self] in
             while let self, self.opening === session, !self.closing {
-                if await session.readyToShow() {
+                let state = await session.readiness()
+                guard self.opening === session, !self.closing, self.current === previous else { return }
+                switch state {
+                case .failed:
+                    self.reject(session)
+                    return
+                case .ready:
                     let safe = await previous.canSwitch()
                     guard self.opening === session, !self.closing, self.current === previous else { return }
                     if safe && previous.trusted && session.trusted { self.install(session) }
                     else { self.reject(session, reused: true) }
                     return
+                case .waiting:
+                    try? await Task.sleep(nanoseconds: 80_000_000)
                 }
-                try? await Task.sleep(nanoseconds: 80_000_000)
             }
         }
     }
@@ -329,12 +336,12 @@ private final class MapSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         return result as? Bool == true
     }
 
-    func readyToShow() async -> Bool {
-        guard trusted, let page else { return false }
+    func readiness() async -> MapReadiness {
+        guard trusted, let page else { return .waiting }
         let result = try? await page.evaluateJavaScript("""
-            !!document.querySelector('#app[data-home-ready="true"]')
+            document.querySelector('#app')?.dataset.homeState
             """, in: nil, in: .defaultClient)
-        return result as? Bool == true
+        return MapReadiness(pageValue: result)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

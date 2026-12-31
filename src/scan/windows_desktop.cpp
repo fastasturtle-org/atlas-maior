@@ -117,24 +117,29 @@ std::vector<std::string> window_arguments(const std::string& program, const std:
 
 WindowHelper::~WindowHelper() { (void)close(); }
 
-bool WindowHelper::start(HWND parent, const std::string& root, WindowLaunch launch) {
+bool WindowHelper::start(HWND parent, const std::string& root, WindowLaunch launch,
+                         const Spawn& spawn) {
   if (!parent || !full_path(root) || process_.get() != -1) return false;
   const auto program = helper_path();
   if (!program) return false;
   const auto argv = window_arguments(*program, root, launch);
   auto environment = environment_for(parent);
   if (environment.empty()) return false;
-  auto child = start_window_helper(argv, environment.data(), process_);
+  auto child = spawn(argv, environment.data(), process_);
   if (!child) return false;
   input_ = std::move(child->input);
-  reader_ =
-      std::jthread([this, parent, root, output = std::move(child->output)](std::stop_token stop) {
+  reader_ = std::jthread(
+      [this, parent, root, output = std::move(child->output)](std::stop_token stop) mutable {
         try {
           read(stop, parent, root, output);
           if (!stop.stop_requested()) post(parent, {.kind = WindowEvent::Kind::closed});
         } catch (...) {
           if (!stop.stop_requested()) ::PostMessageW(parent, kViewFailed, id_, 0);
         }
+        // The helper may still be shutting down after its last event. Keep
+        // the wait on this thread, even when the map has already changed.
+        output = Fd();
+        clean_ = wait_for_exit();
       });
   return true;
 }
@@ -191,11 +196,16 @@ bool WindowHelper::running() const {
   return process_.get() != -1 && ::WaitForSingleObject(handle_of(process_), 0) == WAIT_TIMEOUT;
 }
 
-bool WindowHelper::close() {
-  if (process_.get() == -1) return true;
+void WindowHelper::request_close() {
   input_ = Fd();
   reader_.request_stop();
-  if (reader_.joinable()) reader_.join();
+}
+
+bool WindowHelper::finished() {
+  return reader_.joinable() && ::WaitForSingleObject(reader_.native_handle(), 0) == WAIT_OBJECT_0;
+}
+
+bool WindowHelper::wait_for_exit() const {
   const HANDLE handle = handle_of(process_);
   const auto state = ::WaitForSingleObject(handle, 12'000);
   if (state == WAIT_TIMEOUT) {
@@ -203,9 +213,18 @@ bool WindowHelper::close() {
     ::WaitForSingleObject(handle, 2'000);
   }
   DWORD code = 1;
-  const bool clean = state == WAIT_OBJECT_0 && ::GetExitCodeProcess(handle, &code) && !code;
+  return state == WAIT_OBJECT_0 && ::GetExitCodeProcess(handle, &code) && !code;
+}
+
+bool WindowHelper::close() {
+  if (process_.get() == -1) return true;
+  request_close();
+  if (reader_.joinable())
+    reader_.join();
+  else
+    clean_ = wait_for_exit();  // Creating the reader failed after the child started.
   process_ = Fd();
-  return clean;
+  return clean_;
 }
 
 }  // namespace maior::os::win

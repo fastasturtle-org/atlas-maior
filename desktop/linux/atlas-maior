@@ -686,8 +686,8 @@ def private_view(origin):
     return view
 
 
-SWITCH_SAFE = 'document.querySelector("#app[data-home-open=true][data-switch-safe=true]")'
-MAP_READY = 'document.querySelector("#app[data-home-ready=true]")'
+SWITCH_SAFE = '!!document.querySelector("#app[data-home-open=true][data-switch-safe=true]")'
+MAP_STATE = 'document.querySelector("#app")?.dataset.homeState'
 
 
 class MapSession:
@@ -771,19 +771,22 @@ class MapSession:
             self.view.evaluate_javascript(script, -1, None, None, None, None, None)
 
     def probe(self, expression, reply):
+        self.query(expression, lambda value: reply(value is not None and value.to_boolean()))
+
+    def query(self, expression, reply):
         if not self.trusted():
-            reply(False)
+            reply(None)
             return
 
         def done(view, result, _):
             try:
-                allowed = view.evaluate_javascript_finish(result).to_boolean()
+                value = view.evaluate_javascript_finish(result)
             except GLib.Error:
-                allowed = False
+                value = None
             if not self.closed:
-                reply(allowed and self.trusted())
+                reply(value if self.trusted() else None)
 
-        script = ("Boolean(window === window.top && window.frames.length === 0 && "
+        script = ("(window === window.top && window.frames.length === 0 && "
                   "location.pathname === '/' && location.origin === " + json.dumps(self.origin)
                   + " && " + expression + ")")
         self.view.evaluate_javascript(script, -1, None, None, None, done, None)
@@ -810,13 +813,18 @@ class MapSession:
     def wait_for_map(self):
         self.poll = 0
 
-        def checked(ready):
-            if ready:
+        def checked(value):
+            if self.owner.pending is not self or not self.loaded:
+                return
+            state = value.to_string() if value is not None else None
+            if state == "ready":
                 self.owner.replace_if_safe(self)
-            elif not self.closed and self.loaded:
+            elif state == "failed":
+                self.fail()
+            else:
                 self.poll = GLib.timeout_add(100, self.wait_for_map)
 
-        self.probe(MAP_READY, checked)
+        self.query(MAP_STATE, checked)
         return GLib.SOURCE_REMOVE
 
     def finish_loading(self):

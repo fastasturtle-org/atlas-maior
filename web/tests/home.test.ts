@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Kind, type ScanStatus } from "../src/api/types.ts";
 import { Controller, DEFAULT_TIMING } from "../src/app/controller.ts";
-import { currentScan, isNewPlaces, placesNotice, switchSafe } from "../src/model/home.ts";
+import { currentScan, homeState, isNewPlaces, placesNotice, switchSafe } from "../src/model/home.ts";
 import { initialState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { makeServer } from "./helpers.ts";
@@ -14,6 +14,17 @@ const status = (patch: Partial<ScanStatus>) => ({
 } as ScanStatus);
 
 describe("desktop Home snapshots", () => {
+  it("distinguishes a pending page from a failed first scan and a usable map", () => {
+    expect(homeState(null)).toBe("waiting");
+    expect(homeState(status({}))).toBe("ready");
+    expect(homeState(status({ state: "ready" }))).toBe("ready");
+    for (const state of ["failed", "cancelled"] as const) {
+      expect(homeState(status({ state, scanning: null, ready: null }))).toBe("failed");
+    }
+    // A rescan failure can still have a usable previous result.
+    expect(homeState(status({ state: "failed", ready: { files: 1 } as ScanStatus["ready"] }))).toBe("ready");
+  });
+
   it("uses only increasing generations and never shifts an index past a bad row", () => {
     expect(isNewPlaces(snapshot, 0)).toBe(true);
     expect(isNewPlaces(snapshot, 1)).toBe(false);

@@ -258,7 +258,7 @@ final class WindowDriver: NSObject, NSApplicationDelegate {
                 guard window.root == target.path, window.page !== original,
                       window.window.windowNumber == windowNumber, window.window.isVisible else { return false }
                 return await self.check(window, """
-                    document.querySelector('#app')?.dataset.homeReady === 'true' && !window.fixtureLoaded
+                    document.querySelector('#app')?.dataset.homeState === 'ready' && !window.fixtureLoaded
                     """)
               }), places.recent.first == target.path else { return false }
         window.showHome()

@@ -10,6 +10,8 @@ namespace {
 
 namespace fs = std::filesystem;
 using State = HomeSnapshot::State;
+constexpr UINT_PTR kMapTimer = 1;
+constexpr std::size_t kMaxRetiring = 4;
 
 fs::path local_folder(const fs::path& path) {
   if (!path.is_absolute() || !full_path(tree_path(path.native()))) return {};
@@ -41,8 +43,12 @@ struct MapWindow::Session {
   bool checking = false;
 };
 
-MapWindow::MapWindow(fs::path data, Places places, PlacesWindow::Picker picker)
-    : data_(std::move(data)), places_(places), picker_(picker) {}
+MapWindow::MapWindow(fs::path data, Places places, PlacesWindow::Picker picker,
+                     WindowHelper::Spawn spawn)
+    : data_(std::move(data)), places_(places), picker_(picker), spawn_(std::move(spawn)) {
+  // Every new session reserves room to retire either it or its predecessor.
+  retiring_.reserve(kMaxRetiring);
+}
 
 MapWindow::~MapWindow() { close(); }
 
@@ -53,11 +59,11 @@ bool MapWindow::start(HWND window, const FolderChoice& choice) {
 }
 
 bool MapWindow::prepare(const fs::path& folder, WindowLaunch launch) {
-  if (folder.empty() || pending_) return false;
+  collect();
+  if (folder.empty() || pending_ || retiring_.size() == kMaxRetiring) return false;
+  if (!::SetTimer(window_, kMapTimer, 125, nullptr)) return false;
   auto next = std::make_unique<Session>(window_, ++last_id_, folder, launch, !current_);
-  if (!next->helper.start(window_, tree_path(folder.native()), launch) ||
-      !::SetTimer(window_, next->id, 125, nullptr))
-    return false;
+  if (!next->helper.start(window_, tree_path(folder.native()), launch, spawn_)) return false;
   pending_ = std::move(next);
   return true;
 }
@@ -73,17 +79,25 @@ void MapWindow::show_root() {
   current_->view->resume();
 }
 
-bool MapWindow::discard() {
-  if (!pending_) return true;
-  auto session = std::move(pending_);
-  ::KillTimer(window_, session->id);
+void MapWindow::retire(std::unique_ptr<Session> session) {
+  // WebView2 belongs to the window thread. Only the helper outlives the handover.
   session->view->close();
-  return session->helper.close();
+  session->view.reset();
+  session->helper.request_close();
+  retiring_.push_back(std::move(session));
+}
+
+void MapWindow::collect() {
+  std::erase_if(retiring_, [&](const auto& session) {
+    if (!session->helper.finished()) return false;
+    if (!session->helper.close()) clean_ = false;
+    return true;
+  });
 }
 
 MapWindow::Result MapWindow::fail(Result problem) {
   if (!current_) return problem;
-  discard();
+  retire(std::move(pending_));
   publish(State::open_error);
   return Result::handled;
 }
@@ -97,7 +111,7 @@ MapWindow::Result MapWindow::on_session(Session& session) {
     case WindowEvent::Kind::reused:
       if (session.remember) remember_folder(data_, session.folder.native());
       if (!current_) return Result::close;
-      discard();
+      retire(std::move(pending_));
       publish();
       return Result::handled;
     case WindowEvent::Kind::focus:
@@ -133,20 +147,32 @@ void MapWindow::choose(HomeAction action) {
 
 MapWindow::Result MapWindow::commit() {
   if (!pending_->view->loaded() || !pending_->helper.running()) return fail(Result::runtime_error);
-  ::KillTimer(window_, pending_->id);
   auto previous = std::exchange(current_, std::move(pending_));
-  if (previous) previous->view->close();
+  if (previous) retire(std::move(previous));
   current_->view->show();
   const auto title = L"Atlas Maior — " + display_place(current_->folder.native());
   ::SetWindowTextW(window_, title.c_str());
   if (current_->remember) remember_folder(data_, current_->folder.native());
   publish();
   if (::GetForegroundWindow() == window_) focus();
-  if (previous && !previous->helper.close()) clean_ = false;
   return Result::handled;
 }
 
 MapWindow::Result MapWindow::event(UINT message, WPARAM id) {
+  if (message == WM_TIMER) {
+    if (id != kMapTimer) return Result::handled;
+    collect();
+    if (!pending_) {
+      if (!draining() && window_) ::KillTimer(window_, kMapTimer);
+      return Result::handled;
+    }
+    if (::GetTickCount64() - pending_->started >= 45'000) return fail(Result::runtime_error);
+    if (current_ && pending_->view->loaded() && !pending_->checking) {
+      pending_->checking = true;
+      pending_->view->check_ready();
+    }
+    return Result::handled;
+  }
   if (message == WM_DEVICECHANGE) {
     if (!busy_) publish();
     return Result::handled;
@@ -181,18 +207,11 @@ MapWindow::Result MapWindow::event(UINT message, WPARAM id) {
       break;
     case kViewFailed:
       return next ? fail(Result::runtime_error) : Result::runtime_error;
-    case WM_TIMER:
-      if (!next) break;
-      if (::GetTickCount64() - session.started >= 45'000) return fail(Result::runtime_error);
-      if (current_ && session.view->loaded() && !session.checking) {
-        session.checking = true;
-        session.view->check_ready();
-      }
-      break;
     case kMapReady:
       if (next && current_) {
         if (const auto ready = session.view->take_check(id)) {
-          if (*ready)
+          if (*ready == MapView::Check::failed) return fail(Result::helper_error);
+          if (*ready == MapView::Check::ready)
             current_->view->check_switch(id);
           else
             session.checking = false;
@@ -202,7 +221,7 @@ MapWindow::Result MapWindow::event(UINT message, WPARAM id) {
     case kMaySwitch:
       if (next && current_) {
         if (const auto safe = current_->view->take_check(id))
-          return *safe ? commit() : fail(Result::helper_error);
+          return *safe == MapView::Check::ready ? commit() : fail(Result::helper_error);
       }
       break;
   }
@@ -225,13 +244,22 @@ void MapWindow::focus() {
 
 ICoreWebView2* MapWindow::page() const { return current_ ? current_->view->page() : nullptr; }
 
+ICoreWebView2* MapWindow::pending_page() const {
+  return pending_ ? pending_->view->page() : nullptr;
+}
+
 bool MapWindow::close() {
-  if (!discard()) clean_ = false;
+  if (window_) ::KillTimer(window_, kMapTimer);
+  // Start all shutdowns before joining any reader. Their deadlines run in parallel.
+  if (pending_) retire(std::move(pending_));
   if (current_) {
     current_->view->close();
     if (!current_->helper.close()) clean_ = false;
     current_.reset();
   }
+  for (const auto& session : retiring_)
+    if (!session->helper.close()) clean_ = false;
+  retiring_.clear();
   window_ = nullptr;
   return clean_;
 }
