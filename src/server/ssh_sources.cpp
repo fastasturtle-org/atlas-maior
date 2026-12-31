@@ -1,6 +1,8 @@
 #include "server/ssh_sources.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <system_error>
@@ -174,7 +176,12 @@ std::expected<api::Opened, api::SourceRefusal> SshSources::open(std::string_view
     if (!home) {
       return std::unexpected(refusal(api::SourceError::failed, "this server has no home folder"));
     }
-    auto path_for_socket = socket_path(*home, std::format("{}.{}.sock", id, os::process_id()));
+    // close() releases the tree id before the old monitor joins and removes its socket.
+    // A replacement may already be forwarding by then, even in the same process.
+    static std::atomic<std::uint64_t> next_socket{0};
+    const auto serial = next_socket.fetch_add(1, std::memory_order_relaxed);
+    auto path_for_socket =
+        socket_path(*home, std::format("{}.{}.{:x}.sock", id, os::process_id(), serial));
     if (!path_for_socket)
       return std::unexpected(refusal(api::SourceError::failed, path_for_socket.error()));
     socket = std::move(*path_for_socket);

@@ -11,9 +11,11 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <semaphore>
 #include <string>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "removal/serial_confirmation.h"
@@ -184,6 +186,11 @@ exec cat > "$(dirname "$0")/input"
     return lines;
   }
   [[nodiscard]] bool started() const { return fs::exists(record.path() / "args"); }
+  [[nodiscard]] fs::path socket() const {
+    const auto argv = args();
+    const std::string& forward = argv.at(argv.size() - 4);
+    return forward.substr(0, forward.rfind(":127.0.0.1:"));
+  }
   // How many times the fake ssh has started.
   [[nodiscard]] std::size_t starts() const {
     if (!fs::exists(record.path() / "starts")) return 0;
@@ -619,8 +626,7 @@ TEST_CASE("close ends ssh and forgets the tree", "[posix]") {
   const std::string id = local.open("kind=ssh&host=box");
   REQUIRE(local.reaches(id, "ready"));
   const int pid = host.pid();
-  const std::string forward = host.args()[host.args().size() - 4];
-  const fs::path socket = forward.substr(0, forward.rfind(":127.0.0.1:"));
+  const fs::path socket = host.socket();
   REQUIRE(fs::exists(socket));
   const auto start = std::chrono::steady_clock::now();
   const auto closed = local.post(std::format("/api/v1/sources/close?source={}", id));
@@ -632,6 +638,50 @@ TEST_CASE("close ends ssh and forgets the tree", "[posix]") {
   CHECK(test::error_code(*local.get(std::format("/api/v1/trees/{}/status", id))) == "no_tree");
   CHECK(test::error_code(*local.post(std::format("/api/v1/sources/close?source={}", id))) ==
         "no_tree");
+}
+
+TEST_CASE("a closing host cannot remove its replacement's socket", "[posix]") {
+  using namespace std::chrono_literals;
+  const Host host;
+  host.install_fake();
+  FakeRemote remote;
+  auto options = to(remote);
+  std::binary_semaphore stopped(0), finish(0);
+  bool first = true;
+  options.launch_monitor = [&](WorkerTask work) {
+    if (!std::exchange(first, false)) return std::jthread(std::move(work));
+    return std::jthread([&, work = std::move(work)](std::stop_token stop) mutable {
+      work(stop);
+      // The registry has dropped the first tunnel. Hold its final join until B is usable.
+      stopped.release();
+      (void)finish.try_acquire_for(10s);
+    });
+  };
+  Local local(std::move(options));
+  const std::string id = local.open("kind=ssh&host=box");
+  REQUIRE(local.reaches(id, "ready"));
+  const auto original = host.socket();
+  int closed = 0;
+  std::jthread closing([&] {
+    httplib::Client client("127.0.0.1", local.server->port());
+    const auto result =
+        client.Post("/api/v1/sources/close?source=" + id, local.auth, "", "text/plain");
+    if (result) closed = result->status;
+  });
+  REQUIRE(stopped.try_acquire_for(10s));
+  REQUIRE(local.open("kind=ssh&host=box") == id);
+  REQUIRE(local.reaches(id, "ready"));
+  const auto replacement = host.socket();
+  CHECK(replacement != original);
+  REQUIRE(fs::is_socket(replacement));
+  finish.release();
+  closing.join();
+  CHECK(closed == 204);
+  CHECK_FALSE(fs::exists(original));
+  CHECK(fs::is_socket(replacement));
+  const auto node = local.get("/api/v1/trees/" + id + "/node", {{"id", "4"}});
+  REQUIRE(node);
+  CHECK(node->status == 200);
 }
 
 using std::chrono::milliseconds;

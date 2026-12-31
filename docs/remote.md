@@ -120,11 +120,12 @@ ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10
   `maior serve --no-open --exit-on-eof --port <remote port> -- <path>`, and
   `--allow-delete --confirm-remote` only when the local server runs with
   `--allow-delete`. The remote port is random in 20000–32767, with 5 tries.
-- The forward ends in a Unix socket, not a port: `<socket>` is
-  `~/.local/state/maior/run/<id>.<pid>.sock` in a folder of mode 0700, or
-  `/tmp/maior-<uid>/` (0700, checked: a folder of this user, not a link) when
-  that path is longer than 100 bytes. Other users of this machine cannot
-  connect to it. The socket is removed when the host closes.
+- Each forward has its own Unix socket at
+  `~/.local/state/maior/run/<id>.<pid>.<serial>.sock`. If that path exceeds
+  100 bytes, the socket goes in `/tmp/maior-<uid>/`. The server checks that
+  the directory belongs to this user, has mode 0700 and is not a link.
+  Reopening a host keeps the tree ID and gets a new serial, so the previous
+  connection can finish closing and remove only its own socket.
 - The server reads the output of `ssh`. The URL line of the server on the host
   gives its token, which stays in the memory of the local server: it is never
   in an answer, a log line, a file or a command line. Each request to the host
