@@ -212,6 +212,31 @@ TEST_CASE("scan, serve and ssh take --cross more than once") {
   CHECK(error_of({"ssh", "box", "--cross"}) == "'--cross' needs a directory");
 }
 
+TEST_CASE("shared map options report errors with the usage of their command") {
+  for (const auto* command : {"serve", "ssh"}) {
+    const auto help = parse({command, "--help"});
+    REQUIRE(help);
+    const auto duplicate = parse({command, "target", "--threads=3", "--threads", "4"});
+    REQUIRE_FALSE(duplicate);
+    CHECK(duplicate.error().usage == std::get<Message>(*help).text);
+    CHECK(duplicate.error().message == "'--threads' cannot be used more than once");
+    CHECK(error_of({command, "target", "--port=0"}) == "'--port' needs a number from 1 to 65535");
+    CHECK(error_of({command, "target", "--token-file="}) == "'--token-file' needs a file");
+    CHECK(error_of({command, "target", "--no-open=1"}) == "'--no-open' takes no value");
+  }
+}
+
+TEST_CASE("local map flags stay local and each command validates its own arguments") {
+  for (const auto* flag : {"--desktop", "--background", "--standalone", "--from-runner",
+                           "--no-cache", "--ssh-stdio", "--exit-on-eof", "--confirm-remote"}) {
+    CHECK(error_of({"ssh", "box", flag}) == std::string("unexpected argument '") + flag + "'");
+  }
+  CHECK(error_of({"serve", "/a", "/b", "--help"}) == "unexpected argument '/b'");
+  const auto help = parse({"ssh", "box", "/a", "/b", "--help"});
+  REQUIRE(help);
+  CHECK(std::holds_alternative<Message>(*help));
+}
+
 TEST_CASE("serve takes a path and its options") {
   const auto plain = parse({"serve", "/tmp"});
   REQUIRE(plain);

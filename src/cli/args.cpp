@@ -1,7 +1,7 @@
 #include "cli/args.h"
 
-#include <algorithm>
 #include <format>
+#include <set>
 #include <vector>
 
 #include "util/arg_reader.h"
@@ -194,6 +194,53 @@ std::expected<Command, ArgsError> parse_scan(std::span<const std::string_view> a
   return scan;
 }
 
+// Options shared by the local and SSH maps. Each command supplies its own usage on error.
+std::optional<std::string> map_option(std::string_view arg, ArgReader& reader, auto& map) {
+  if (arg == "--no-open") {
+    if (reader.has_inline_value()) return "'--no-open' takes no value";
+    map.open = false;
+  } else if (arg == "--allow-delete") {
+    if (reader.has_inline_value()) return "'--allow-delete' takes no value";
+    map.allow_delete = true;
+  } else if (arg == "--threads") {
+    map.threads = reader.count();
+    if (!map.threads) return "'--threads' needs a number";
+  } else if (arg == "--port") {
+    map.port = reader.port();
+    if (!map.port) return "'--port' needs a number from 1 to 65535";
+  } else if (arg == "--public-url") {
+    const auto url = reader.value();
+    if (!url) return "'--public-url' needs a value";
+    map.public_origin = parse_web_origin(*url);
+    if (!map.public_origin) {
+      return std::format("invalid URL '{}' for '--public-url'; use http://<host>[:<port>]", *url);
+    }
+  } else if (arg == "--token-file") {
+    const auto file = reader.value();
+    if (!file || file->empty()) return "'--token-file' needs a file";
+    map.token_file = std::string(*file);
+  } else if (arg == "--cross") {
+    const auto value = reader.value();
+    if (!value || value->empty()) return "'--cross' needs a directory";
+    map.cross.emplace_back(*value);
+  } else {
+    return std::format("unexpected argument '{}'", arg);
+  }
+  return std::nullopt;
+}
+
+bool* serve_flag(ServeArgs& serve, std::string_view arg) {
+  if (arg == "--desktop") return &serve.desktop;
+  if (arg == "--background") return &serve.background;
+  if (arg == "--standalone") return &serve.standalone;
+  if (arg == "--no-cache") return &serve.no_cache;
+  if (arg == "--from-runner") return &serve.from_runner;
+  if (arg == "--exit-on-eof") return &serve.exit_on_eof;
+  if (arg == "--ssh-stdio") return &serve.ssh_stdio;
+  if (arg == "--confirm-remote") return &serve.confirm_remote;
+  return nullptr;
+}
+
 std::unexpected<ArgsError> serve_error(std::string message) {
   return std::unexpected(ArgsError{std::move(message), kServeUsage});
 }
@@ -201,7 +248,7 @@ std::unexpected<ArgsError> serve_error(std::string message) {
 std::expected<Command, ArgsError> parse_serve(std::span<const std::string_view> args) {
   ServeArgs serve;
   std::optional<std::string_view> path;
-  std::vector<std::string_view> given;
+  std::set<std::string_view> given;
   ArgReader reader(args);
   while (!reader.done()) {
     const std::string_view arg = reader.next();
@@ -212,66 +259,17 @@ std::expected<Command, ArgsError> parse_serve(std::span<const std::string_view> 
     }
     if (arg == "--") continue;
     if (arg == "-h" || arg == "--help") return Message{kServeUsage};
-    if (arg == "--cross") {
-      const auto value = reader.value();
-      if (!value || value->empty()) return serve_error("'--cross' needs a directory");
-      serve.cross.emplace_back(*value);
-      continue;
-    }
-    if (std::ranges::contains(given, arg)) {
+    if (arg != "--cross" && !given.insert(arg).second) {
       return serve_error(std::format("'{}' cannot be used more than once", arg));
     }
-    given.push_back(arg);
-    if (arg == "--no-open") {
-      if (reader.has_inline_value()) return serve_error("'--no-open' takes no value");
-      serve.open = false;
-    } else if (arg == "--desktop" || arg == "--background" || arg == "--standalone") {
+    if (bool* flag = serve_flag(serve, arg)) {
       if (reader.has_inline_value()) return serve_error(std::format("'{}' takes no value", arg));
-      if (arg == "--desktop") serve.desktop = true;
-      if (arg == "--background") serve.background = true;
-      if (arg == "--standalone") serve.standalone = true;
+      *flag = true;
     } else if (arg == "--reader") {
       serve.reader = reader_choice(reader);
       if (!serve.reader) return serve_error("'--reader' needs walk or mft");
-    } else if (arg == "--threads") {
-      const auto count = reader.count();
-      if (!count) return serve_error("'--threads' needs a number");
-      serve.threads = count;
-    } else if (arg == "--port") {
-      serve.port = reader.port();
-      if (!serve.port) return serve_error("'--port' needs a number from 1 to 65535");
-    } else if (arg == "--public-url") {
-      const auto url = reader.value();
-      if (!url) return serve_error("'--public-url' needs a value");
-      serve.public_origin = parse_web_origin(*url);
-      if (!serve.public_origin) {
-        return serve_error(
-            std::format("invalid URL '{}' for '--public-url'; use http://<host>[:<port>]", *url));
-      }
-    } else if (arg == "--token-file") {
-      const auto file = reader.value();
-      if (!file || file->empty()) return serve_error("'--token-file' needs a file");
-      serve.token_file = std::string(*file);
-    } else if (arg == "--no-cache") {
-      if (reader.has_inline_value()) return serve_error("'--no-cache' takes no value");
-      serve.no_cache = true;
-    } else if (arg == "--from-runner") {
-      if (reader.has_inline_value()) return serve_error("'--from-runner' takes no value");
-      serve.from_runner = true;
-    } else if (arg == "--allow-delete") {
-      if (reader.has_inline_value()) return serve_error("'--allow-delete' takes no value");
-      serve.allow_delete = true;
-    } else if (arg == "--exit-on-eof") {
-      if (reader.has_inline_value()) return serve_error("'--exit-on-eof' takes no value");
-      serve.exit_on_eof = true;
-    } else if (arg == "--ssh-stdio") {
-      if (reader.has_inline_value()) return serve_error("'--ssh-stdio' takes no value");
-      serve.ssh_stdio = true;
-    } else if (arg == "--confirm-remote") {
-      if (reader.has_inline_value()) return serve_error("'--confirm-remote' takes no value");
-      serve.confirm_remote = true;
-    } else {
-      return serve_error(std::format("unexpected argument '{}'", arg));
+    } else if (auto error = map_option(arg, reader, serve)) {
+      return serve_error(std::move(*error));
     }
   }
   if (serve.reader && (serve.ssh_stdio || serve.from_runner || serve.confirm_remote ||
@@ -305,7 +303,7 @@ std::unexpected<ArgsError> ssh_error(std::string message) {
 std::expected<Command, ArgsError> parse_ssh(std::span<const std::string_view> args) {
   SshArgs ssh;
   std::vector<std::string_view> positionals;
-  std::vector<std::string_view> given;
+  std::set<std::string_view> given;
   ArgReader reader(args);
   while (!reader.done()) {
     const std::string_view arg = reader.next();
@@ -315,44 +313,10 @@ std::expected<Command, ArgsError> parse_ssh(std::span<const std::string_view> ar
     }
     if (arg == "--") continue;
     if (arg == "-h" || arg == "--help") return Message{kSshUsage};
-    if (arg == "--cross") {
-      const auto value = reader.value();
-      if (!value || value->empty()) return ssh_error("'--cross' needs a directory");
-      ssh.cross.emplace_back(*value);
-      continue;
-    }
-    if (std::ranges::contains(given, arg)) {
+    if (arg != "--cross" && !given.insert(arg).second) {
       return ssh_error(std::format("'{}' cannot be used more than once", arg));
     }
-    given.push_back(arg);
-    if (arg == "--no-open") {
-      if (reader.has_inline_value()) return ssh_error("'--no-open' takes no value");
-      ssh.open = false;
-    } else if (arg == "--threads") {
-      const auto count = reader.count();
-      if (!count) return ssh_error("'--threads' needs a number");
-      ssh.threads = count;
-    } else if (arg == "--port") {
-      ssh.port = reader.port();
-      if (!ssh.port) return ssh_error("'--port' needs a number from 1 to 65535");
-    } else if (arg == "--public-url") {
-      const auto url = reader.value();
-      if (!url) return ssh_error("'--public-url' needs a value");
-      ssh.public_origin = parse_web_origin(*url);
-      if (!ssh.public_origin) {
-        return ssh_error(
-            std::format("invalid URL '{}' for '--public-url'; use http://<host>[:<port>]", *url));
-      }
-    } else if (arg == "--token-file") {
-      const auto file = reader.value();
-      if (!file || file->empty()) return ssh_error("'--token-file' needs a file");
-      ssh.token_file = std::string(*file);
-    } else if (arg == "--allow-delete") {
-      if (reader.has_inline_value()) return ssh_error("'--allow-delete' takes no value");
-      ssh.allow_delete = true;
-    } else {
-      return ssh_error(std::format("unexpected argument '{}'", arg));
-    }
+    if (auto error = map_option(arg, reader, ssh)) return ssh_error(std::move(*error));
   }
   if (positionals.empty()) return ssh_error("missing <HOST>");
   if (positionals.size() > 2)
