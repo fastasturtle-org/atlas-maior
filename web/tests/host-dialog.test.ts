@@ -153,6 +153,39 @@ describe("SSH actions", () => {
     controller.setCommandsOpen(false);
   });
 
+  it("restores focus on dismissal and ignores cancelled touches on the backdrop", async () => {
+    const { host, store, open } = await setup("Linux", false);
+    const opener = document.createElement("button");
+    const app = host.querySelector("#app")!;
+    app.append(opener);
+    opener.focus();
+    const root = host.querySelector<HTMLElement>("#host-root")!;
+    const input = host.querySelector<HTMLInputElement>("#host-name")!;
+    const close = root.querySelector<HTMLButtonElement>(".review-close")!;
+    const cancel = root.querySelector<HTMLButtonElement>(".review-actions .is-quiet")!;
+    const tapBackdrop = () => {
+      for (const type of ["pointerdown", "pointerup", "click"]) {
+        root.dispatchEvent(new PointerEvent(type, { pointerType: "touch", bubbles: true }));
+      }
+    };
+    for (const dismiss of [() => close.click(), () => cancel.click(), () => press(input, "Escape"), () => root.click(), tapBackdrop]) {
+      controller.hosts.openDialog();
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe("");
+      expect(app.hasAttribute("inert")).toBe(true);
+      input.value = "example";
+      input.click();
+      root.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }));
+      root.dispatchEvent(new PointerEvent("pointercancel", { pointerType: "touch", bubbles: true }));
+      expect(store.get().hostDialog).not.toBeNull();
+      dismiss();
+      expect(store.get().hostDialog).toBeNull();
+      expect(app.hasAttribute("inert")).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    }
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("explains the Linux copy before submission and accepts only one Enter while busy", async () => {
     const { store, host, open } = await setup("macOS", false);
     controller.hosts.openDialog();

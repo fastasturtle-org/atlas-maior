@@ -112,6 +112,8 @@ describe("refusals of Open SSH host", () => {
     expect(hostChoices(names, "")).toEqual(names);
     expect(hostChoices(names, "bu")).toEqual(["build-host", "old-builder"]);
     expect(hostChoices(names, "nas")).toEqual([]);
+    const mixed = Object.freeze(["old-build", "Build-z", "BUILD", "build-a", "new-build"]);
+    expect(hostChoices(mixed, " Build ")).toEqual(["Build-z", "build-a", "old-build", "new-build"]);
     expect(hostChoices(Array.from({ length: 20 }, (_, i) => `h${i}`), "").length).toBe(8);
   });
 });

@@ -3,20 +3,17 @@ import type { AppState } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { createModal } from "./modal.ts";
+import { bindDismiss, createModal } from "./modal.ts";
 
 const MAX_CHOICES = 8;
 
 /** The names of the SSH config that fit what is typed: all of them for an empty field, at most 8. */
 export function hostChoices(names: readonly string[], typed: string): string[] {
   const q = typed.trim().toLowerCase();
-  const hits = q === "" ? [...names] : names.filter((n) => n.toLowerCase().includes(q) && n.toLowerCase() !== q);
-  const starts = (n: string) => (n.toLowerCase().startsWith(q) ? 0 : 1);
-  return hits
-    .map((n, i) => ({ n, i }))
-    .sort((a, b) => starts(a.n) - starts(b.n) || a.i - b.i)
-    .slice(0, MAX_CHOICES)
-    .map((x) => x.n);
+  if (!q) return names.slice(0, MAX_CHOICES);
+  const hits = names.filter((name) => name.toLowerCase().includes(q) && name.toLowerCase() !== q);
+  const rank = (name: string) => name.toLowerCase().startsWith(q) ? 0 : 1;
+  return hits.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_CHOICES);
 }
 
 /**
@@ -59,11 +56,9 @@ export function mountHostDialog(root: HTMLElement, store: Store<AppState>, contr
   );
   root.replaceChildren(box);
   const modal = createModal(root, box, () => document.getElementById("map"));
-  close.addEventListener("click", () => controller.hosts.closeDialog());
-  cancel.addEventListener("click", () => controller.hosts.closeDialog());
-  root.addEventListener("click", (event) => {
-    if (event.target === root) controller.hosts.closeDialog();
-  });
+  const dismiss = () => controller.hosts.closeDialog();
+  bindDismiss(root, close, dismiss, "page");
+  cancel.addEventListener("click", dismiss);
   const submit = () => void controller.hosts.connect(hostInput.value, pathInput.value);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
