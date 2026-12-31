@@ -8,6 +8,7 @@
 #include <memory_resource>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -175,6 +176,11 @@ using CutFolder = FunctionRef<void(NodeRef, const CutSize&)>;
     const Tree& tree, NodeRef node,
     std::pmr::memory_resource* memory = std::pmr::get_default_resource());
 
+// Replace a skipped mount with a scan of that exact path. Both inputs stay valid.
+// Node ids belong to the new tree. Cancellation returns an empty tree.
+[[nodiscard]] Tree with_mount(const Tree& base, NodeRef empty_mount, const Tree& subtree,
+                              std::pmr::memory_resource* memory, std::stop_token stop);
+
 // Name offsets survive sorting and pruning. A file needs no extra column.
 struct FolderRecord {
   std::uint64_t file_id;
@@ -249,6 +255,8 @@ class Tree {
 
  private:
   friend Pruned without_parts(const Tree&, std::span<const Cut>, std::pmr::memory_resource*);
+  friend Tree with_mount(const Tree&, NodeRef, const Tree&, std::pmr::memory_resource*,
+                         std::stop_token);
 
   Tree(NodeColumns columns, std::shared_ptr<const Buffer<char>> names,
        std::shared_ptr<const FolderRecords> folders, std::shared_ptr<const HardLinks> links);
