@@ -200,8 +200,7 @@ SessionResult<Session> open_folder(const Options& options) {
 }
 
 void schema(JsonWriter& writer, std::string_view command) {
-  writer.key("schema");
-  writer.string(std::format("maior.{}/1", command));
+  writer.string("schema", std::format("maior.{}/1", command));
 }
 
 int report(std::string_view command, bool json, const SessionError& problem) {
@@ -209,21 +208,16 @@ int report(std::string_view command, bool json, const SessionError& problem) {
     JsonWriter writer(JsonWriter::Style::compact);
     writer.begin_object();
     schema(writer, command);
-    writer.key("error");
-    writer.string(problem.error);
-    writer.key("message");
-    writer.string(problem.message);
+    writer.string("error", problem.error);
+    writer.string("message", problem.message);
     if (problem.tree) {
-      writer.key("tree");
-      writer.string(*problem.tree);
+      writer.string("tree", *problem.tree);
     }
     if (problem.path) {
-      writer.key("path");
-      writer.string(*problem.path);
+      writer.string("path", *problem.path);
     }
     if (problem.scan) {
-      writer.key("scan_id");
-      writer.integer(*problem.scan);
+      writer.integer("scan_id", *problem.scan);
     }
     writer.end_object();
     std::print("{}\n", writer.text());
@@ -241,8 +235,7 @@ int show(const Options& options, const std::vector<Session>& found) {
     writer.begin_object();
     schema(writer, options.command);
     if (list) {
-      writer.key("sessions");
-      writer.begin_array();
+      writer.begin_array("sessions");
     }
     for (const auto& session : found) {
       if (list) writer.begin_object();

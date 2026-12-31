@@ -141,14 +141,10 @@ std::optional<std::string> stream::call(std::uint64_t id, std::string_view route
   if (!allowed(route, request)) return std::nullopt;
   JsonWriter w(JsonWriter::Style::compact);
   w.begin_object();
-  w.key("id");
-  w.integer(id);
-  w.key("method");
-  w.string(request.method);
-  w.key("route");
-  w.string(route);
-  w.key("params");
-  w.begin_array();
+  w.integer("id", id);
+  w.string("method", request.method);
+  w.string("route", route);
+  w.begin_array("params");
   for (const auto& [name, value] : request.params) {
     w.begin_array();
     w.string(name);

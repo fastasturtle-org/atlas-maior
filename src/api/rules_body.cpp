@@ -14,23 +14,17 @@ using tree::NodeRef;
 
 void write_error(JsonWriter& w, const rules::LoadError& error) {
   w.begin_object();
-  w.key("file");
-  w.string(error.file);
-  w.key("line");
-  w.integer(error.line);
-  w.key("column");
-  w.integer(error.column);
-  w.key("key");
-  w.string(error.key);
-  w.key("message");
-  w.string(error.message);
+  w.string("file", error.file);
+  w.integer("line", error.line);
+  w.integer("column", error.column);
+  w.string("key", error.key);
+  w.string("message", error.message);
   w.end_object();
 }
 
 // "entity" and "probe" of a rule object.
 void write_entity_fields(JsonWriter& w, const rules::Rule& rule) {
-  w.key("entity");
-  w.boolean(rule.entity.has_value());
+  w.boolean("entity", rule.entity.has_value());
   w.key("probe");
   if (rule.entity && rule.entity->probe != rules::Probe::none) {
     w.string(rules::probe_name(rule.entity->probe));
@@ -41,34 +35,24 @@ void write_entity_fields(JsonWriter& w, const rules::Rule& rule) {
 
 void write_rule(JsonWriter& w, const rules::CompiledRule& rule) {
   w.begin_object();
-  w.key("id");
-  w.string(rule.id);
-  w.key("group");
-  w.string(rule.group->id);
-  w.key("group_title");
-  w.string(rule.group->title);
-  w.key("draft");
-  w.boolean(rule.group->draft);
+  w.string("id", rule.id);
+  w.string("group", rule.group->id);
+  w.string("group_title", rule.group->title);
+  w.boolean("draft", rule.group->draft);
   write_rule_title(w, *rule.source);
-  w.key("label");
-  w.string(rules::label_name(rule.source->label));
+  w.string("label", rules::label_name(rule.source->label));
   write_entity_fields(w, *rule.source);
-  w.key("explain");
-  w.string(rule.source->explain);
-  w.key("source");
-  w.string(rule.user ? "user" : "builtin");
-  w.key("file");
-  w.string(rule.group->file);
+  w.string("explain", rule.source->explain);
+  w.string("source", rule.user ? "user" : "builtin");
+  w.string("file", rule.group->file);
   w.end_object();
 }
 
 void write_ref(JsonWriter& w, const rules::Index& index, const rules::Match& match) {
   const rules::CompiledRule& rule = index.rules().rule(match.rule);
   w.begin_object();
-  w.key("id");
-  w.integer(match.node);
-  w.key("rule");
-  w.string(rule.id);
+  w.integer("id", match.node);
+  w.string("rule", rule.id);
   write_rule_title(w, *rule.source);
   w.end_object();
 }
@@ -78,13 +62,10 @@ void write_place(JsonWriter& w, const rules::Index& index, const rules::Entities
                  const tree::Tree& tree, const rules::Match& match) {
   const NodeRef node(match.node);
   w.begin_object();
-  w.key("id");
-  w.integer(match.node);
+  w.integer("id", match.node);
   write_place_rule_fields(w, index.rules().rule(match.rule));
-  w.key("allocated");
-  w.integer(tree.allocated(node));
-  w.key("files");
-  w.integer(tree.files(node));
+  w.integer("allocated", tree.allocated(node));
+  w.integer("files", tree.files(node));
   if (const rules::NamedPlace* named = entities != nullptr ? entities->find(node) : nullptr) {
     w.key("entity");
     write_entity(w, *entities, *named, true);
@@ -103,21 +84,17 @@ void write_folder(JsonWriter& w, const ReadyScan* scan, NodeRef folder) {
     return;
   }
   w.begin_object();
-  w.key("id");
-  w.integer(folder.value());
-  w.key("path");
-  w.string(scan->tree->path(folder));
+  w.integer("id", folder.value());
+  w.string("path", scan->tree->path(folder));
   w.end_object();
 }
 
 }  // namespace
 
 void write_rule_title(JsonWriter& w, const rules::Rule& rule) {
-  w.key("title");
-  w.string(rule.title);
+  w.string("title", rule.title);
   if (rule.untitled) {
-    w.key("untitled");
-    w.boolean(true);
+    w.boolean("untitled", true);
   }
 }
 
@@ -125,19 +102,13 @@ void write_entity(JsonWriter& w, const rules::Entities& entities, const rules::N
                   bool probe) {
   const rules::Thing& thing = entities.thing(place);
   w.begin_object();
-  w.key("name");
-  w.string(place.name);
-  w.key("key");
-  w.string(thing.key);
-  w.key("total");
-  w.integer(thing.total);
-  w.key("places");
-  w.integer(thing.places);
+  w.string("name", place.name);
+  w.string("key", thing.key);
+  w.integer("total", thing.total);
+  w.integer("places", thing.places);
   if (!thing.family.empty()) {
-    w.key("family");
-    w.string(thing.family);
-    w.key("unit");
-    w.string(thing.unit);
+    w.string("family", thing.family);
+    w.string("unit", thing.unit);
   }
   if (probe) {
     w.key("probe");
@@ -145,12 +116,9 @@ void write_entity(JsonWriter& w, const rules::Entities& entities, const rules::N
       w.null();
     } else {
       w.begin_object();
-      w.key("kind");
-      w.string(rules::probe_name(place.fact.kind));
-      w.key("state");
-      w.string(rules::probe_state_name(place.fact.state));
-      w.key("text");
-      w.string(place.fact.text);
+      w.string("kind", rules::probe_name(place.fact.kind));
+      w.string("state", rules::probe_state_name(place.fact.state));
+      w.string("text", place.fact.text);
       w.key("exists");
       if (place.fact.exists) {
         w.boolean(*place.fact.exists);
@@ -164,11 +132,9 @@ void write_entity(JsonWriter& w, const rules::Entities& entities, const rules::N
 }
 
 void write_place_rule_fields(JsonWriter& w, const rules::CompiledRule& rule) {
-  w.key("rule");
-  w.string(rule.id);
+  w.string("rule", rule.id);
   write_rule_title(w, *rule.source);
-  w.key("label");
-  w.string(rules::label_name(rule.source->label));
+  w.string("label", rules::label_name(rule.source->label));
 }
 
 std::string rules_body(const RulesState& state, const ReadyScan* scan, NodeRef folder) {
@@ -187,75 +153,53 @@ std::string rules_body(const RulesState& state, const ReadyScan* scan, NodeRef f
   }
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("revision");
-  w.integer(state.revision);
-  w.key("state");
-  w.string(state.phase == RulesPhase::matching ? "matching" : "ready");
+  w.integer("revision", state.revision);
+  w.string("state", state.phase == RulesPhase::matching ? "matching" : "ready");
   w.key("scan_id");
   if (index != nullptr) {
     w.integer(state.index_scan);
   } else {
     w.null();
   }
-  w.key("current");
-  w.boolean(current);
+  w.boolean("current", current);
   write_folder(w, scan, folder);
-  w.key("match_ms");
-  w.integer(state.match_ms);
-  w.key("groups");
-  w.begin_array();
+  w.integer("match_ms", state.match_ms);
+  w.begin_array("groups");
   for (const rules::Group& group : state.rules->catalog().groups) {
     w.begin_object();
-    w.key("id");
-    w.string(group.id);
-    w.key("title");
-    w.string(group.title);
-    w.key("description");
-    w.string(group.description);
-    w.key("draft");
-    w.boolean(group.draft);
-    w.key("builtin");
-    w.boolean(group.builtin);
-    w.key("source");
-    w.string(group.builtin ? "builtin" : "user");
-    w.key("replaces_builtin");
-    w.boolean(group.replaces_builtin);
-    w.key("file");
-    w.string(group.file);
+    w.string("id", group.id);
+    w.string("title", group.title);
+    w.string("description", group.description);
+    w.boolean("draft", group.draft);
+    w.boolean("builtin", group.builtin);
+    w.string("source", group.builtin ? "builtin" : "user");
+    w.boolean("replaces_builtin", group.replaces_builtin);
+    w.string("file", group.file);
     std::uint64_t places = 0;
-    w.key("rules");
-    w.begin_array();
+    w.begin_array("rules");
     for (const rules::Rule& rule : group.rules) {
       const std::string id = rules::full_id(group.id, rule.id);
       const auto counted =
           index != nullptr && !counts.empty() ? index->rules().find(id) : std::nullopt;
       const rules::RuleCount count = counted ? counts[*counted] : rules::RuleCount{};
       w.begin_object();
-      w.key("id");
-      w.string(id);
+      w.string("id", id);
       write_rule_title(w, rule);
-      w.key("label");
-      w.string(rules::label_name(rule.label));
+      w.string("label", rules::label_name(rule.label));
       write_entity_fields(w, rule);
-      w.key("off");
-      w.boolean(std::ranges::contains(state.settings.off, id));
+      w.boolean("off", std::ranges::contains(state.settings.off, id));
       places += count.places;
-      w.key("places");
-      w.integer(count.places);
-      w.key("allocated");
-      w.integer(count.allocated);
-      w.key("explain");
-      w.string(rule.explain);
+      w.integer("places", count.places);
+      w.integer("allocated", count.allocated);
+      w.string("explain", rule.explain);
       w.end_object();
     }
     w.end_array();
-    w.key("places");
-    w.integer(places);
+    w.integer("places", places);
     w.end_object();
   }
   w.end_array();
-  w.key("errors");
-  w.begin_array();
+  w.begin_array("errors");
   for (const rules::LoadError& error : state.errors) write_error(w, error);
   w.end_array();
   w.key("settings_error");
@@ -283,35 +227,24 @@ std::string places_body(const RulesState& state, const ReadyScan& scan, const Pl
 
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("scan_id");
-  w.integer(scan.id);
-  w.key("revision");
-  w.integer(state.revision);
+  w.integer("scan_id", scan.id);
+  w.integer("revision", state.revision);
   write_folder(w, &scan, query.folder);
-  w.key("total");
-  w.integer(total);
-  w.key("offset");
-  w.integer(query.offset);
-  w.key("items");
-  w.begin_array();
+  w.integer("total", total);
+  w.integer("offset", query.offset);
+  w.begin_array("items");
   for (const rules::Match* item : page) {
     const rules::Match& place = *item;
     const NodeRef node(place.node);
     const rules::CompiledRule& rule = index.rules().rule(place.rule);
     const std::string path = tree.path(node);
     w.begin_object();
-    w.key("id");
-    w.integer(place.node);
-    w.key("path");
-    w.string(path);
-    w.key("name");
-    w.string(node == tree::kRoot ? path : std::string(tree.name(node)));
-    w.key("dir");
-    w.boolean(tree.is_dir(node));
-    w.key("allocated");
-    w.integer(tree.allocated(node));
-    w.key("files");
-    w.integer(tree.files(node));
+    w.integer("id", place.node);
+    w.string("path", path);
+    w.string("name", node == tree::kRoot ? path : std::string(tree.name(node)));
+    w.boolean("dir", tree.is_dir(node));
+    w.integer("allocated", tree.allocated(node));
+    w.integer("files", tree.files(node));
     w.key("rule");
     write_rule(w, rule);
     if (const auto* named = state.entities ? state.entities->find(node) : nullptr) {
@@ -361,8 +294,7 @@ void write_node_rules(JsonWriter& w, const RulesState* state, const ReadyScan& s
   } else {
     w.null();
   }
-  w.key("places");
-  w.begin_array();
+  w.begin_array("places");
   for (const rules::Match* place : places) {
     write_place(w, *index, state->entities.get(), *scan.tree, *place);
   }

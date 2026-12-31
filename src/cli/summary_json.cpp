@@ -4,28 +4,21 @@ namespace maior::cli {
 namespace {
 
 void write_totals(JsonWriter& json, const Totals& totals) {
-  json.key("allocated");
-  json.integer(totals.allocated);
-  json.key("logical");
-  json.integer(totals.logical);
-  json.key("files");
-  json.integer(totals.files);
-  json.key("dirs");
-  json.integer(totals.dirs);
+  json.integer("allocated", totals.allocated);
+  json.integer("logical", totals.logical);
+  json.integer("files", totals.files);
+  json.integer("dirs", totals.dirs);
 }
 
 }  // namespace
 
 void write_summary(JsonWriter& json, const Summary& s) {
   json.begin_object();
-  json.key("path");
-  json.string(s.path);
+  json.string("path", s.path);
   if (s.reader) {
-    json.key("reader");
-    json.string(*s.reader == ScanReader::mft ? "mft" : "walk");
+    json.string("reader", *s.reader == ScanReader::mft ? "mft" : "walk");
     if (*s.reader == ScanReader::mft) {
-      json.key("approval_ms");
-      json.number(s.approval_ms);
+      json.number("approval_ms", s.approval_ms);
     }
     json.key("fallback");
     if (s.fallback.empty())
@@ -33,79 +26,59 @@ void write_summary(JsonWriter& json, const Summary& s) {
     else
       json.string(s.fallback);
   }
-  json.key("elapsed_ms");
-  json.number(s.elapsed_ms);
+  json.number("elapsed_ms", s.elapsed_ms);
   if (s.shared_clones) {
-    json.key("shared_clones");
-    json.boolean(true);
+    json.boolean("shared_clones", true);
   }
   if (s.system_slept) {
-    json.key("system_slept");
-    json.boolean(true);
+    json.boolean("system_slept", true);
   }
   if (s.usage) {
-    json.key("usage");
-    json.begin_object();
-    json.key("user_ms");
-    json.number(s.usage->user_ms);
-    json.key("system_ms");
-    json.number(s.usage->system_ms);
-    json.key("peak_memory_bytes");
-    json.integer(s.usage->peak_memory_bytes);
+    json.begin_object("usage");
+    json.number("user_ms", s.usage->user_ms);
+    json.number("system_ms", s.usage->system_ms);
+    json.integer("peak_memory_bytes", s.usage->peak_memory_bytes);
     json.end_object();
   }
-  json.key("root");
-  json.begin_object();
+  json.begin_object("root");
   write_totals(json, s.root);
   json.end_object();
-  json.key("root_own");
-  json.begin_object();
+  json.begin_object("root_own");
   write_totals(json, s.root_own);
   json.end_object();
 
-  json.key("children");
-  json.begin_array();
+  json.begin_array("children");
   for (const ChildSummary& child : s.children) {
     json.begin_object();
-    json.key("name");
-    json.string(child.name);
+    json.string("name", child.name);
     write_totals(json, child.totals);
     json.end_object();
   }
   json.end_array();
 
   if (s.largest_files) {
-    json.key("largest_files");
-    json.begin_array();
+    json.begin_array("largest_files");
     for (const FileSummary& file : *s.largest_files) {
       json.begin_object();
-      json.key("path");
-      json.string(file.path);
-      json.key("allocated");
-      json.integer(file.allocated);
+      json.string("path", file.path);
+      json.integer("allocated", file.allocated);
       json.end_object();
     }
     json.end_array();
   }
 
-  json.key("error_count");
-  json.integer(s.errors.size());
-  json.key("errors");
-  json.begin_array();
+  json.integer("error_count", s.errors.size());
+  json.begin_array("errors");
   for (const ErrorSummary& error : s.errors) {
     json.begin_object();
-    json.key("kind");
-    json.string(error.kind);
-    json.key("path");
-    json.string(error.path);
-    json.key("message");
-    json.string(error.message);
+    json.string("kind", error.kind);
+    json.string("path", error.path);
+    json.string("message", error.message);
     json.end_object();
   }
   json.end_array();
   if (!s.warnings.empty()) {
-    json.key("warnings");
-    json.begin_array();
+    json.begin_array("warnings");
     for (const std::string& warning : s.warnings) json.string(warning);
     json.end_array();
   }

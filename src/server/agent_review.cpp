@@ -22,13 +22,10 @@ namespace {
 std::string problem(std::string_view code, std::string_view message, std::string_view path = {}) {
   JsonWriter writer(api::kCompact);
   writer.begin_object();
-  writer.key("error");
-  writer.string(code);
-  writer.key("message");
-  writer.string(message);
+  writer.string("error", code);
+  writer.string("message", message);
   if (!path.empty()) {
-    writer.key("path");
-    writer.string(path);
+    writer.string("path", path);
   }
   writer.end_object();
   return writer.text();
@@ -167,18 +164,13 @@ std::string results(std::uint64_t scan, std::uint64_t revision,
                     const std::vector<Proposal>& proposals) {
   JsonWriter writer(api::kCompact);
   writer.begin_object();
-  writer.key("scan_id");
-  writer.integer(scan);
-  writer.key("revision");
-  writer.integer(revision);
-  writer.key("results");
-  writer.begin_array();
+  writer.integer("scan_id", scan);
+  writer.integer("revision", revision);
+  writer.begin_array("results");
   for (const auto& item : proposals) {
     writer.begin_object();
-    writer.key("path");
-    writer.string(*item.path);
-    writer.key("result");
-    writer.string(item.result);
+    writer.string("path", *item.path);
+    writer.string("result", item.result);
     writer.end_object();
   }
   writer.end_array();
@@ -218,10 +210,8 @@ std::string agent_review(Service& service, std::string_view request) {
     if (view->scan_id != status.ready->id) return api::stale_scan(view->scan_id).body;
     JsonWriter writer(api::kCompact);
     writer.begin_object();
-    writer.key("review_enabled");
-    writer.boolean(status.review_enabled);
-    writer.key("delete_enabled");
-    writer.boolean(status.delete_enabled);
+    writer.boolean("review_enabled", status.review_enabled);
+    writer.boolean("delete_enabled", status.delete_enabled);
     api::write_set_fields(writer, service, *view);
     writer.end_object();
     return writer.text();

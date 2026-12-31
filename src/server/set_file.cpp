@@ -57,18 +57,12 @@ std::optional<os::DriveReview> read_review(const JsonValue& value) {
 }
 
 void write_review(JsonWriter& w, const os::DriveReview& review) {
-  w.key("drive_review");
-  w.begin_object();
-  w.key("volume");
-  w.integer(static_cast<std::uint32_t>(review.identity.dev));
-  w.key("file_id");
-  w.integer(review.identity.file_id);
-  w.key("creation_ticks");
-  w.integer(review.creation_ticks);
-  w.key("account_sid");
-  w.string(review.account_sid);
-  w.key("owner_sid");
-  w.string(review.owner_sid);
+  w.begin_object("drive_review");
+  w.integer("volume", static_cast<std::uint32_t>(review.identity.dev));
+  w.integer("file_id", review.identity.file_id);
+  w.integer("creation_ticks", review.creation_ticks);
+  w.string("account_sid", review.account_sid);
+  w.string("owner_sid", review.owner_sid);
   w.end_object();
 }
 
@@ -196,29 +190,21 @@ std::expected<Fd, api::DeleteRefusal> lock_root(const fs::path& file, std::strin
 std::string to_json(const std::vector<Record>& sets) {
   JsonWriter w;
   w.begin_object();
-  w.key("format");
-  w.integer(kFormat);
-  w.key("sets");
-  w.begin_array();
+  w.integer("format", kFormat);
+  w.begin_array("sets");
   for (const Record& record : sets) {
     w.begin_object();
-    w.key("root");
-    w.string(encoded(record.root));
-    w.key("generation");
-    w.integer(record.set.generation);
-    w.key("members");
-    w.begin_array();
+    w.string("root", encoded(record.root));
+    w.integer("generation", record.set.generation);
+    w.begin_array("members");
     for (const SavedMember& member : record.set.members) {
       w.begin_object();
-      w.key("path");
-      w.string(encoded(member.path));
+      w.string("path", encoded(member.path));
       if (member.kind != removal::MarkKind::unknown) {
-        w.key("kind");
-        w.string(member.kind == removal::MarkKind::folder ? "folder" : "file");
+        w.string("kind", member.kind == removal::MarkKind::folder ? "folder" : "file");
       }
       if (member.drive_review) write_review(w, *member.drive_review);
-      w.key("kept");
-      w.begin_array();
+      w.begin_array("kept");
       for (const std::string& kept : member.kept) w.string(encoded(kept));
       w.end_array();
       w.end_object();

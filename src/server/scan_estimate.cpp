@@ -19,22 +19,15 @@ constexpr std::size_t kMaxFileSize = 256 * 1024;
 std::string to_json(const std::vector<SavedScan>& scans) {
   JsonWriter w;
   w.begin_object();
-  w.key("format");
-  w.integer(kFormat);
-  w.key("scans");
-  w.begin_array();
+  w.integer("format", kFormat);
+  w.begin_array("scans");
   for (const SavedScan& scan : scans) {
     w.begin_object();
-    w.key("root");
-    w.string(scan.root);
-    w.key("files");
-    w.integer(scan.files);
-    w.key("dirs");
-    w.integer(scan.dirs);
-    w.key("allocated");
-    w.integer(scan.allocated);
-    w.key("finished_unix_ms");
-    w.integer(scan.finished_unix_ms);
+    w.string("root", scan.root);
+    w.integer("files", scan.files);
+    w.integer("dirs", scan.dirs);
+    w.integer("allocated", scan.allocated);
+    w.integer("finished_unix_ms", scan.finished_unix_ms);
     w.end_object();
   }
   w.end_array();

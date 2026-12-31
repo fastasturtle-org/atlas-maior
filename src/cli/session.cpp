@@ -73,14 +73,10 @@ void update(Session& session, const api::Status& status) {
 std::string describe(const Session& session) {
   JsonWriter writer(JsonWriter::Style::compact);
   writer.begin_object();
-  writer.key("protocol");
-  writer.string(kProbe);
-  writer.key("pid");
-  writer.signed_integer(session.pid);
-  writer.key("started");
-  writer.integer(session.started);
-  writer.key("instance");
-  writer.string(session.instance);
+  writer.string("protocol", kProbe);
+  writer.signed_integer("pid", session.pid);
+  writer.integer("started", session.started);
+  writer.string("instance", session.instance);
   write_session(writer, session);
   writer.end_object();
   return writer.text();
@@ -89,17 +85,13 @@ std::string describe(const Session& session) {
 bool desktop_event(std::string_view event, const Session& session, std::string_view url = {}) {
   JsonWriter writer(JsonWriter::Style::compact);
   writer.begin_object();
-  writer.key("event");
-  writer.string(event);
+  writer.string("event", event);
   if (event != kFocus) {
-    writer.key("tree");
-    writer.string(session.tree);
-    writer.key("root_path");
-    writer.string(session.root);
+    writer.string("tree", session.tree);
+    writer.string("root_path", session.root);
   }
   if (!url.empty()) {
-    writer.key("url");
-    writer.string(url);
+    writer.string("url", url);
   }
   writer.end_object();
   const auto line = writer.text() + '\n';
@@ -124,14 +116,10 @@ bool valid_session_tree(std::string_view tree) {
 }
 
 void write_session(JsonWriter& writer, const Session& session) {
-  writer.key("tree");
-  writer.string(session.tree);
-  writer.key("root_path");
-  writer.string(session.root);
-  writer.key("mode");
-  writer.string(session.mode);
-  writer.key("state");
-  writer.string(session.state);
+  writer.string("tree", session.tree);
+  writer.string("root_path", session.root);
+  writer.string("mode", session.mode);
+  writer.string("state", session.state);
   writer.key("scan_id");
   if (session.scan)
     writer.integer(*session.scan);
@@ -142,10 +130,8 @@ void write_session(JsonWriter& writer, const Session& session) {
     writer.integer(*session.revision);
   else
     writer.null();
-  writer.key("review_enabled");
-  writer.boolean(session.review);
-  writer.key("delete_enabled");
-  writer.boolean(session.deletion);
+  writer.boolean("review_enabled", session.review);
+  writer.boolean("delete_enabled", session.deletion);
 }
 
 namespace {

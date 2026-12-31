@@ -16,10 +16,8 @@ Response json_response(int status, std::string body) {
 Response error(int status, std::string_view code, std::string_view message) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("error");
-  w.string(code);
-  w.key("message");
-  w.string(message);
+  w.string("error", code);
+  w.string("message", message);
   w.end_object();
   return json_response(status, w.text());
 }
@@ -27,12 +25,9 @@ Response error(int status, std::string_view code, std::string_view message) {
 Response stale_scan(std::uint64_t current) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("error");
-  w.string("stale_scan");
-  w.key("message");
-  w.string("the last scan is gone; reload");
-  w.key("scan_id");
-  w.integer(current);
+  w.string("error", "stale_scan");
+  w.string("message", "the last scan is gone; reload");
+  w.integer("scan_id", current);
   w.end_object();
   return json_response(409, w.text());
 }
@@ -40,8 +35,7 @@ Response stale_scan(std::uint64_t current) {
 Response revision_body(std::uint64_t revision) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("revision");
-  w.integer(revision);
+  w.integer("revision", revision);
   w.end_object();
   return json_response(200, w.text());
 }

@@ -18,18 +18,14 @@ void optional_text(JsonWriter& w, const std::optional<std::string>& text) {
 
 void write_remote(JsonWriter& w, const RemoteInfo& remote) {
   w.begin_object();
-  w.key("host");
-  w.string(remote.host);
-  w.key("path");
-  w.string(remote.path);
-  w.key("state");
-  w.string(remote.state);
+  w.string("host", remote.host);
+  w.string("path", remote.path);
+  w.string("state", remote.state);
   w.key("problem");
   optional_text(w, remote.problem);
   w.key("message");
   optional_text(w, remote.message);
-  w.key("local_version");
-  w.string(remote.local_version);
+  w.string("local_version", remote.local_version);
   w.key("command");
   optional_text(w, remote.command);
   w.end_object();
@@ -40,28 +36,19 @@ void write_remote(JsonWriter& w, const RemoteInfo& remote) {
 std::string sources_body(std::string_view local_root, std::span<const SourceInfo> hosts) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("sources");
-  w.begin_array();
+  w.begin_array("sources");
   w.begin_object();
-  w.key("id");
-  w.string("local");
-  w.key("kind");
-  w.string("local");
-  w.key("root_path");
-  w.string(local_root);
+  w.string("id", "local");
+  w.string("kind", "local");
+  w.string("root_path", local_root);
   w.end_object();
   for (const SourceInfo& host : hosts) {
     w.begin_object();
-    w.key("id");
-    w.string(host.id);
-    w.key("kind");
-    w.string("ssh");
-    w.key("host");
-    w.string(host.remote.host);
-    w.key("root_path");
-    w.string(host.remote.path);
-    w.key("state");
-    w.string(host.remote.state);
+    w.string("id", host.id);
+    w.string("kind", "ssh");
+    w.string("host", host.remote.host);
+    w.string("root_path", host.remote.path);
+    w.string("state", host.remote.state);
     w.key("problem");
     optional_text(w, host.remote.problem);
     w.end_object();
@@ -74,10 +61,8 @@ std::string sources_body(std::string_view local_root, std::span<const SourceInfo
 std::string opened_body(const Opened& opened) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("id");
-  w.string(opened.id);
-  w.key("created");
-  w.boolean(opened.created);
+  w.string("id", opened.id);
+  w.boolean("created", opened.created);
   w.end_object();
   return w.text();
 }
@@ -85,14 +70,11 @@ std::string opened_body(const Opened& opened) {
 std::string hosts_body(std::span<const std::string> names) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("hosts");
-  w.begin_array();
+  w.begin_array("hosts");
   for (const std::string& name : names) {
     w.begin_object();
-    w.key("name");
-    w.string(name);
-    w.key("from");
-    w.string("config");
+    w.string("name", name);
+    w.string("from", "config");
     w.end_object();
   }
   w.end_array();
@@ -103,8 +85,7 @@ std::string hosts_body(std::span<const std::string> names) {
 std::string remote_status_body(const RemoteInfo& remote, std::string_view build) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("build");
-  w.string(build);
+  w.string("build", build);
   w.key("remote");
   write_remote(w, remote);
   w.end_object();
@@ -129,8 +110,7 @@ std::optional<std::string> host_status_body(std::string_view remote_body, const 
     }
   }
   if (!has_build) {
-    w.key("build");
-    w.string(build);
+    w.string("build", build);
   }
   w.key("remote");
   write_remote(w, remote);

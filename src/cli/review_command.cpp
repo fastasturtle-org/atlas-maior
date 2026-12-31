@@ -155,14 +155,10 @@ SessionResult<JsonValue> proposed(Session session, const std::vector<std::string
 
   JsonWriter writer(JsonWriter::Style::compact);
   writer.begin_object();
-  writer.key("op");
-  writer.string("set.add");
-  writer.key("scan_id");
-  writer.integer(*session.scan);
-  writer.key("revision");
-  writer.integer(*session.revision);
-  writer.key("paths");
-  writer.begin_array();
+  writer.string("op", "set.add");
+  writer.integer("scan_id", *session.scan);
+  writer.integer("revision", *session.revision);
+  writer.begin_array("paths");
   for (const auto& path : paths) writer.string(path);
   writer.end_array();
   writer.end_object();
@@ -174,15 +170,11 @@ SessionResult<JsonValue> proposed(Session session, const std::vector<std::string
 SessionResult<std::string> as_json(const Session& session, const JsonValue& value, bool add) {
   JsonWriter writer(JsonWriter::Style::compact);
   writer.begin_object();
-  writer.key("schema");
-  writer.string(add ? "maior.set.add/1" : "maior.set.list/1");
-  writer.key("tree");
-  writer.string(session.tree);
-  writer.key("root_path");
-  writer.string(session.root);
+  writer.string("schema", add ? "maior.set.add/1" : "maior.set.list/1");
+  writer.string("tree", session.tree);
+  writer.string("root_path", session.root);
   if (add) {
-    writer.key("review_required");
-    writer.boolean(true);
+    writer.boolean("review_required", true);
     for (const auto key : {"scan_id", "revision", "results"}) {
       const auto* field = value.find(key);
       if (!field) return invalid_response();
@@ -191,10 +183,8 @@ SessionResult<std::string> as_json(const Session& session, const JsonValue& valu
     }
   } else {
     JsonFields fields(&value);
-    writer.key("review_enabled");
-    writer.boolean(fields.boolean("review_enabled"));
-    writer.key("delete_enabled");
-    writer.boolean(fields.boolean("delete_enabled"));
+    writer.boolean("review_enabled", fields.boolean("review_enabled"));
+    writer.boolean("delete_enabled", fields.boolean("delete_enabled"));
     if (!fields.ok() || !api::copy_set_fields(writer, value)) return invalid_response();
   }
   writer.end_object();

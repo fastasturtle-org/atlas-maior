@@ -17,28 +17,21 @@ std::uint64_t kind_number(tree::NodeKind kind) { return kind == tree::NodeKind::
 // Only on a folder of another file system that the scan did not enter.
 void write_not_entered(JsonWriter& w, const ReadyScan& scan, NodeRef node) {
   if (!scan.is_not_entered(node)) return;
-  w.key("not_entered");
-  w.boolean(true);
+  w.boolean("not_entered", true);
 }
 
 void write_stamp(JsonWriter& w, const RulesStamp& stamp) {
-  w.key("state");
-  w.string(stamp.ready ? "ready" : "matching");
-  w.key("revision");
-  w.integer(stamp.revision);
+  w.string("state", stamp.ready ? "ready" : "matching");
+  w.integer("revision", stamp.revision);
 }
 
 void write_totals(JsonWriter& w, std::string_view key, std::int64_t id,
                   const query::GroupTotals& totals) {
   w.begin_object();
-  w.key(key);
-  w.signed_integer(id);
-  w.key("allocated");
-  w.integer(totals.allocated);
-  w.key("logical");
-  w.integer(totals.logical);
-  w.key("files");
-  w.integer(totals.files);
+  w.signed_integer(key, id);
+  w.integer("allocated", totals.allocated);
+  w.integer("logical", totals.logical);
+  w.integer("files", totals.files);
   w.end_object();
 }
 
@@ -66,48 +59,34 @@ std::optional<std::string> refusal(const ReadyScan& scan, NodeRef node, std::str
 std::string node_body(const ReadyScan& scan, const query::NodeInfo& info, const Backend& backend) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("scan_id");
-  w.integer(scan.id);
-  w.key("id");
-  w.integer(info.node.value());
-  w.key("name");
-  w.string(info.name);
-  w.key("path");
-  w.string(info.path);
-  w.key("kind");
-  w.integer(kind_number(info.kind));
-  w.key("allocated");
-  w.integer(info.allocated);
-  w.key("logical");
-  w.integer(info.logical);
-  w.key("files");
-  w.integer(info.files);
-  w.key("dirs");
-  w.integer(info.dirs);
+  w.integer("scan_id", scan.id);
+  w.integer("id", info.node.value());
+  w.string("name", info.name);
+  w.string("path", info.path);
+  w.integer("kind", kind_number(info.kind));
+  w.integer("allocated", info.allocated);
+  w.integer("logical", info.logical);
+  w.integer("files", info.files);
+  w.integer("dirs", info.dirs);
   write_time(w, "created", info.created);
   write_time(w, "modified", info.modified);
   write_not_entered(w, scan, info.node);
   const auto reason = refusal(scan, info.node, info.path, backend);
-  w.key("deletable");
-  w.boolean(backend.delete_enabled() && !reason);
+  w.boolean("deletable", backend.delete_enabled() && !reason);
   w.key("protected");
   if (reason) {
     w.string(*reason);
     if (backend.review_enabled() && backend.can_review_owner(scan, info.node)) {
-      w.key("can_review_owner");
-      w.boolean(true);
+      w.boolean("can_review_owner", true);
     }
   } else {
     w.null();
   }
-  w.key("ancestors");
-  w.begin_array();
+  w.begin_array("ancestors");
   for (const query::Ancestor& ancestor : info.ancestors) {
     w.begin_object();
-    w.key("id");
-    w.integer(ancestor.node.value());
-    w.key("name");
-    w.string(ancestor.name);
+    w.integer("id", ancestor.node.value());
+    w.string("name", ancestor.name);
     w.end_object();
   }
   w.end_array();
@@ -122,42 +101,28 @@ std::string children_body(const ReadyScan& scan, NodeRef node, const query::Chil
   const Tree& tree = *scan.tree;
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("scan_id");
-  w.integer(scan.id);
-  w.key("id");
-  w.integer(node.value());
-  w.key("total");
-  w.integer(page.total);
-  w.key("offset");
-  w.integer(page.offset);
-  w.key("items");
-  w.begin_array();
+  w.integer("scan_id", scan.id);
+  w.integer("id", node.value());
+  w.integer("total", page.total);
+  w.integer("offset", page.offset);
+  w.begin_array("items");
   for (const NodeRef child : page.items) {
     w.begin_object();
-    w.key("id");
-    w.integer(child.value());
-    w.key("name");
-    w.string(tree.name(child));
-    w.key("kind");
-    w.integer(kind_number(tree.kind(child)));
-    w.key("allocated");
-    w.integer(tree.allocated(child));
-    w.key("logical");
-    w.integer(tree.logical(child));
-    w.key("files");
-    w.integer(tree.files(child));
+    w.integer("id", child.value());
+    w.string("name", tree.name(child));
+    w.integer("kind", kind_number(tree.kind(child)));
+    w.integer("allocated", tree.allocated(child));
+    w.integer("logical", tree.logical(child));
+    w.integer("files", tree.files(child));
     write_time(w, "created", tree.created(child));
     write_time(w, "modified", tree.modified(child));
-    w.key("group");
-    w.signed_integer(query::file_type_key(tree, child));
+    w.signed_integer("group", query::file_type_key(tree, child));
     write_not_entered(w, scan, child);
     // As in node: the path check is in memory, no access to the disk.
     const auto reason = refusal(scan, child, tree.path(child), backend);
-    w.key("deletable");
-    w.boolean(backend.delete_enabled() && !reason);
+    w.boolean("deletable", backend.delete_enabled() && !reason);
     if (reason) {
-      w.key("protected");
-      w.string(*reason);
+      w.string("protected", *reason);
     }
     w.end_object();
   }
@@ -194,18 +159,12 @@ std::string treemap_body(const ReadyScan& scan, NodeRef node, const query::Treem
   const Tree& tree = *scan.tree;
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("scan_id");
-  w.integer(scan.id);
-  w.key("id");
-  w.integer(node.value());
-  w.key("w");
-  w.tenths(map.width);
-  w.key("h");
-  w.tenths(map.height);
-  w.key("truncated");
-  w.boolean(result.truncated);
-  w.key("rects");
-  w.begin_array();
+  w.integer("scan_id", scan.id);
+  w.integer("id", node.value());
+  w.tenths("w", map.width);
+  w.tenths("h", map.height);
+  w.boolean("truncated", result.truncated);
+  w.begin_array("rects");
   for (const query::MapRect& rect : result.rects) {
     w.begin_array();
     write_wire_id(w, rect.node);
@@ -225,46 +184,37 @@ std::string treemap_body(const ReadyScan& scan, NodeRef node, const query::Treem
     w.end_array();
   }
   w.end_array();
-  w.key("labels");
-  w.begin_object();
+  w.begin_object("labels");
   for (const NodeRef label : result.labels) {
-    w.key(std::to_string(label.value()));
-    w.string(tree.name(label));
+    w.string(std::to_string(label.value()), tree.name(label));
   }
   w.end_object();
-  w.key("values");
-  w.begin_object();
+  w.begin_object("values");
   for (const NodeRef label : result.labels) {
     w.key(std::to_string(label.value()));
     w.integer(map.set != nullptr ? map.set->value(label)
                                  : query::metric_value(tree, label, map.metric));
   }
   w.end_object();
-  w.key("chains");
-  w.begin_object();
+  w.begin_object("chains");
   for (const query::Chain& chain : result.chains) {
-    w.key(std::to_string(chain.top.value()));
-    w.begin_array();
+    w.begin_array(std::to_string(chain.top.value()));
     for (const NodeRef member : chain.members) w.integer(member.value());
     w.end_array();
   }
   w.end_object();
   if (rules.stamp) {
-    w.key("rules");
-    w.begin_object();
+    w.begin_object("rules");
     write_stamp(w, *rules.stamp);
     w.end_object();
   }
   if (rules.places) {
-    w.key("places");
-    w.begin_object();
+    w.begin_object("places");
     for (const auto& [place, slot] : rules.places->nodes) {
-      w.key(std::to_string(place.value()));
-      w.integer(slot);
+      w.integer(std::to_string(place.value()), slot);
     }
     w.end_object();
-    w.key("place_rules");
-    w.begin_array();
+    w.begin_array("place_rules");
     for (const rules::CompiledRule* rule : rules.places->rules) {
       w.begin_object();
       write_place_rule_fields(w, *rule);
@@ -272,8 +222,7 @@ std::string treemap_body(const ReadyScan& scan, NodeRef node, const query::Treem
     }
     w.end_array();
     if (rules.entities) {
-      w.key("entities");
-      w.begin_object();
+      w.begin_object("entities");
       for (const auto& [place, slot] : rules.places->nodes) {
         const rules::NamedPlace* named = rules.named ? rules.named->find(place) : nullptr;
         if (named == nullptr) continue;
@@ -284,14 +233,10 @@ std::string treemap_body(const ReadyScan& scan, NodeRef node, const query::Treem
     }
   }
   if (set) {
-    w.key("set");
-    w.begin_object();
-    w.key("revision");
-    w.integer(set->revision);
-    w.key("hidden");
-    w.integer(set->hidden);
-    w.key("hidden_allocated");
-    w.integer(set->hidden_allocated);
+    w.begin_object("set");
+    w.integer("revision", set->revision);
+    w.integer("hidden", set->hidden);
+    w.integer("hidden_allocated", set->hidden_allocated);
     w.end_object();
   }
   w.end_object();
@@ -302,18 +247,14 @@ std::string breakdown_body(const ReadyScan& scan, NodeRef node, const query::Bre
                            const query::AgeBreakdown& ages) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("scan_id");
-  w.integer(scan.id);
-  w.key("id");
-  w.integer(node.value());
-  w.key("groups");
-  w.begin_array();
+  w.integer("scan_id", scan.id);
+  w.integer("id", node.value());
+  w.begin_array("groups");
   for (std::size_t group = 0; group < sums.size(); ++group) {
     write_totals(w, "group", static_cast<std::int64_t>(group), sums[group]);
   }
   w.end_array();
-  w.key("ages");
-  w.begin_array();
+  w.begin_array("ages");
   for (std::size_t slot = 0; slot < ages.size(); ++slot) {
     const auto age =
         slot < query::kAgeClassCount ? static_cast<std::int64_t>(slot) : query::kUnknownAge;
@@ -327,14 +268,11 @@ std::string breakdown_body(const ReadyScan& scan, NodeRef node, const query::Bre
 std::string groups_body() {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("groups");
-  w.begin_array();
+  w.begin_array("groups");
   for (const query::Group& group : query::groups()) {
     w.begin_object();
-    w.key("id");
-    w.integer(static_cast<std::uint64_t>(group.id));
-    w.key("name");
-    w.string(group.name);
+    w.integer("id", static_cast<std::uint64_t>(group.id));
+    w.string("name", group.name);
     w.end_object();
   }
   w.end_array();

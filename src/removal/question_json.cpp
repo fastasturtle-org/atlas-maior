@@ -86,16 +86,11 @@ std::optional<AnyQuestion> parse_set(const JsonValue& value) {
 std::string question_json(const Question& question) {
   JsonWriter json(JsonWriter::Style::compact);
   json.begin_object();
-  json.key("kind");
-  json.string("item");
-  json.key("path");
-  json.string(question.path);
-  json.key("dir");
-  json.boolean(question.dir);
-  json.key("allocated");
-  json.integer(question.allocated);
-  json.key("files");
-  json.integer(question.files);
+  json.string("kind", "item");
+  json.string("path", question.path);
+  json.boolean("dir", question.dir);
+  json.integer("allocated", question.allocated);
+  json.integer("files", question.files);
   json.end_object();
   return json.text();
 }
@@ -103,40 +98,28 @@ std::string question_json(const Question& question) {
 std::string question_json(const SetQuestion& question) {
   JsonWriter json(JsonWriter::Style::compact);
   json.begin_object();
-  json.key("kind");
-  json.string("set");
-  json.key("places");
-  json.integer(question.places);
-  json.key("allocated");
-  json.integer(question.allocated);
-  json.key("files");
-  json.integer(question.files);
-  json.key("largest");
-  json.begin_array();
+  json.string("kind", "set");
+  json.integer("places", question.places);
+  json.integer("allocated", question.allocated);
+  json.integer("files", question.files);
+  json.begin_array("largest");
   for (const SetPlace& place : question.largest) {
     json.begin_object();
-    json.key("path");
-    json.string(place.path);
-    json.key("allocated");
-    json.integer(place.allocated);
+    json.string("path", place.path);
+    json.integer("allocated", place.allocated);
     json.end_object();
   }
   json.end_array();
-  json.key("folders");
-  json.begin_array();
+  json.begin_array("folders");
   for (const SetFolder& folder : question.folders) {
     json.begin_object();
-    json.key("path");
-    json.string(folder.path);
-    json.key("places");
-    json.integer(folder.places);
-    json.key("below");
-    json.boolean(folder.below);
+    json.string("path", folder.path);
+    json.integer("places", folder.places);
+    json.boolean("below", folder.below);
     json.end_object();
   }
   json.end_array();
-  json.key("kept");
-  json.integer(question.kept);
+  json.integer("kept", question.kept);
   json.end_object();
   return json.text();
 }

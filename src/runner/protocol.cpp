@@ -192,22 +192,19 @@ std::expected<Request, std::string> read_request(const JsonValue& json) {
 void write_paths(JsonWriter& json, std::string_view key,
                  const std::vector<std::filesystem::path>& paths) {
   if (paths.empty()) return;
-  json.key(key);
-  json.begin_array();
+  json.begin_array(key);
   for (const auto& path : paths) json.string(path.string());
   json.end_array();
 }
 
 void write_count(JsonWriter& json, std::string_view key, std::optional<std::size_t> value) {
   if (!value) return;
-  json.key(key);
-  json.integer(*value);
+  json.integer(key, *value);
 }
 
 void write_text(JsonWriter& json, std::string_view key, const std::optional<std::string>& value) {
   if (!value) return;
-  json.key(key);
-  json.string(*value);
+  json.string(key, *value);
 }
 
 template <class T, class Write>
@@ -251,39 +248,30 @@ std::expected<Request, std::string> parse_request(std::string_view text) {
 std::string request_json(const Request& request) {
   JsonWriter json;
   json.begin_object();
-  json.key("op");
-  json.string(op_name(request));
+  json.string("op", op_name(request));
   if (const auto* scan = std::get_if<ScanRequest>(&request)) {
-    json.key("path");
-    json.string(scan->path.string());
+    json.string("path", scan->path.string());
     write_count(json, "files", scan->files);
     write_count(json, "threads", scan->threads);
     write_paths(json, "cross", scan->cross);
   } else if (const auto* bench = std::get_if<BenchRequest>(&request)) {
-    json.key("path");
-    json.string(bench->path.string());
-    json.key("runs");
-    json.integer(bench->runs);
-    json.key("cold");
-    json.boolean(bench->cold);
+    json.string("path", bench->path.string());
+    json.integer("runs", bench->runs);
+    json.boolean("cold", bench->cold);
     write_text(json, "tool", bench->tool);
     write_count(json, "threads", bench->threads);
   } else if (const auto* serve = std::get_if<ServeRequest>(&request)) {
-    json.key("path");
-    json.string(serve->path.string());
-    json.key("client_pid");
-    json.integer(static_cast<std::uint64_t>(serve->client_pid));
+    json.string("path", serve->path.string());
+    json.integer("client_pid", static_cast<std::uint64_t>(serve->client_pid));
     write_count(json, "threads", serve->threads);
     write_count(json, "port", serve->port);
     write_text(json, "public_url", serve->public_url);
     write_text(json, "token", serve->token);
     if (serve->allow_delete) {
-      json.key("allow_delete");
-      json.boolean(true);
+      json.boolean("allow_delete", true);
     }
     if (serve->no_cache) {
-      json.key("no_cache");
-      json.boolean(true);
+      json.boolean("no_cache", true);
     }
     write_paths(json, "cross", serve->cross);
   }
@@ -294,46 +282,34 @@ std::string request_json(const Request& request) {
 std::string response_json(const Response& r) {
   JsonWriter json;
   json.begin_object();
-  json.key("ok");
-  json.boolean(r.ok);
+  json.boolean("ok", r.ok);
   write_or_null(json, "op", r.op, [&](const std::string& op) { json.string(op); });
   write_or_null(json, "error", r.error, [&](const std::string& error) { json.string(error); });
   write_or_null(json, "full_disk_access", r.full_disk_access,
                 [&](bool access) { json.boolean(access); });
   write_or_null(json, "access", r.access, [&](const Access& access) {
     json.begin_object();
-    json.key("protected_dir");
-    json.string(access.protected_dir.string());
-    json.key("runner_can_list");
-    json.boolean(access.runner_can_list);
-    json.key("child_du_can_read");
-    json.boolean(access.child_du_can_read);
+    json.string("protected_dir", access.protected_dir.string());
+    json.boolean("runner_can_list", access.runner_can_list);
+    json.boolean("child_du_can_read", access.child_du_can_read);
     json.end_object();
   });
-  json.key("runner_version");
-  json.string(r.runner_version);
-  json.key("runner_commit");
-  json.string(r.runner_commit);
+  json.string("runner_version", r.runner_version);
+  json.string("runner_commit", r.runner_commit);
   if (r.scan) {
     json.key("scan");
     cli::write_summary(json, *r.scan);
   }
   if (r.bench) {
-    json.key("bench");
-    json.begin_object();
-    json.key("report_stem");
-    json.string(r.bench->report_stem);
-    json.key("report_file");
-    json.string(r.bench->report_file.string());
+    json.begin_object("bench");
+    json.string("report_stem", r.bench->report_stem);
+    json.string("report_file", r.bench->report_file.string());
     json.end_object();
   }
   if (r.serve) {
-    json.key("serve");
-    json.begin_object();
-    json.key("url");
-    json.string(r.serve->url);
-    json.key("pid");
-    json.integer(static_cast<std::uint64_t>(r.serve->pid));
+    json.begin_object("serve");
+    json.string("url", r.serve->url);
+    json.integer("pid", static_cast<std::uint64_t>(r.serve->pid));
     json.end_object();
   }
   json.end_object();

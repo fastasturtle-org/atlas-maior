@@ -41,35 +41,25 @@ void write_listings(JsonWriter& json, const ScanDiagnostics& d) {
       "invalid_name"};
   static_assert(std::size(keys) == kListingReasons);
   std::uint64_t elapsed_ns = 0, entries = 0, only = 0;
-  json.key("listing_reasons");
-  json.begin_object();
+  json.begin_object("listing_reasons");
   for (std::size_t i = 0; i < kListingReasons; ++i) {
     const auto& count = d.listings.counts[i];
     if (!count.any) continue;
-    json.key(keys[i]);
-    json.begin_object();
-    json.key("primary");
-    json.integer(count.primary);
-    json.key("any");
-    json.integer(count.any);
-    json.key("only");
-    json.integer(count.only);
-    json.key("entries");
-    json.integer(count.entries);
-    json.key("listing_ms");
-    json.number(static_cast<double>(count.elapsed_ns) / 1e6);
+    json.begin_object(keys[i]);
+    json.integer("primary", count.primary);
+    json.integer("any", count.any);
+    json.integer("only", count.only);
+    json.integer("entries", count.entries);
+    json.number("listing_ms", static_cast<double>(count.elapsed_ns) / 1e6);
     json.end_object();
     elapsed_ns += count.elapsed_ns;
     entries += count.entries;
     only += count.only;
   }
   json.end_object();
-  json.key("multiple_reasons");
-  json.integer(d.listed_dirs - only);
-  json.key("listing_entries");
-  json.integer(entries);
-  json.key("listing_ms");
-  json.number(static_cast<double>(elapsed_ns) / 1e6);
+  json.integer("multiple_reasons", d.listed_dirs - only);
+  json.integer("listing_entries", entries);
+  json.number("listing_ms", static_cast<double>(elapsed_ns) / 1e6);
 }
 
 }  // namespace
@@ -158,66 +148,41 @@ std::string format_diagnostics(const ScanOptions& options, const ScanResult& res
   const double elapsed_ms = elapsed.wall * 1000;
   JsonWriter json(JsonWriter::Style::compact);
   json.begin_object();
-  json.key("requested_reader");
-  json.string(options.reader == ScanReader::mft ? "mft" : "walk");
-  json.key("reader");
-  json.string(result.reader == ScanReader::mft ? "mft" : "walk");
+  json.string("requested_reader", options.reader == ScanReader::mft ? "mft" : "walk");
+  json.string("reader", result.reader == ScanReader::mft ? "mft" : "walk");
   json.key("fallback");
   if (result.fallback.empty())
     json.null();
   else
     json.string(result.fallback);
-  json.key("stage");
-  json.string(d.stage);
-  json.key("table_layout");
-  json.string(d.layout);
-  json.key("no_mft_timeout");
-  json.boolean(options.no_mft_timeout);
+  json.string("stage", d.stage);
+  json.string("table_layout", d.layout);
+  json.boolean("no_mft_timeout", options.no_mft_timeout);
   if (result.reader == ScanReader::walk) {
-    json.key("threads");
-    json.integer(options.threads.value_or(0) > 0 ? *options.threads : default_threads());
+    json.integer("threads", options.threads.value_or(0) > 0 ? *options.threads : default_threads());
   }
-  json.key("elapsed_ms");
-  json.number(elapsed_ms);
-  json.key("approval_ms");
-  json.number(d.approval_ms);
-  json.key("active_ms");
-  json.number(std::max(0.0, elapsed_ms - d.approval_ms));
-  json.key("mft_ms");
-  json.number(d.mft_ms);
-  json.key("table_ms");
-  json.number(d.table_ms);
-  json.key("index_ms");
-  json.number(d.index_ms);
-  json.key("scope_ms");
-  json.number(d.scope_ms);
-  json.key("walk_ms");
-  json.number(d.walk_ms);
-  json.key("indexed_dirs");
-  json.integer(d.indexed_dirs);
-  json.key("listed_dirs");
-  json.integer(d.listed_dirs);
-  json.key("denied_dirs");
-  json.integer(d.denied_dirs);
+  json.number("elapsed_ms", elapsed_ms);
+  json.number("approval_ms", d.approval_ms);
+  json.number("active_ms", std::max(0.0, elapsed_ms - d.approval_ms));
+  json.number("mft_ms", d.mft_ms);
+  json.number("table_ms", d.table_ms);
+  json.number("index_ms", d.index_ms);
+  json.number("scope_ms", d.scope_ms);
+  json.number("walk_ms", d.walk_ms);
+  json.integer("indexed_dirs", d.indexed_dirs);
+  json.integer("listed_dirs", d.listed_dirs);
+  json.integer("denied_dirs", d.denied_dirs);
   if (options.reader == ScanReader::mft) write_listings(json, d);
-  json.key("system_slept");
-  json.boolean(elapsed.slept());
+  json.boolean("system_slept", elapsed.slept());
   if (peak) {
-    json.key("peak_memory_bytes");
-    json.integer(*peak);
+    json.integer("peak_memory_bytes", *peak);
   }
-  json.key("error_count");
-  json.integer(result.errors.size());
-  json.key("root");
-  json.begin_object();
-  json.key("files");
-  json.integer(root.files);
-  json.key("dirs");
-  json.integer(root.dirs);
-  json.key("allocated");
-  json.integer(root.allocated);
-  json.key("logical");
-  json.integer(root.logical);
+  json.integer("error_count", result.errors.size());
+  json.begin_object("root");
+  json.integer("files", root.files);
+  json.integer("dirs", root.dirs);
+  json.integer("allocated", root.allocated);
+  json.integer("logical", root.logical);
   json.end_object();
   json.end_object();
   return json.text();

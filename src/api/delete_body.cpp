@@ -41,39 +41,29 @@ std::string_view member_state_name(MemberState state) {
 // The errors by cause: "permission_denied", "locked", and "other" for the rest; they add up to the
 // errors.
 void write_causes(JsonWriter& w, std::uint64_t errors, std::uint64_t denied, std::uint64_t locked) {
-  w.key("causes");
-  w.begin_object();
-  w.key("permission_denied");
-  w.integer(denied);
-  w.key("locked");
-  w.integer(locked);
-  w.key("other");
-  w.integer(errors >= denied + locked ? errors - denied - locked : 0);
+  w.begin_object("causes");
+  w.integer("permission_denied", denied);
+  w.integer("locked", locked);
+  w.integer("other", errors >= denied + locked ? errors - denied - locked : 0);
   w.end_object();
 }
 
 void write_counts(JsonWriter& w, std::string_view key, std::uint64_t files, std::uint64_t bytes) {
-  w.key(key);
-  w.begin_object();
-  w.key("files");
-  w.integer(files);
-  w.key("bytes");
-  w.integer(bytes);
+  w.begin_object(key);
+  w.integer("files", files);
+  w.integer("bytes", bytes);
   w.end_object();
 }
 
 // Keep the common job fields in wire order. Only an individual item has an id and parent.
 void write_progress_header(JsonWriter& w, const auto& job, std::optional<tree::NodeRef> node = {}) {
   const bool idle = job.state == DeleteState::idle;
-  w.key("state");
-  w.string(delete_state_name(job.state));
+  w.string("state", delete_state_name(job.state));
   if (job.attempt) {
-    w.key("attempt");
-    w.integer(job.attempt);
+    w.integer("attempt", job.attempt);
   }
   if (job.busy) {
-    w.key("busy");
-    w.boolean(true);
+    w.boolean("busy", true);
   }
   if (node) {
     w.key("id");
@@ -90,11 +80,9 @@ void write_progress_header(JsonWriter& w, const auto& job, std::optional<tree::N
 }
 
 void write_item_errors(JsonWriter& w, const auto& item) {
-  w.key("errors");
-  w.integer(item.errors);
+  w.integer("errors", item.errors);
   write_causes(w, item.errors, item.denied, item.locked);
-  w.key("messages");
-  w.begin_array();
+  w.begin_array("messages");
   for (const std::string& message : item.messages) w.string(message);
   w.end_array();
 }
@@ -107,8 +95,7 @@ void write_progress_result(JsonWriter& w, const auto& progress,
   w.key("result");
   if (progress.new_scan_id) {
     w.begin_object();
-    w.key("scan_id");
-    w.integer(*progress.new_scan_id);
+    w.integer("scan_id", *progress.new_scan_id);
     if (parent) {
       w.key("parent_id");
       write_wire_id(w, *parent);
@@ -117,10 +104,8 @@ void write_progress_result(JsonWriter& w, const auto& progress,
   } else {
     w.null();
   }
-  w.key("rescan");
-  w.boolean(progress.rescan);
-  w.key("elapsed_ms");
-  w.integer(progress.elapsed_ms);
+  w.boolean("rescan", progress.rescan);
+  w.integer("elapsed_ms", progress.elapsed_ms);
 }
 
 }  // namespace
@@ -207,13 +192,10 @@ void write_members(JsonWriter& w, const Review& review) {
   w.begin_array();
   for (const SetMember& member : view.members) {
     w.begin_object();
-    w.key("entry");
-    w.integer(member.entry);
-    w.key("path");
-    w.string(member.path);
+    w.integer("entry", member.entry);
+    w.string("path", member.path);
     if (member.owner_reviewed) {
-      w.key("owner_reviewed");
-      w.boolean(true);
+      w.boolean("owner_reviewed", true);
     }
     write_node_id(w, "id", member.node);
     if (member.paused_node != tree::kNoNode) write_node_id(w, "paused_id", member.paused_node);
@@ -223,12 +205,9 @@ void write_members(JsonWriter& w, const Review& review) {
     } else {
       w.integer(member.dir ? 1 : 0);
     }
-    w.key("allocated");
-    w.integer(member.allocated);
-    w.key("files");
-    w.integer(member.files);
-    w.key("kept_allocated");
-    w.integer(member.kept_allocated);
+    w.integer("allocated", member.allocated);
+    w.integer("files", member.files);
+    w.integer("kept_allocated", member.kept_allocated);
     write_optional_string(w, "changed", member.changed.has_value(), member.changed.value_or(""));
     w.key("rule");
     const rules::Match* own =
@@ -236,26 +215,20 @@ void write_members(JsonWriter& w, const Review& review) {
     if (own != nullptr) {
       const rules::CompiledRule& rule = index->rules().rule(own->rule);
       w.begin_object();
-      w.key("id");
-      w.string(rule.id);
+      w.string("id", rule.id);
       write_rule_title(w, *rule.source);
       w.end_object();
     } else {
       w.null();
     }
-    w.key("kept");
-    w.begin_array();
+    w.begin_array("kept");
     for (const SetKept& kept : member.kept) {
       w.begin_object();
-      w.key("entry");
-      w.integer(kept.entry);
-      w.key("path");
-      w.string(kept.path);
+      w.integer("entry", kept.entry);
+      w.string("path", kept.path);
       write_node_id(w, "id", kept.node);
-      w.key("allocated");
-      w.integer(kept.allocated);
-      w.key("files");
-      w.integer(kept.files);
+      w.integer("allocated", kept.allocated);
+      w.integer("files", kept.files);
       write_optional_string(w, "changed", kept.changed.has_value(), kept.changed.value_or(""));
       write_optional_string(w, "unsure", kept.unsure.has_value(), kept.unsure.value_or(""));
       w.end_object();
@@ -335,12 +308,9 @@ bool copy_set_fields(JsonWriter& writer, const JsonValue& reply) {
 Response edit_body(const SetEditDone& done) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("result");
-  w.string(result_name(done.result));
-  w.key("absorbed");
-  w.integer(done.absorbed);
-  w.key("revision");
-  w.integer(done.revision);
+  w.string("result", result_name(done.result));
+  w.integer("absorbed", done.absorbed);
+  w.integer("revision", done.revision);
   w.end_object();
   return json_response(200, w.text());
 }
@@ -348,10 +318,8 @@ Response edit_body(const SetEditDone& done) {
 Response remove_body(const SetRemoveDone& done) {
   JsonWriter w(kCompact);
   w.begin_object();
-  w.key("removed");
-  w.integer(done.removed);
-  w.key("revision");
-  w.integer(done.revision);
+  w.integer("removed", done.removed);
+  w.integer("revision", done.revision);
   w.end_object();
   return json_response(200, w.text());
 }
@@ -366,14 +334,10 @@ std::string set_progress_body(const SetDeleteProgress& progress) {
   JsonWriter w(kCompact);
   w.begin_object();
   write_progress_header(w, progress);
-  w.key("total");
-  w.begin_object();
-  w.key("places");
-  w.integer(progress.members.size());
-  w.key("files");
-  w.integer(progress.total_files);
-  w.key("bytes");
-  w.integer(progress.total_bytes);
+  w.begin_object("total");
+  w.integer("places", progress.members.size());
+  w.integer("files", progress.total_files);
+  w.integer("bytes", progress.total_bytes);
   w.end_object();
   write_counts(w, "removed", removed_files, removed_bytes);
   w.key("current");
@@ -382,14 +346,11 @@ std::string set_progress_body(const SetDeleteProgress& progress) {
   } else {
     w.null();
   }
-  w.key("members");
-  w.begin_array();
+  w.begin_array("members");
   for (const MemberProgress& member : progress.members) {
     w.begin_object();
-    w.key("path");
-    w.string(member.path);
-    w.key("state");
-    w.string(member_state_name(member.state));
+    w.string("path", member.path);
+    w.string("state", member_state_name(member.state));
     write_optional_string(w, "reason", member.reason.has_value(), member.reason.value_or(""));
     write_counts(w, "estimate", member.estimate_files, member.estimate_bytes);
     write_counts(w, "removed", member.removed_files, member.removed_bytes);
@@ -397,8 +358,7 @@ std::string set_progress_body(const SetDeleteProgress& progress) {
     w.end_object();
   }
   w.end_array();
-  w.key("errors");
-  w.integer(progress.errors);
+  w.integer("errors", progress.errors);
   write_causes(w, progress.errors, progress.denied, progress.locked);
   write_progress_result(w, progress);
   w.end_object();

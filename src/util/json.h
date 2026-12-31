@@ -7,8 +7,7 @@
 
 namespace maior {
 
-// Two-space pretty printer, or one line with no spaces. It doesn't check structure: inside an
-// object the caller puts a key() before every value.
+// Two-space pretty printer, or one line with no spaces. It doesn't check structure.
 class JsonWriter {
  public:
   enum class Style { pretty, compact };
@@ -20,7 +19,6 @@ class JsonWriter {
   void begin_array();
   void end_array();
 
-  void key(std::string_view name);
   void string(std::string_view value);
   void integer(std::uint64_t value);
   void signed_integer(std::int64_t value);
@@ -30,6 +28,41 @@ class JsonWriter {
   void tenths(double value);
   void boolean(bool value);
   void null();
+
+  // Object fields. Use key() separately when the value needs its own writer.
+  void key(std::string_view name);
+  void begin_object(std::string_view name) {
+    key(name);
+    begin_object();
+  }
+  void begin_array(std::string_view name) {
+    key(name);
+    begin_array();
+  }
+  void string(std::string_view name, std::string_view value) {
+    key(name);
+    string(value);
+  }
+  void integer(std::string_view name, std::uint64_t value) {
+    key(name);
+    integer(value);
+  }
+  void signed_integer(std::string_view name, std::int64_t value) {
+    key(name);
+    signed_integer(value);
+  }
+  void number(std::string_view name, double value) {
+    key(name);
+    number(value);
+  }
+  void tenths(std::string_view name, double value) {
+    key(name);
+    tenths(value);
+  }
+  void boolean(std::string_view name, bool value) {
+    key(name);
+    boolean(value);
+  }
 
   [[nodiscard]] const std::string& text() const { return out_; }
 

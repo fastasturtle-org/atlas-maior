@@ -10,10 +10,8 @@ namespace {
 
 void write_row(JsonWriter& out, std::wstring_view name, std::wstring_view path, Place::Icon icon) {
   out.begin_object();
-  out.key("name");
-  out.string(to_utf8(display_place(name)));
-  out.key("path");
-  out.string(to_utf8(display_place(path)));
+  out.string("name", to_utf8(display_place(name)));
+  out.string("path", to_utf8(display_place(path)));
   out.key("kind");
   out.string(icon == Place::Icon::home ? "home" : icon == Place::Icon::drive ? "drive" : "folder");
   out.end_object();
@@ -31,14 +29,11 @@ std::optional<std::size_t> index_of(std::string_view part, std::size_t count) {
 std::string HomeSnapshot::json() const {
   JsonWriter out(JsonWriter::Style::compact);
   out.begin_object();
-  out.key("generation");
-  out.integer(generation);
-  out.key("places");
-  out.begin_array();
+  out.integer("generation", generation);
+  out.begin_array("places");
   for (const auto& place : places) write_row(out, place.name, place.path, place.icon);
   out.end_array();
-  out.key("recent");
-  out.begin_array();
+  out.begin_array("recent");
   for (const auto& path : recent) {
     const bool drive = path.size() == 3;
     const std::wstring_view name =
@@ -46,11 +41,9 @@ std::string HomeSnapshot::json() const {
     write_row(out, name, path, drive ? Place::Icon::drive : Place::Icon::folder);
   }
   out.end_array();
-  out.key("busy");
-  out.boolean(state == State::busy);
+  out.boolean("busy", state == State::busy);
   if (state == State::open_error || state == State::clear_error) {
-    out.key("error");
-    out.string(state == State::open_error ? "open" : "clear");
+    out.string("error", state == State::open_error ? "open" : "clear");
   }
   out.end_object();
   return out.text();

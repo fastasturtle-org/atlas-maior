@@ -18,19 +18,13 @@ std::string delete_log_text(std::span<const DeleteLogLine> lines,
   for (const DeleteLogLine& line : lines) {
     JsonWriter w(JsonWriter::Style::compact);
     w.begin_object();
-    w.key("time");
-    w.string(time);
-    w.key("path");
-    w.string(line.path);
-    w.key("bytes");
-    w.integer(line.bytes);
-    w.key("files");
-    w.integer(line.files);
-    w.key("result");
-    w.string(line.result);
+    w.string("time", time);
+    w.string("path", line.path);
+    w.integer("bytes", line.bytes);
+    w.integer("files", line.files);
+    w.string("result", line.result);
     if (line.set_places) {
-      w.key("set_places");
-      w.integer(*line.set_places);
+      w.integer("set_places", *line.set_places);
     }
     w.end_object();
     text += w.text();

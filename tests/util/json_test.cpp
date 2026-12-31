@@ -9,21 +9,16 @@ namespace {
 TEST_CASE("nested values are indented by two spaces") {
   JsonWriter w;
   w.begin_object();
-  w.key("name");
-  w.string("big");
-  w.key("size");
-  w.integer(301000);
-  w.key("items");
-  w.begin_array();
+  w.string("name", "big");
+  w.integer("size", 301000);
+  w.begin_array("items");
   w.begin_object();
-  w.key("ok");
-  w.boolean(true);
+  w.boolean("ok", true);
   w.key("none");
   w.null();
   w.end_object();
   w.end_array();
-  w.key("empty");
-  w.begin_array();
+  w.begin_array("empty");
   w.end_array();
   w.end_object();
   CHECK(w.text() ==
@@ -53,6 +48,20 @@ TEST_CASE("the compact style has no spaces or line breaks") {
   w.end_object();
   w.end_object();
   CHECK(w.text() == R"({"a":[1,-1],"b":{}})");
+}
+
+TEST_CASE("named fields escape keys and keep the number format of each value") {
+  JsonWriter w(JsonWriter::Style::compact);
+  w.begin_object();
+  w.begin_object("a\"b");
+  w.signed_integer("id", -1);
+  w.number("ratio", 2);
+  w.tenths("width", 2.26);
+  w.end_object();
+  w.string("label", "a\nb");
+  w.end_object();
+  constexpr auto expected = R"({"a\"b":{"id":-1,"ratio":2.0,"width":2.3},"label":"a\nb"})";
+  CHECK(w.text() == expected);
 }
 
 TEST_CASE("tenths are rounded and have no trailing zero") {
