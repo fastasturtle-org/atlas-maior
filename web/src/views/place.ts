@@ -1,6 +1,6 @@
 import type { Controller } from "../app/controller.ts";
 import { canReview, Kind } from "../api/types.ts";
-import { anyDeleteRuns, displayedScan, hostName, type AppState } from "../state/app-state.ts";
+import { anyDeleteRuns, displayedScan, hostName, removalPending, type AppState } from "../state/app-state.ts";
 import { deleteNowHint } from "../model/hosts.ts";
 import { changed, type Store } from "../state/store.ts";
 import { cutHash, safeText } from "../format/names.ts";
@@ -285,7 +285,7 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     }
     if (
       changed(state, prev, "deleteSet", "setDeletion", "deletion", "selection", "selectionInfo", "aggregate", "current") ||
-      state.status?.deleteEnabled !== prev.status?.deleteEnabled ||
+      state.status?.deleteEnabled !== prev.status?.deleteEnabled || removalPending(state) !== removalPending(prev) ||
       (state.selectionInfo?.canReviewOwner && changed(state, prev, "status", "tree", "remote", "phase", "error", "sheet",
         "panelOpen", "homeOpen", "switchingRoot", "menu", "hostDialog", "commandsOpen", "matchesOpen", "pendingMarks"))
     ) {

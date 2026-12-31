@@ -66,15 +66,27 @@ function storageOf(get: () => Storage): SimpleStorage {
   try {
     const storage = get();
     return {
-      getItem: (k) => storage.getItem(k),
+      getItem: (k) => {
+        try {
+          return storage.getItem(k);
+        } catch {
+          return null;
+        }
+      },
       setItem: (k, v) => {
         try {
           storage.setItem(k, v);
         } catch {
-          // A full or blocked storage only loses a preference.
+          // A full or blocked storage cannot preserve state across reloads.
         }
       },
-      removeItem: (k) => storage.removeItem(k),
+      removeItem: (k) => {
+        try {
+          storage.removeItem(k);
+        } catch {
+          // Access can be revoked while the page is open.
+        }
+      },
     };
   } catch {
     return noStorage;
@@ -112,7 +124,7 @@ function main(): void {
   trackTimeLeft(store);
   const api = new ApiClient({ token: token ?? "", tree: pageTree });
   const build = new BuildWatch(session, () => location.reload());
-  const controller = new Controller(api, store, browserHistory, DEFAULT_TIMING, undefined, build, goToTree);
+  const controller = new Controller(api, store, browserHistory, DEFAULT_TIMING, undefined, build, goToTree, session);
   const applyTheme = () => {
     const next = applyScheme();
     const style = getComputedStyle(root);

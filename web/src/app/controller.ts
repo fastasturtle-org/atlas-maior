@@ -14,7 +14,7 @@ import { SEARCH_LIMIT } from "./search.ts";
 import { createPalette } from "../colors/palette.ts";
 import { chainItem, chainRows, deeperTarget, descentTo, holderTarget, upTarget, type ChainRow, type Descent } from "../model/chain.ts";
 import { holderInSet, setIds, slotPath } from "../model/setmarks.ts";
-import { isSetMapFor, knownSetRevision, ROOT_ID, setMapView } from "../model/setsheet.ts";
+import { isSetMapFor, knownSetRevision, ROOT_ID, setMapView, staleSetMap } from "../model/setsheet.ts";
 import { keyTarget } from "../model/keytarget.ts";
 import { chainReviewFolder } from "../model/drivereview.ts";
 import { canReveal, nativePath } from "../model/platform.ts";
@@ -40,7 +40,7 @@ import {
   type Viewport,
 } from "../state/app-state.ts";
 import { DEFAULT_INPUTS, type Scheme, type ThemeChoice, type ThemeInputs } from "../theme/inputs.ts";
-import { hashFor, parentPath, pathFromHash, sheetFromHash, withSheet } from "../state/location.ts";
+import { hashFor, parentPath, pathFromHash, sheetFromHash, withSheet, type TabStorage } from "../state/location.ts";
 import { changed, type Store } from "../state/store.ts";
 import { safeText } from "../format/names.ts";
 
@@ -155,6 +155,7 @@ export class Controller {
     private readonly build?: BuildWatch,
     /** Loads the page again on another tree (a host id, null: this computer), or on the same tree. */
     private readonly go: (tree: string | null) => void = () => undefined,
+    session?: TabStorage,
   ) {
     this.nodes = new NodeCache((id, signal) => this.api.node(id, signal));
     api.session.addEventListener("abort", () => this.denyAccess(), { once: true });
@@ -170,7 +171,7 @@ export class Controller {
       notify: (text) => this.notify(text),
       pollMs: timing.pollDeleteMs,
       retryMs: timing.retryMs,
-    });
+    }, session);
     this.set = new SetActions(api, store, {
       notify: (text, action) => this.notify(text, action),
       dropNotice: () => this.dropNotice(),
@@ -211,6 +212,10 @@ export class Controller {
     // The map of only the set follows the set: a new revision asks for it again.
     store.subscribe((state, prev) => {
       if (state.sheet !== "set") return;
+      if (staleSetMap(state) && !staleSetMap(prev)) {
+        this.pendingMenuKey = null;
+        this.store.update({ hover: null, hoverInfo: null, aggregate: null, ...(state.menu?.kind === "more" ? {} : { menu: null }) });
+      }
       if (state.deleteSet !== prev.deleteSet || canReview(state.status) !== canReview(prev.status)) this.syncSetMap();
     });
   }
@@ -303,7 +308,9 @@ export class Controller {
       if (status) {
         delay = this.nextPollDelay(status);
         await this.applyStatus(status);
-        if (status.scanId !== null && this.store.get().current?.scanId !== status.scanId) delay = this.timing.retryMs;
+        if (status.scanId !== null && (this.store.get().current?.scanId !== status.scanId || staleSetMap(this.store.get()))) {
+          delay = this.timing.retryMs;
+        }
       }
     } catch (e) {
       this.handleError(e);
@@ -331,6 +338,7 @@ export class Controller {
       const status = answer;
       this.store.update({ status, error: null, remote: status.remote ?? null });
       this.build?.see(status.build);
+      this.itemDelete.resume(status);
       this.set.see(status);
       this.rules.see(status);
       void this.syncShape();
@@ -385,6 +393,7 @@ export class Controller {
     // Pinning starts a load. Only showing the new folder and its rows finishes it.
     if (status.scanId === this.api.scanId && state.current?.scanId === status.scanId) {
       if (state.layout && state.layout.scanId !== status.scanId) await this.loadTreemap();
+      else if (staleSetMap(state)) await this.syncSetMap();
       return;
     }
     // An answer sent before a delete gave a newer tree: the page shows that tree already.
@@ -397,6 +406,11 @@ export class Controller {
     const state = this.store.get();
     const scan = displayedScan(state);
     return !this.stopped && state.phase === "ready" && scan === this.api.scanId ? scan : null;
+  }
+
+  /** A current review list can still have an outdated map beside it. */
+  private mapActionScan(): number | null {
+    return staleSetMap(this.store.get()) ? null : this.actionScan();
   }
 
   private pinScan(scanId: number | null): void {
@@ -551,7 +565,7 @@ export class Controller {
   /** Double click on the map: a folder name enters its folder; a block, the child folder that holds it. */
   descend(block: number, name: number): Promise<void> {
     const { layout, selection, sheet } = this.store.get();
-    if (!layout) return Promise.resolve();
+    if (!layout || this.mapActionScan() === null) return Promise.resolve();
     if (sheet === "set") return this.showOnDisk(block, name);
     if (name > 0) return this.enterSlot(name);
     const to = block > 0 && block < layout.count ? descentTo(layout, block, selection) : null;
@@ -905,7 +919,7 @@ export class Controller {
 
   hoverMap(slot: number, pointer: Pointer): void {
     const { layout, hover } = this.store.get();
-    if (!layout || slot < 0 || this.actionScan() === null) return this.clearHover();
+    if (!layout || slot < 0 || this.mapActionScan() === null) return this.clearHover();
     const id = layout.id[slot]!;
     const same = hover?.source === "map" && hover.slot === slot;
     this.store.update({
@@ -1003,7 +1017,7 @@ export class Controller {
    * clear, so the view can hold the place block first.
    */
   clickSlot(slot: number, clearing: (clear: () => void) => void = (clear) => clear()): void {
-    if (this.actionScan() === null) return;
+    if (this.mapActionScan() === null) return;
     const { layout, selection } = this.store.get();
     const repeat = this.clickedLayout === layout;
     this.clickedLayout = layout;
@@ -1037,7 +1051,7 @@ export class Controller {
    * selects it (never a folder up the chain): the set toggle of that item.
    */
   shiftClickSlot(slot: number): void {
-    if (this.actionScan() === null) return;
+    if (this.mapActionScan() === null) return;
     const { layout, current } = this.store.get();
     this.clickedLayout = layout;
     if (layout?.kind[slot] === Kind.Other) return;
@@ -1076,7 +1090,7 @@ export class Controller {
    * says to wait, as every way to start a delete does.
    */
   async deleteKeyTarget(): Promise<void> {
-    const scan = this.actionScan();
+    const scan = this.mapActionScan();
     if (scan === null) return;
     const state = this.store.get();
     const target = keyTarget(state);
@@ -1084,7 +1098,7 @@ export class Controller {
     if (anyDeleteRuns(state)) return this.notify(WAIT_DELETE_TEXT);
     const info = target.info ?? (await this.nodes.get(target.id).catch(() => null));
     const now = this.store.get();
-    if (!info || info.scanId !== scan || scan !== this.actionScan() ||
+    if (!info || info.scanId !== scan || scan !== this.mapActionScan() ||
         info.ancestors.length === 0 || anyDeleteRuns(now) || now.status?.deleteEnabled !== true) return;
     if (!info.deletable) {
       // The selection and the shown folder say nothing, as before; the place block shows no Delete now for them.
@@ -1135,7 +1149,7 @@ export class Controller {
 
   openGroupMenu(slot: number, x: number, y: number): void {
     const { layout } = this.store.get();
-    if (!layout || layout.kind[slot] !== Kind.Other || this.actionScan() === null) return;
+    if (!layout || layout.kind[slot] !== Kind.Other || this.mapActionScan() === null) return;
     const parent = layout.parent[slot]!;
     if (parent < 0) return;
     const folder = openTarget(layout, parent);
@@ -1168,7 +1182,7 @@ export class Controller {
    * come after, one request per folder.
    */
   async openChainMenu(id: number, x: number, y: number): Promise<void> {
-    const scan = this.actionScan();
+    const scan = this.mapActionScan();
     const { current, phase, commandsOpen, hostDialog, matchesOpen } = this.store.get();
     if (scan === null || !current || id < 0 || phase !== "ready" || commandsOpen || hostDialog || matchesOpen) return;
     const key = ++this.chainKey;
@@ -1189,7 +1203,7 @@ export class Controller {
     }
     if (this.pendingMenuKey !== key) return;
     this.pendingMenuKey = null;
-    if (this.actionScan() !== scan || info.scanId !== scan || shown.scanId !== scan) return;
+    if (this.mapActionScan() !== scan || info.scanId !== scan || shown.scanId !== scan) return;
     const state = this.store.get();
     const rows = chainRows(state.layout, shown, info);
     if (!rows) return;

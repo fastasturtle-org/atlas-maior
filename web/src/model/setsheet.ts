@@ -1,6 +1,6 @@
 import type { SetView } from "../api/set.ts";
 import { canReview, type ScanStatus } from "../api/types.ts";
-import type { SetMapView, Sheet } from "../state/app-state.ts";
+import type { AppState, SetMapView, Sheet } from "../state/app-state.ts";
 import type { TreemapLayout } from "./layout.ts";
 
 /** The node id of the scan root. */
@@ -11,9 +11,20 @@ export function setMapView(state: { setView: SetMapView; status: Pick<ScanStatus
   return state.setView === "only" && canReview(state.status) ? "only" : "disk";
 }
 
-/** The revision of the set the page knows: of the set view, else of the status. */
+/** The newest revision known from a list or a status. Either reply can overtake the other. */
 export function knownSetRevision(state: { deleteSet: SetView | null; status: Pick<ScanStatus, "set"> | null }): number | null {
-  return state.deleteSet?.revision ?? state.status?.set?.revision ?? null;
+  const list = state.deleteSet?.revision;
+  const status = state.status?.set?.revision;
+  return list !== undefined && status !== undefined ? Math.max(list, status) : list ?? status ?? null;
+}
+
+/** The rectangles of Only the marked must describe exactly the list shown beside them. */
+export function staleSetMap(state: AppState): boolean {
+  if (state.sheet !== "set" || !state.current) return false;
+  const { layout, deleteSet } = state;
+  if (setMapView(state) !== "only") return !!layout?.set;
+  return !layout?.set || !deleteSet || layout.scanId !== deleteSet.scanId ||
+    layout.set.revision !== deleteSet.revision || layout.set.revision !== knownSetRevision(state);
 }
 
 /**

@@ -7,6 +7,7 @@ import { ApiClient } from "../src/api/client.ts";
 import { ApiError } from "../src/api/errors.ts";
 import { Controller, DEFAULT_TIMING } from "../src/app/controller.ts";
 import { anyDeleteRuns, initialState } from "../src/state/app-state.ts";
+import { ITEM_ATTEMPT_KEY, type TabStorage } from "../src/state/location.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountDeleteLog } from "../src/views/deletelog.ts";
 import { mountPlace } from "../src/views/place.ts";
@@ -25,7 +26,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function page(kind: "item" | "set", options: Partial<MockDeleteOptions> = {}, remote = false) {
+const history = { hash: () => "", push() {}, replace() {} };
+async function page(kind: "item" | "set", options: Partial<MockDeleteOptions> = {}, remote = false, session?: TabStorage) {
   const { api: localApi, server, clock } = makeServer({ delete: { answer: "confirm", confirmMs: 1000, removeMs: 1000, ...options } });
   let api = localApi;
   const stateAtStart = initialState("light");
@@ -39,7 +41,7 @@ async function page(kind: "item" | "set", options: Partial<MockDeleteOptions> = 
     api = new ApiClient({ token: TOKEN, tree: stateAtStart.tree, fetch: mockFetch(local) });
   }
   const store = createStore(stateAtStart);
-  controller = new Controller(api, store, { hash: () => "", push() {}, replace() {} });
+  controller = new Controller(api, store, history, undefined, undefined, undefined, undefined, session);
   const place = document.createElement("section");
   const review = document.createElement("section");
   const log = document.createElement("div");
@@ -81,6 +83,128 @@ async function page(kind: "item" | "set", options: Partial<MockDeleteOptions> = 
   expect(button.hidden || button.disabled).toBe(false);
   return { api, store, server, id, state, button, line, log, lostPost, step };
 }
+
+describe("reloading during Delete now", () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => sessionStorage.clear());
+
+  async function reload(api: ApiClient, tree: string | null = null, session: TabStorage = sessionStorage) {
+    controller.stop();
+    const store = createStore({ ...initialState("light"), tree });
+    controller = new Controller(api, store, history, undefined, undefined, undefined, undefined, session);
+    const report = document.createElement("section");
+    const review = document.createElement("section");
+    document.body.replaceChildren(report, review);
+    mountDeleteLog(report, store);
+    mountSetList(review, store, controller);
+    controller.resize(900, 600, 1);
+    await controller.start();
+    await settle();
+    return { store, report, review };
+  }
+
+  it.each([false, true])("resumes this tab's exact attempt and remembers dismissal (remote=%s)", async (remote) => {
+    const t = await page("item", { logError }, remote, sessionStorage);
+    const post = vi.spyOn(t.api, "deleteItem");
+    const setPost = vi.spyOn(t.api, "deleteTheSet");
+    t.button.click();
+    await settle();
+    const tree = t.store.get().tree;
+    expect(JSON.parse(sessionStorage.getItem(ITEM_ATTEMPT_KEY)!)).toEqual({
+      tree, attempt: t.state()!.progress!.attempt, scanId: 1, id: t.id,
+    });
+    await t.step(1000);
+    const read = t.api.deleteProgress.bind(t.api);
+    let release!: () => void;
+    vi.spyOn(t.api, "deleteProgress").mockImplementationOnce(async () => {
+      await new Promise<void>((ready) => { release = ready; });
+      return read();
+    });
+    const { store, report, review } = await reload(t.api, tree);
+    expect(store.get().deletion?.phase).toBe("checking");
+    controller.showSheet("set");
+    await settle();
+    expect(review.querySelector<HTMLButtonElement>(".set-list-delete")!.disabled).toBe(true);
+    await controller.set.clear();
+    await controller.set.deleteAll();
+    await controller.itemDelete.start(t.id);
+    expect(store.get().deleteSet?.present).toBe(1);
+    release();
+    await settle();
+    expect(store.get().deletion).toMatchObject({ phase: "removing", path: t.store.get().deletion!.path });
+    await t.step(1000);
+    expect(store.get().current?.scanId).toBe(2);
+    expect(report.hidden).toBe(false);
+    expect(report.textContent).toContain("Item deleted. Could not write to the deletion log.");
+    expect(document.body.innerHTML).not.toContain("/private/test");
+    const next = await reload(t.api, tree);
+    expect(next.report.textContent).toBe(report.textContent);
+    next.report.querySelector("button")!.click();
+    expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
+    const dismissed = await reload(t.api, tree);
+    expect(dismissed.report.hidden).toBe(true);
+    expect(dismissed.store.get().deletion).toBeNull();
+    expect(post).toHaveBeenCalledOnce();
+    expect(setPost).not.toHaveBeenCalled();
+  });
+
+  it("keeps a recovered success without a false log warning, even after a lost progress read", async () => {
+    const t = await page("item", {}, false, sessionStorage);
+    const post = t.lostPost();
+    t.button.click();
+    await settle();
+    vi.spyOn(t.api, "deleteProgress").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { store, report } = await reload(t.api);
+    expect(store.get().deletion?.phase).toBe("checking");
+    await t.step(1000, retryMs);
+    await t.step(1000);
+    expect(report.hidden).toBe(false);
+    expect(report.textContent).toContain("Item deleted.");
+    expect(report.textContent).not.toContain("Could not write");
+    t.api.expire();
+    expect(report.hidden).toBe(true);
+    expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it.each(["attempt", "scanId", "id"])("rejects a previous result with a different %s", async (field) => {
+    const t = await page("item", { logError }, false, sessionStorage);
+    t.button.click();
+    await settle();
+    await t.step(1000);
+    await t.step(1000);
+    const stored = JSON.parse(sessionStorage.getItem(ITEM_ATTEMPT_KEY)!);
+    sessionStorage.setItem(ITEM_ATTEMPT_KEY, JSON.stringify({ ...stored, [field]: stored[field] + 1 }));
+    const { store, report } = await reload(t.api);
+    await t.step(0, 2 * retryMs);
+    expect(store.get().deletion).toMatchObject({ phase: "unknown", progress: null, path: "" });
+    expect(report.hidden).toBe(true);
+    expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
+  });
+
+  it("does not claim a foreign job when the tree differs or storage is inaccessible", async () => {
+    const t = await page("item", {}, false, sessionStorage);
+    t.button.click();
+    await settle();
+    const read = vi.spyOn(t.api, "deleteProgress");
+    const other = await reload(t.api, "h-0000000000");
+    expect(other.store.get().deletion).toBeNull();
+    const denied = () => { throw new Error("Storage denied"); };
+    const blocked = await reload(t.api, null, { getItem: denied, setItem: denied, removeItem: denied });
+    await controller.set.clear();
+    expect(blocked.store.get().deleteSet?.present).toBe(1);
+    expect(read).not.toHaveBeenCalled();
+    expect(blocked.store.get().deletion).toBeNull();
+    await t.step(1000, 0);
+    await controller.poll();
+    await t.step(1000, 0);
+    await controller.poll();
+    await settle();
+    const id = blocked.store.get().children!.items[0]!.id;
+    await controller.itemDelete.start(id);
+    expect(blocked.store.get().deletion?.phase).toBe("confirming");
+  });
+});
 
 describe.each(["item", "set"] as const)("interrupted %s deletion", (kind) => {
   it("follows the accepted POST through the real button, dialog and updated map without replay", async () => {

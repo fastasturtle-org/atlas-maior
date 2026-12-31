@@ -195,6 +195,17 @@ kbd {
   cursor: progress;
 }
 
+.map:has(.map-stale:not([hidden])) > .map-surface {
+  opacity: 0.35;
+}
+
+.map-stale {
+  background: var(--c-page);
+  border: var(--hairline) solid var(--c-border);
+  border-radius: var(--r-tip);
+  font: var(--fs-15)/1.4 var(--font-ui);
+}
+
 /* Make room immediately for a crossing frame, then gently restore the whole title. */
 .map-name {
   transition: opacity var(--dur-fast) var(--ease);

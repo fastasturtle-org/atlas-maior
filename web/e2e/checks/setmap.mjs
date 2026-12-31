@@ -5,7 +5,7 @@
 // draw time and the frame gaps of a pointer sweep on both sheets.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { launch, sleep, until } from "../cdp.mjs";
+import { launch, SHIFT, sleep, until } from "../cdp.mjs";
 
 const BOXES = ["#map", "#names", "#panel", ".topbar", "#rail", "#status", ".map-surface"];
 
@@ -75,6 +75,53 @@ const stats = (list) => {
   const mean = list.reduce((a, b) => a + b, 0) / list.length;
   return `mean ${mean.toFixed(1)} ms, p95 ${sorted[Math.floor(0.95 * (sorted.length - 1))].toFixed(1)} ms, worst ${sorted.at(-1).toFixed(1)} ms (${list.length})`;
 };
+
+async function retryMarkedMap(ctx, page) {
+  page.step = "an out-of-date map waits for the current review";
+  await page.viewport(1320, 845);
+  await page.nav(ctx.with({ debug: "1" }, await ctx.scenario("delete-cancel")));
+  if (!(await page.waitReady())) throw new Error("Missing mock map");
+  await page.key("2");
+  await page.js("document.querySelector('#key-mode [data-view=only]').click()");
+  const wait = (exp) => until(() => page.js(exp), { timeout: 8500 });
+  if (!(await wait("!!window.maiorRenderer.layout?.set && !!document.querySelector('.set-list-delete:enabled')"))) {
+    throw new Error("Missing map of marked folders");
+  }
+  await page.js('(' + (() => {
+    const send = window.fetch;
+    window.edits = [];
+    window.previousRevision = window.maiorRenderer.layout.set.revision;
+    window.interrupted = false;
+    window.fetch = (url, options) => {
+      const { pathname, searchParams } = new URL(url, location.href);
+      if (options?.method === "POST") window.edits.push(pathname);
+      if (!window.interrupted && pathname.endsWith("/treemap") && searchParams.get("set") === "1") {
+        window.interrupted = true;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return send(url, options);
+    };
+    document.querySelector(".set-list-main .set-list-remove").click();
+  }).toString() + ')()');
+  if (!(await wait("interrupted && document.querySelectorAll('.set-list-row').length === 2 && document.querySelector('.map-surface').inert && document.querySelector('.map-stale')?.offsetWidth > 0"))) {
+    throw new Error("The unmarked folder was still active");
+  }
+  await page.click(300, 300);
+  await page.key("m");
+  await page.click(300, 300, { modifiers: SHIFT });
+  await page.click(300, 300, { button: "right" });
+  await page.shot(join(ctx.out, "outdated.png"));
+  if (await page.visible("#menu")) throw new Error("A stale rectangle opened its menu");
+  await page.js("window.dispatchEvent(new Event('focus'))");
+  if (!(await wait("window.maiorRenderer.layout?.set?.revision > previousRevision && !document.querySelector('.map-surface').inert && document.querySelector('.map-stale').hidden && !!document.querySelector('.set-list-delete:enabled')"))) {
+    throw new Error("The map did not recover on the next status");
+  }
+  if (!(await page.js("edits.length === 1 && edits[0].endsWith('/set/remove') && document.querySelectorAll('.set-list-row').length === 2"))) {
+    throw new Error("An outdated map changed the review");
+  }
+  await sleep(600);
+  await page.shot(join(ctx.out, "recovered.png"));
+}
 
 export default async function setmap(ctx) {
   const failures = [];
@@ -200,6 +247,7 @@ export default async function setmap(ctx) {
       notes.push(`sheet ${sheet} pointer sweep frame gaps: ${stats(await sweep())}`);
     }
     await p.key("1");
+    if (ctx.mock && !process.env.MAIOR_API) await retryMarkedMap(ctx, p);
     for (const e of p.takeErrors()) failures.push(`${e.kind} ${e.text.slice(0, 160)}`);
   } finally {
     await p.close();

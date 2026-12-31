@@ -8,6 +8,7 @@ import type { TreemapLayout } from "../model/layout.ts";
 import { FIT, type Camera, type ZoomNames } from "../model/camera.ts";
 import { NO_TIME_LEFT, type TimeLeft } from "../model/scanprogress.ts";
 import { hasPausedMarks } from "../model/setstate.ts";
+import { staleSetMap } from "../model/setsheet.ts";
 import type { DrawStats } from "../render/renderer.ts";
 import type { Scheme, ThemeChoice } from "../theme/inputs.ts";
 
@@ -101,13 +102,13 @@ export function anyDeleteRuns(state: Pick<AppState, "deletion" | "setDeletion">)
 
 /** An edit starts with the node lookup and ends with a fresh view of its revision. */
 export function marksPending(state: AppState): boolean {
-  return state.pendingMarks > 0 || state.marksRefreshing ||
+  return state.pendingMarks > 0 || state.marksRefreshing || staleSetMap(state) ||
     (state.status?.set?.revision ?? 0) > (state.deleteSet?.revision ?? 0);
 }
 
 export function canDeleteSet(state: AppState): boolean {
   return !!state.status?.deleteEnabled && (state.deleteSet?.present ?? 0) > 0 &&
-    !isScanning(state) && !anyDeleteRuns(state) && !marksPending(state) && !hasPausedMarks(state.deleteSet);
+    !isScanning(state) && !removalPending(state) && !marksPending(state) && !hasPausedMarks(state.deleteSet);
 }
 
 // A poll can see an existing operation before the local progress tracker resumes.
@@ -215,8 +216,8 @@ export interface AppState {
   sheetBreakdown: Breakdown | null;
   placeBreakdown: Breakdown | null;
   deletion: Deletion | null;
-  /** Outcome of a removal whose log write failed. Kept across sheet changes and rescans. */
-  unloggedDeletion: string | null;
+  /** An outcome recovered after reload or missing from the log. Kept until dismissed. */
+  deletionReport: { outcome: string; logFailed: boolean } | null;
   /** The delete set as the server last gave it; null while delete is off or not yet asked. */
   deleteSet: SetView | null;
   /** The open sheet; the map and the right column belong to it. */
@@ -286,7 +287,7 @@ export function initialState(scheme: Scheme, theme: ThemeChoice = "auto"): AppSt
     sheetBreakdown: null,
     placeBreakdown: null,
     deletion: null,
-    unloggedDeletion: null,
+    deletionReport: null,
     deleteSet: null,
     sheet: "disk",
     homeOpen: false,

@@ -4,6 +4,7 @@ import { hitTest } from "../hit/hit.ts";
 import { chainItem } from "../model/chain.ts";
 import { visibleMap } from "../model/camera.ts";
 import type { TreemapLayout } from "../model/layout.ts";
+import { staleSetMap } from "../model/setsheet.ts";
 import type { TreemapRenderer } from "../render/renderer.ts";
 import type { AppState } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
@@ -257,11 +258,13 @@ export function bindMapInput(
     },
   });
 
-  // Home can be opened from the keyboard with a pointer still over the map.
+  // Neither a held touch nor a stationary pointer belongs to the replacement map.
   store.subscribe((state, prev) => {
-    if (!state.homeOpen || prev.homeOpen) return;
+    if (!(state.homeOpen && !prev.homeOpen) && !(staleSetMap(state) && !staleSetMap(prev))) return;
     pending = null;
     pointerAt = null;
+    release = null;
+    camera.cancel();
     touch.cancel();
   });
 
