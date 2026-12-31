@@ -238,6 +238,15 @@ next request). `last_scan_saved` is true when the server read or wrote a
 shape file of its key and did not forget it. Treat scan ids as opaque
 integers, even across a server restart.
 
+`map_instance` is an opaque public identifier of the serving map. A new
+helper gets a new identifier even when it uses the same port, token and
+build. The page echoes the value from status as a `map_instance` query
+parameter on requests to that map. A mismatch returns 409 `map_replaced`
+before the action runs. Discard the old view and read status again.
+Never replay an interrupted action. For an SSH map the remote helper
+checks its own identifier. Host management stays local. This check is
+independent of authentication and is optional for clients of older APIs.
+
 `GET /api/v1/shape?w=1600&h=900&label_w=60&label_h=18`
 
 ```

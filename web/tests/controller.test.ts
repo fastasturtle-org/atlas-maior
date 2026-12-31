@@ -593,6 +593,19 @@ describe("Controller rescan", () => {
     await vi.waitFor(() => expect(t.store.get().current?.scanId).toBe(2));
     expect(t.store.get().current?.path).toBe(dir.path);
   });
+
+  it("accepts a smaller opaque scan ID after an earlier pin", async () => {
+    const t = await ready();
+    controllers.push(t.controller);
+    // The pinned ID has no ordering relationship to the response.
+    t.api.pinScan(85);
+    await t.api.rescan();
+    t.server.finishScan();
+    await t.controller.poll();
+    expect(t.api.scanId).toBe(2);
+    expect(t.store.get().current?.scanId).toBe(2);
+    expect(t.store.get().layout?.scanId).toBe(2);
+  });
 });
 
 describe("Zoomed map names", () => {

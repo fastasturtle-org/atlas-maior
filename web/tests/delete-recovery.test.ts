@@ -326,6 +326,29 @@ describe.each(["item", "set"] as const)("interrupted %s deletion", (kind) => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
+  it("drops a status that arrived after a completed removal changed the tree", async () => {
+    const { api, store, button, step } = await page(kind);
+    const old = await api.status();
+    let release!: () => void;
+    const held = new Promise<void>((ready) => { release = ready; });
+    vi.spyOn(api, "status").mockImplementationOnce(async () => { await held; return old; });
+    const published: number[] = [];
+    store.subscribe((state) => { if (state.status === old) published.push(state.status.scanId!); });
+    const poll = controller.poll();
+    await settle();
+    button.click();
+    await settle();
+    await step(1000);
+    await step(1000);
+    expect(api.scanId).toBe(2);
+    release();
+    await poll;
+    await settle();
+    expect(published).toEqual([]);
+    expect(store.get().status?.scanId).toBe(2);
+    expect(store.get().current?.scanId).toBe(2);
+  });
+
   it("reads a finished result after the connection recovers, without needing to see intermediate progress", async () => {
     const { api, store, state, button, lostPost, step } = await page(kind);
     const post = lostPost();

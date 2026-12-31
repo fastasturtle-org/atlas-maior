@@ -156,6 +156,11 @@ function main(): void {
     else if (store.get().phase === "no-token") clearRoute();
   });
   api.session.addEventListener("abort", () => {
+    if (api.replaced) {
+      // Reconnect as a fresh tab, never repeat the action that discovered the restart.
+      location.reload();
+      return;
+    }
     forgetToken(session);
     clearRoute();
     document.title = "Atlas Maior";

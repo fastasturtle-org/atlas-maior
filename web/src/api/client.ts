@@ -76,6 +76,8 @@ export class ApiClient {
   private readonly tree: string | null;
   private readonly fetchFn: FetchFn;
   private pinnedScan: number | null = null;
+  private scanReads = new AbortController();
+  private instance: string | null = null;
 
   constructor(options: ApiClientOptions) {
     this.token = options.token;
@@ -92,14 +94,22 @@ export class ApiClient {
     return this.lifetime.signal;
   }
 
-  expire(): void {
+  expire(reason?: ApiError): void {
     this.token = "";
     this.pinnedScan = null;
-    this.lifetime.abort();
+    this.lifetime.abort(reason);
+  }
+
+  get replaced(): boolean {
+    return this.session.aborted && this.session.reason?.code === "map_replaced";
   }
 
   pinScan(scanId: number | null): void {
-    if (!this.session.aborted) this.pinnedScan = scanId;
+    if (this.session.aborted || this.pinnedScan === scanId) return;
+    const old = this.scanReads;
+    this.scanReads = new AbortController();
+    this.pinnedScan = scanId;
+    old.abort();
   }
 
   /** The status of a tree that has one (the local tree, a ready host). */
@@ -114,6 +124,14 @@ export class ApiClient {
     const s = await this.request<WireStatus>("GET", "status");
     const build = typeof s.build === "string" && s.build !== "" ? s.build : null;
     if (s.remote && s.remote.state !== "ready") return { wait: true, remote: toRemote(s.remote), build };
+    // A restarted helper can serve the same root, token, build and scan number.
+    // Never let an old page use its node IDs on that helper.
+    if (this.instance && this.instance !== s.map_instance) {
+      const error = new ApiError(409, "map_replaced", "The map session changed.");
+      this.expire(error);
+      throw error;
+    }
+    this.instance = s.map_instance ?? null;
     const readErrors = s.ready && readErrorSample(s.ready.read_errors, s.ready.errors);
     return {
       state: s.state,
@@ -462,24 +480,33 @@ export class ApiClient {
   private async request<T>(method: string, endpoint: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
     this.session.throwIfAborted();
     // This deadline covers one HTTP exchange, never the native dialog or removal.
-    if (endpoint === "delete" || endpoint === "set/delete") signal = AbortSignal.timeout(15_000);
+    const signals = [this.session];
+    if (signal) signals.push(signal);
+    if (method === "GET" && query.scan !== undefined) signals.push(this.scanReads.signal);
+    if (endpoint === "delete" || endpoint === "set/delete") signals.push(AbortSignal.timeout(15_000));
+    else if (method === "GET") signals.push(AbortSignal.timeout(30_000));
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) params.set(key, String(value));
     }
+    const route = routePath(endpoint, this.tree);
+    // Whole-server commands on a remote page address the local broker.
+    if (this.instance && endpoint !== "status" && (!this.tree || route !== endpoint)) {
+      params.set("map_instance", this.instance);
+    }
     const qs = params.toString();
-    const url = `${this.baseUrl}/api/v1/${routePath(endpoint, this.tree)}${qs ? `?${qs}` : ""}`;
+    const url = `${this.baseUrl}/api/v1/${route}${qs ? `?${qs}` : ""}`;
     const init: RequestInit = {
       method, headers: { [TOKEN_HEADER]: this.token }, cache: "no-store",
-      signal: signal ? AbortSignal.any([this.session, signal]) : this.session,
+      signal: signals.length === 1 ? this.session : AbortSignal.any(signals),
     };
     const start = performance.now();
     const response = await this.fetchFn(url, init);
-    this.session.throwIfAborted();
+    init.signal?.throwIfAborted();
     if (response.ok) {
       if (response.status === 204) return undefined as T;
       const text = await response.text();
-      this.session.throwIfAborted();
+      init.signal?.throwIfAborted();
       const got = performance.now();
       const body = (text ? JSON.parse(text) : undefined) as T;
       if (endpoint === "treemap") {
@@ -489,9 +516,10 @@ export class ApiClient {
       return body;
     }
     const error = await toError(response);
-    this.session.throwIfAborted();
+    init.signal?.throwIfAborted();
     // Some views intentionally ignore a failed background request.
     if (isForbidden(error)) this.expire();
+    else if (error.code === "map_replaced") this.expire(error);
     throw error;
   }
 }
@@ -540,6 +568,7 @@ interface WireShape {
 }
 
 interface WireStatus {
+  map_instance?: string;
   state: ScanStatus["state"];
   root_path: string;
   system?: ScanStatus["system"];

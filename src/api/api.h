@@ -22,14 +22,15 @@ inline constexpr std::size_t kMaxQueryBytes = 256;
 // threads when the backend is.
 class Api {
  public:
-  // sources: the SSH hosts; null for a server without them.
+  // The public instance ID is separate from authentication and survives rescans.
   Api(Backend& backend, AccessRules rules, std::span<const Asset> assets,
-      Sources* sources = nullptr)
+      Sources* sources = nullptr, std::string instance = make_token().substr(0, 32))
       : backend_(backend),
         rules_(std::move(rules)),
         assets_(assets),
         build_(build_id(assets)),
-        sources_(sources) {}
+        sources_(sources),
+        instance_(std::move(instance)) {}
 
   [[nodiscard]] Response handle(const Request& request) const;
 
@@ -44,6 +45,7 @@ class Api {
 
  private:
   [[nodiscard]] Response handle_api(const Request& request) const;
+  [[nodiscard]] Response dispatch(const Request& request) const;
   [[nodiscard]] Response handle_static(const Request& request) const;
   [[nodiscard]] Response handle_tree(const Request& request) const;
   [[nodiscard]] Response tree_route(const Request& request, std::string_view id,
@@ -92,6 +94,7 @@ class Api {
   std::span<const Asset> assets_;
   std::string build_;  // of the page files, once
   Sources* sources_;
+  const std::string instance_;
 };
 
 }  // namespace maior::api

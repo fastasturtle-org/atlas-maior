@@ -8,7 +8,7 @@ import { ItemDelete } from "./delete.ts";
 import { SetActions, type NoticeAction } from "./deleteset.ts";
 import { RulesActions } from "./rules.ts";
 import { HostActions } from "./hosts.ts";
-import { hostBusy, type RemoteStatus } from "../api/hosts.ts";
+import { hostBusy, type HostWait, type RemoteStatus } from "../api/hosts.ts";
 import { NO_RULES } from "../api/rules.ts";
 import { SEARCH_LIMIT } from "./search.ts";
 import { createPalette } from "../colors/palette.ts";
@@ -26,11 +26,13 @@ import { nearestDirSlot, openTarget, type TreemapLayout } from "../model/layout.
 import { LABEL_MIN_H, LABEL_MIN_W } from "../render/labels.ts";
 import type { DrawStats } from "../render/renderer.ts";
 import {
+  actionScan,
   anyDeleteRuns,
   colourModes,
   deleteRuns,
   displayedScan,
   initialState,
+  mapActionScan,
   selectedSlot,
   type AppState,
   type Pointer,
@@ -103,6 +105,9 @@ export class Controller {
   /** SSH hosts: open one, go to one and back, close, connect again. */
   readonly hosts: HostActions;
   private readonly nodes: NodeCache;
+  // A local operation can replace the tree while a status request is in flight.
+  // Only the owner of the current pin can publish that response.
+  private pinVersion = 0;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private polling = false;
   private pollAgain = false;
@@ -163,7 +168,7 @@ export class Controller {
     this.itemDelete = new ItemDelete(api, store, {
       handleError: (e) => this.handleError(e),
       poll: () => this.poll(),
-      openTree: (scanId) => this.openTree(scanId),
+      openTree: (source, result) => this.openTree(source, result),
       select: (id) => this.select(id),
       closeMenu: () => this.closeMenu(),
       node: (id) => this.nodes.get(id),
@@ -178,7 +183,7 @@ export class Controller {
       node: (id) => this.nodes.get(id),
       handleError: (e) => this.handleError(e),
       poll: () => this.poll(),
-      openTree: async (scanId) => void (await this.openTree(scanId)),
+      openTree: (source, result) => this.openTree(source, result),
       showSheet: (sheet) => this.showSheet(sheet),
       showReviewFolder: (id, path, scanId, revision) => this.goToPlace(id, path, { scanId, revision }),
       clearSelection: () => this.select(null),
@@ -326,32 +331,40 @@ export class Controller {
   }
 
   private async fetchStatus(): Promise<ScanStatus | null> {
+    const version = this.pinVersion;
+    const current = () => {
+      if (this.stopped) return false;
+      if (version === this.pinVersion) return true;
+      this.pollAgain = true;
+      return false;
+    };
+    let answer: ScanStatus | HostWait;
     try {
       await this.ensureGroups();
-      const answer = this.store.get().tree === null ? await this.api.status() : await this.api.treeStatus();
-      if (this.stopped) return null;
-      if ("wait" in answer) {
-        this.build?.see(answer.build);
-        this.hostWaits(answer.remote);
-        return null;
-      }
-      const status = answer;
-      this.store.update({ status, error: null, remote: status.remote ?? null });
-      this.build?.see(status.build);
-      this.itemDelete.resume(status);
-      this.set.see(status);
-      this.rules.see(status);
-      void this.syncShape();
-      void this.syncLive();
-      if (status.rules) this.refreshMapNames();
-      return status;
+      answer = this.store.get().tree === null ? await this.api.status() : await this.api.treeStatus();
     } catch (e) {
+      if (!current()) return null;
       if (isForbidden(e)) this.api.expire();
       else if (e instanceof ApiError && e.code === "no_tree") this.hostWaits(null);
       else if (e instanceof ApiError && isRemoteDown(e) && this.store.get().remote) this.hostWaits(droppedRemote(this.store.get().remote!, e));
       else this.store.update({ error: NO_CONNECTION });
       return null;
     }
+    if (!current()) return null;
+    this.build?.see(answer.build);
+    if ("wait" in answer) {
+      this.hostWaits(answer.remote);
+      return null;
+    }
+    this.pinScan(answer.scanId);
+    this.store.update({ status: answer, error: null, remote: answer.remote ?? null });
+    this.itemDelete.resume(answer);
+    this.set.see(answer);
+    this.rules.see(answer);
+    void this.syncShape();
+    void this.syncLive();
+    if (answer.rules) this.refreshMapNames();
+    return answer;
   }
 
   /**
@@ -383,38 +396,35 @@ export class Controller {
   }
 
   private async applyStatus(status: ScanStatus): Promise<void> {
+    if (this.stopped || status.scanId !== this.api.scanId) return;
     if (status.scanId === null) {
-      this.pinScan(null);
       this.store.update({ phase: "waiting", current: null, layout: null, children: null, hover: null,
         selection: null, selectionInfo: null, trail: null });
       return;
     }
     const state = this.store.get();
     // Pinning starts a load. Only showing the new folder and its rows finishes it.
-    if (status.scanId === this.api.scanId && state.current?.scanId === status.scanId) {
+    if (state.current?.scanId === status.scanId) {
       if (state.layout && state.layout.scanId !== status.scanId) await this.loadTreemap();
       else if (staleSetMap(state)) await this.syncSetMap();
       return;
     }
-    // An answer sent before a delete gave a newer tree: the page shows that tree already.
-    if (this.api.scanId !== null && status.scanId < this.api.scanId) return;
     await this.openScan(status);
   }
 
   /** While the old frame is visible, no action may resolve its IDs against the new tree. */
   private actionScan(): number | null {
-    const state = this.store.get();
-    const scan = displayedScan(state);
-    return !this.stopped && state.phase === "ready" && scan === this.api.scanId ? scan : null;
+    return this.stopped ? null : actionScan(this.store.get(), this.api.scanId);
   }
 
   /** A current review list can still have an outdated map beside it. */
   private mapActionScan(): number | null {
-    return staleSetMap(this.store.get()) ? null : this.actionScan();
+    return this.stopped ? null : mapActionScan(this.store.get(), this.api.scanId);
   }
 
   private pinScan(scanId: number | null): void {
     if (this.api.scanId === scanId) return;
+    ++this.pinVersion;
     this.api.pinScan(scanId);
     this.nodes.setScan(scanId);
     if (!this.store.get().current) return;
@@ -427,6 +437,9 @@ export class Controller {
     this.childrenAbort?.abort();
     this.treemapAbort = this.childrenAbort = null;
     this.dropSetMapRequest();
+    this.setMaps.clear();
+    this.diskLayout = null;
+    this.clickedLayout = null;
     this.store.update({ menu: null, commandsOpen: false, driveReview: null, whatIsOpen: false,
       hover: null, hoverInfo: null, placeRules: null, layoutLoading: false });
   }
@@ -435,7 +448,6 @@ export class Controller {
   private async openScan(status: ScanStatus): Promise<void> {
     const current = this.store.get().current;
     const before = current?.path ?? pathFromHash(this.history.hash()) ?? status.rootPath;
-    this.pinScan(status.scanId);
     const node = await this.resolveNearest(before, status.rootPath, !current);
     if (this.stopped || node.scanId !== this.api.scanId) return;
     this.store.update({ phase: "ready" });
@@ -1325,9 +1337,13 @@ export class Controller {
   }
 
   /** Pins a new tree and shows it at the folder shown before, or the nearest one left; false when that failed. */
-  private async openTree(scanId: number): Promise<boolean> {
-    const status = this.store.get().status;
-    if (!status) return false;
+  private async openTree(source: number | null, scanId: number): Promise<boolean> {
+    const { status, current } = this.store.get();
+    if (this.stopped || !status || source === null) return false;
+    // The result may already be visible or another rescan may have overtaken it.
+    // Scan IDs only support equality; an old outcome must not replace another tree.
+    if (this.api.scanId === scanId) return current?.scanId === scanId;
+    if (this.api.scanId !== source) return false;
     try {
       this.pinScan(scanId);
       const before = this.store.get().current?.path ?? status.rootPath;
@@ -1519,14 +1535,23 @@ export class Controller {
   async goToFound(item: SearchItem, scanId: number | null): Promise<void> {
     const scan = this.actionScan();
     if (scan === null) return;
+    const intent = this.intent;
+    const before = this.store.get();
+    const active = () => {
+      const state = this.store.get();
+      return this.actionScan() === scan && this.intent === intent && state.current === before.current &&
+        state.selection === before.selection && !state.commandsOpen && !state.homeOpen;
+    };
     try {
       const node = scanId === this.api.scanId ? await this.nodes.get(item.id) : await this.api.resolve(itemPath(item));
-      if (node.scanId !== scan || this.actionScan() !== scan) return;
+      if (node.scanId !== scan || !active()) return;
       const folder = node.kind === Kind.Dir ? node : await this.nodes.get(node.ancestors.at(-1)?.id ?? 0);
-      if (folder.scanId !== scan || this.actionScan() !== scan) return;
-      if (folder.id !== this.store.get().current?.id) await this.travel(async () => folder);
-      if (folder !== node && this.actionScan() === scan) this.select(node.id);
+      if (folder.scanId !== scan || !active()) return;
+      if (folder.id !== before.current?.id) {
+        await this.travel(async () => folder, { keep: folder === node ? null : node.id });
+      } else if (folder !== node) this.select(node.id);
     } catch (e) {
+      if (!active()) return;
       if (isNotFound(e)) this.notify("That item is not in the last scan any more.");
       else this.handleError(e);
     }

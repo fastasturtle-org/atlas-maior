@@ -1,8 +1,7 @@
 import type { ApiClient } from "../api/client.ts";
 import { errorText, isForbidden, NotReadyError, StaleScanError } from "../api/errors.ts";
 import type { DeleteProgress, NodeInfo, ScanStatus } from "../api/types.ts";
-import { staleSetMap } from "../model/setsheet.ts";
-import { deleteRuns, displayedScan, removalPending, type AppState, type Deletion } from "../state/app-state.ts";
+import { deleteRuns, mapActionScan, removalPending, type AppState, type Deletion } from "../state/app-state.ts";
 import { ITEM_ATTEMPT_KEY, type TabStorage } from "../state/location.ts";
 import type { Store } from "../state/store.ts";
 import { deletionReport } from "../views/deletelog.ts";
@@ -16,7 +15,7 @@ export interface DeleteHost {
   handleError(e: unknown): void;
   poll(): Promise<void>;
   /** Shows a new tree at the folder shown before (or the nearest one left); false when that failed. */
-  openTree(scanId: number): Promise<boolean>;
+  openTree(source: number | null, scanId: number): Promise<boolean>;
   select(id: number | null): void;
   closeMenu(): void;
   /** The details of a node, from the cache of the page. */
@@ -112,8 +111,8 @@ export class ItemDelete {
     const state = this.store.get();
     // Every way to start a delete while one runs (a key, a menu, a sign, a command) gets one notice.
     if (state.status?.deleteEnabled && removalPending(state)) return this.host.notify(WAIT_DELETE_TEXT);
-    const scan = displayedScan(this.store.get());
-    if (id === null || scan === null || scan !== this.api.scanId || !this.idle()) return;
+    const scan = mapActionScan(state, this.api.scanId);
+    if (id === null || scan === null || !this.idle()) return;
     let info: NodeInfo;
     try {
       info = await this.known(id);
@@ -121,7 +120,7 @@ export class ItemDelete {
       return this.host.handleError(e);
     }
     // The scan root is never deleted; a delete that started meanwhile goes first.
-    if (info.id !== id || info.scanId !== scan || displayedScan(this.store.get()) !== scan || this.api.scanId !== scan ||
+    if (info.id !== id || info.scanId !== scan || mapActionScan(this.store.get(), this.api.scanId) !== scan ||
         !info.deletable || info.ancestors.length === 0 || !this.idle()) return;
     this.host.dropNotice();
     const base = { name: info.name, path: info.path, progress: null, message: null };
@@ -156,7 +155,7 @@ export class ItemDelete {
 
   private idle(): boolean {
     const state = this.store.get();
-    return !this.stopped && state.phase === "ready" && !!state.status?.deleteEnabled && !removalPending(state) && !staleSetMap(state);
+    return !this.stopped && !!state.status?.deleteEnabled && !removalPending(state);
   }
 
   /** The details the page has already (the selection, the shown folder), else from the cache. */
@@ -204,7 +203,7 @@ export class ItemDelete {
     this.store.update({ deletion: { ...deletion, phase: "removing", progress } });
     const result = progress.result;
     // A reloaded page may still be opening its initial folder. Let the status poll refresh that map.
-    if (!this.recovering && result && (this.api.scanId ?? 0) <= result.scanId && (await this.host.openTree(result.scanId)) &&
+    if (!this.recovering && result && (await this.host.openTree(progress.scanId, result.scanId)) &&
         !this.stopped && this.api.scanId === result.scanId && result.parentId !== this.store.get().current?.id) {
       this.host.select(result.parentId);
     }

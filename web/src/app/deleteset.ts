@@ -6,11 +6,10 @@ import { formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { currentDriveReview, driveReviewTarget, reviewableDriveFolder } from "../model/drivereview.ts";
 import { nativePath } from "../model/platform.ts";
-import { staleSetMap } from "../model/setsheet.ts";
 import { placeState, setMove } from "../model/setstate.ts";
 import { deletionReport } from "../views/deletelog.ts";
 import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
-import { canDeleteSet, deleteRuns, displayedScan, removalPending, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
+import { actionScan, canDeleteSet, deleteRuns, displayedScan, mapActionScan, removalPending, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
 
@@ -46,7 +45,7 @@ export interface SetHost {
   /** Asks for the status now. */
   poll(): Promise<void>;
   /** Shows a new tree at the folder shown before (or the nearest one left). */
-  openTree(scanId: number): Promise<void>;
+  openTree(source: number | null, scanId: number): Promise<boolean>;
   showSheet(sheet: "disk" | "set"): void;
   showReviewFolder(id: number, path: string, scanId: number, revision: number): Promise<void>;
   clearSelection(): void;
@@ -99,7 +98,7 @@ export class SetActions {
 
   /** Fetches the set; with check (sheet II) the server also looks at each place on disk. */
   refresh(check = this.store.get().sheet === "set"): Promise<void> {
-    const scan = this.store.get().status?.scanId ?? null;
+    const scan = this.api.scanId;
     // Review needs an on-disk check. A read started on Disk may only supply
     // cached values, even when both reads name the same scan and revision.
     const pending = this.asking;
@@ -111,6 +110,7 @@ export class SetActions {
       .then(
         (view) => {
           if (this.stopped || this.asking?.done !== done) return;
+          if (scan !== this.api.scanId || view.scanId !== scan) return;
           // A mark can finish while a read of the previous revision is still in flight.
           if (this.revision !== null && view.revision < this.revision) return;
           this.seen(view.revision);
@@ -135,15 +135,15 @@ export class SetActions {
    */
   toggle(id: number | null, scan = displayedScan(this.store.get())): Promise<void> {
     const state = this.store.get();
-    if (id === null || id < 0 || scan === null || scan !== this.api.scanId || state.driveReview || staleSetMap(state) || !this.open()) return Promise.resolve();
+    if (id === null || id < 0 || scan === null || scan !== mapActionScan(state, this.api.scanId) || state.driveReview || !this.open()) return Promise.resolve();
     return this.pending(() => this.togglePlace(id));
   }
 
   reviewDriveFolder(id: number): void {
     const state = this.store.get();
     const review = driveReviewTarget(state);
-    if (this.stopped || state.driveReview || !review || review.id !== id || review.scanId !== this.api.scanId ||
-        displayedScan(state) !== review.scanId) return;
+    if (this.stopped || state.driveReview || !review || review.id !== id ||
+        mapActionScan(state, this.api.scanId) !== review.scanId) return;
     this.store.update({ driveReview: review });
   }
 
@@ -155,7 +155,7 @@ export class SetActions {
     const state = this.store.get();
     if (state.driveReview !== review) return;
     this.dismissDriveReview();
-    if (this.stopped || !state.selectionInfo || review.scanId !== this.api.scanId || displayedScan(state) !== review.scanId ||
+    if (this.stopped || !state.selectionInfo || mapActionScan(state, this.api.scanId) !== review.scanId ||
         !currentDriveReview(this.store.get(), review)) return;
     const node = state.selectionInfo;
     await this.pending(() => this.add(node, state,
@@ -183,7 +183,7 @@ export class SetActions {
     } catch (e) {
       return this.refused(e);
     }
-    if (!this.open()) return;
+    if (!this.open() || mapActionScan(this.store.get(), this.api.scanId) === null) return;
     if (node.id !== id || node.scanId !== set.scanId || set.scanId !== this.api.scanId) return this.refresh();
     const name = safeText(node.name);
     const move = setMove(placeState(set, node.path));
@@ -319,8 +319,8 @@ export class SetActions {
   private open(tell = true): boolean {
     const state = this.store.get();
     if (this.stopped || state.phase !== "ready" || !state.status) return false;
-    const scan = displayedScan(state);
-    if (scan === null || scan !== this.api.scanId || (state.deleteSet && state.deleteSet.scanId !== scan)) return false;
+    const scan = actionScan(state, this.api.scanId);
+    if (scan === null || (state.deleteSet && state.deleteSet.scanId !== scan)) return false;
     if (!canReview(state.status)) {
       if (tell && !this.offTold) {
         this.offTold = true;
@@ -382,7 +382,7 @@ export class SetActions {
     this.store.update({ setDeletion: { phase: "asking", progress: null, message: null }, deletionReport: null });
     const attempt = newDeleteAttempt();
     try {
-      if (deleteSet.scanId === null || deleteSet.scanId !== displayedScan(this.store.get()) || deleteSet.scanId !== this.api.scanId) {
+      if (deleteSet.scanId === null || deleteSet.scanId !== mapActionScan(this.store.get(), this.api.scanId)) {
         throw new StaleScanError(status.scanId);
       }
       await this.api.deleteTheSet(deleteSet.scanId, deleteSet.revision, attempt);
@@ -429,7 +429,7 @@ export class SetActions {
         // review open for anything the owner still needs to read or retry.
         if (progress.result && progress.errors === 0 && progress.members.length > 0 &&
             progress.members.every((m) => m.state === "removed")) this.host.showSheet("disk");
-        if (progress.result && (this.api.scanId ?? 0) < progress.result.scanId) await this.host.openTree(progress.result.scanId);
+        if (progress.result) await this.host.openTree(progress.scanId, progress.result.scanId);
         if (this.stopped) return;
         next("done", { deletionReport: deletionReport(progress) });
         this.tellResult();
