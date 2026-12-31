@@ -27,8 +27,29 @@ export function readToken(url: URL): string | null {
 
 const TOKEN_KEY = "maior.token";
 export const ITEM_ATTEMPT_KEY = "maior.itemAttempt";
+const INTERRUPTED_KEY = "maior.interrupted";
 
 export type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** A replacement helper has no history for our last request. Carry only a warning across the reload. */
+export function rememberInterruption(storage?: TabStorage): void {
+  try {
+    storage?.setItem(INTERRUPTED_KEY, "1");
+    storage?.removeItem(ITEM_ATTEMPT_KEY);
+  } catch {
+    // The tab may have disabled storage.
+  }
+}
+
+export function takeInterruption(storage?: TabStorage): boolean {
+  try {
+    if (storage?.getItem(INTERRUPTED_KEY) !== "1") return false;
+    storage.removeItem(INTERRUPTED_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The token of this tab: from the address if it has one (it replaces the
@@ -40,6 +61,7 @@ export function loadToken(url: URL, storage: TabStorage): string | null {
   try {
     if (fromUrl && fromUrl !== storage.getItem(TOKEN_KEY)) {
       storage.removeItem(ITEM_ATTEMPT_KEY);
+      storage.removeItem(INTERRUPTED_KEY);
       storage.setItem(TOKEN_KEY, fromUrl);
     }
     return fromUrl ?? storage.getItem(TOKEN_KEY);
@@ -52,6 +74,7 @@ export function forgetToken(storage: TabStorage): void {
   try {
     storage.removeItem(TOKEN_KEY);
     storage.removeItem(ITEM_ATTEMPT_KEY);
+    storage.removeItem(INTERRUPTED_KEY);
   } catch {
     // Storage that is not available holds no token.
   }

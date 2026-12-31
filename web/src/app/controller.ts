@@ -42,7 +42,7 @@ import {
   type Viewport,
 } from "../state/app-state.ts";
 import { DEFAULT_INPUTS, type Scheme, type ThemeChoice, type ThemeInputs } from "../theme/inputs.ts";
-import { hashFor, parentPath, pathFromHash, sheetFromHash, withSheet, type TabStorage } from "../state/location.ts";
+import { hashFor, parentPath, pathFromHash, rememberInterruption, sheetFromHash, takeInterruption, withSheet, type TabStorage } from "../state/location.ts";
 import { changed, type Store } from "../state/store.ts";
 import { safeText } from "../format/names.ts";
 
@@ -160,7 +160,7 @@ export class Controller {
     private readonly build?: BuildWatch,
     /** Loads the page again on another tree (a host id, null: this computer), or on the same tree. */
     private readonly go: (tree: string | null) => void = () => undefined,
-    session?: TabStorage,
+    private readonly session?: TabStorage,
   ) {
     this.nodes = new NodeCache((id, signal) => this.api.node(id, signal));
     api.session.addEventListener("abort", () => this.denyAccess(), { once: true });
@@ -277,7 +277,19 @@ export class Controller {
   }
 
   start(): Promise<void> {
+    if (takeInterruption(this.session)) {
+      this.store.update({ deletionReport: {
+        outcome: "Deletion status unknown. The connection changed. Rescan and review before trying again.",
+        logFailed: false, interrupted: true,
+      } });
+    }
     return this.poll();
+  }
+
+  private rememberPendingRemoval(): void {
+    const state = this.store.get();
+    if (anyDeleteRuns(state) || state.deletion?.phase === "unknown" || state.setDeletion?.phase === "unknown" ||
+        state.deletionReport?.interrupted) rememberInterruption(this.session);
   }
 
   stop(): void {
@@ -376,6 +388,7 @@ export class Controller {
     if (state.tree === null) return;
     this.waitDelay = remote && hostBusy(remote.state) ? this.timing.pollWaitingMs : this.timing.pollIdleMs;
     if (state.status !== null) {
+      this.rememberPendingRemoval();
       this.stop();
       this.go(state.tree);
       return;
@@ -514,6 +527,7 @@ export class Controller {
     } = {},
   ): Promise<void> {
     if (this.stopped || (mode === "push" && this.actionScan() === null)) return;
+    this.itemDelete.cancelPreparation();
     const my = ++this.intent;
     this.pendingMenuKey = null;
     const from = this.heading ?? Promise.resolve(this.destination());
@@ -709,7 +723,7 @@ export class Controller {
       menu: null,
       children: { dirId: page.id, total: page.total, items, loading: false },
       placeBreakdown: keptKnown?.done ? keptKnown.value : null,
-      sheetBreakdown: known.done ? known.value : sheet?.id === node.id ? sheet : null,
+      sheetBreakdown: known.done ? known.value : sheet?.id === node.id && sheet.scanId === node.scanId ? sheet : null,
     });
     if (keep !== null && !kept) this.select(keep);
     this.refreshMapNames();
@@ -1108,17 +1122,7 @@ export class Controller {
     const target = keyTarget(state);
     if (!target || state.status?.deleteEnabled !== true) return;
     if (anyDeleteRuns(state)) return this.notify(WAIT_DELETE_TEXT);
-    const info = target.info ?? (await this.nodes.get(target.id).catch(() => null));
-    const now = this.store.get();
-    if (!info || info.scanId !== scan || scan !== this.mapActionScan() ||
-        info.ancestors.length === 0 || anyDeleteRuns(now) || now.status?.deleteEnabled !== true) return;
-    if (!info.deletable) {
-      // The selection and the shown folder say nothing, as before; the place block shows no Delete now for them.
-      if (target.from !== "pointer") return;
-      this.notify(`${safeText(info.name)} cannot be deleted${info.protected ? `: ${safeText(info.protected)}` : ""}.`);
-      return;
-    }
-    await this.itemDelete.start(info.id);
+    await this.itemDelete.start(target.id, target.from === "pointer");
   }
 
   /** The details of a node (cached for the scan). */
@@ -1140,6 +1144,7 @@ export class Controller {
     let pending = this.breakdowns.get(key);
     if (!pending) {
       pending = this.api.breakdown(id).catch((e: unknown) => {
+        if (this.breakdowns.get(key) !== pending) return null;
         this.breakdowns.delete(key);
         if (isForbidden(e) || e instanceof StaleScanError || e instanceof NotReadyError) this.handleError(e);
         return null;
@@ -1285,16 +1290,9 @@ export class Controller {
    * details: a row the server may not delete says so.
    */
   async deleteListRow(id: number): Promise<void> {
-    const scan = this.actionScan();
-    if (scan === null) return;
+    if (this.store.get().homeOpen || this.actionScan() === null) return;
     this.select(id);
-    const info = await this.nodes.get(id).catch(() => null);
-    if (!info || info.id !== id || info.scanId !== scan || this.actionScan() !== scan) return;
-    if (!info.deletable && this.store.get().status?.deleteEnabled) {
-      this.notify(`${safeText(info.name)} cannot be deleted${info.protected ? `: ${safeText(info.protected)}` : ""}.`);
-      return;
-    }
-    return this.itemDelete.start(id);
+    return this.itemDelete.start(id, true);
   }
 
   /** The set toggle of a row; the menu stays and its signs follow. */
@@ -1714,6 +1712,7 @@ export class Controller {
 
   /** The server does not take the token: stop and ask for the address with a valid one. */
   private denyAccess(): void {
+    if (this.api.replaced) this.rememberPendingRemoval();
     this.stop();
     ++this.intent;
     this.landed = ++this.navigation;

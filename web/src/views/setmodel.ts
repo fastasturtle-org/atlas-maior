@@ -331,5 +331,6 @@ export function deleteOutcome(d: SetDeletion | null, root = "", scanning = false
 
 /** A finished delete as a short key, so that a result that was put away stays away after a reload. */
 export function outcomeKey(p: SetDeleteProgress): string {
+  if (p.attempt !== undefined) return "attempt/" + p.attempt;
   return `${p.scanId}/${p.elapsedMs}/${p.total.files}/${p.removed.files}`;
 }

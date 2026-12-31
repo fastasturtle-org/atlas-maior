@@ -353,7 +353,8 @@ export class SetActions {
       this.store.update({ setDeletion: { phase: progress.state, progress, message: null } });
       return this.follow(progress.attempt, progress.scanId);
     }
-    if ((progress.state === "done" || progress.state === "failed") && !wasPutAway(outcomeKey(progress))) {
+    if (!this.store.get().deletionReport?.interrupted &&
+        (progress.state === "done" || progress.state === "failed") && !wasPutAway(outcomeKey(progress))) {
       const revision = this.store.get().deleteSet?.revision ?? null;
       this.store.update({
         setDeletion: { phase: progress.state, progress, message: null, revision },

@@ -77,7 +77,8 @@ export class ApiClient {
   private readonly fetchFn: FetchFn;
   private pinnedScan: number | null = null;
   private scanReads = new AbortController();
-  private instance: string | null = null;
+  // Undefined before the first full status. Null identifies a legacy helper.
+  private instance: string | null | undefined;
 
   constructor(options: ApiClientOptions) {
     this.token = options.token;
@@ -126,12 +127,13 @@ export class ApiClient {
     if (s.remote && s.remote.state !== "ready") return { wait: true, remote: toRemote(s.remote), build };
     // A restarted helper can serve the same root, token, build and scan number.
     // Never let an old page use its node IDs on that helper.
-    if (this.instance && this.instance !== s.map_instance) {
+    const instance = s.map_instance ?? null;
+    if (this.instance !== undefined && this.instance !== instance) {
       const error = new ApiError(409, "map_replaced", "The map session changed.");
       this.expire(error);
       throw error;
     }
-    this.instance = s.map_instance ?? null;
+    this.instance = instance;
     const readErrors = s.ready && readErrorSample(s.ready.read_errors, s.ready.errors);
     return {
       state: s.state,
@@ -368,8 +370,7 @@ export class ApiClient {
 
   /** Asks the server to delete a node of the pinned scan. The server confirms in a system dialog; follow it with deleteProgress. */
   async deleteItem(id: number, attempt?: number): Promise<void> {
-    if (this.pinnedScan === null) throw new ApiError(503, "not_ready", "The first scan is not done yet.");
-    await this.request("POST", "delete", { id, scan: this.pinnedScan, attempt });
+    await this.request("POST", "delete", this.pinned({ id, attempt }));
   }
 
   async deleteProgress(): Promise<DeleteProgress> {
@@ -469,6 +470,7 @@ export class ApiClient {
   }
 
   private pinned(query: Query): Query {
+    this.session.throwIfAborted();
     if (this.pinnedScan === null) throw new ApiError(503, "not_ready", "The first scan is not done yet.");
     return { ...query, scan: this.pinnedScan };
   }

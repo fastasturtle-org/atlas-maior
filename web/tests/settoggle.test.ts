@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockNode } from "../mock/tree.ts";
+import { ApiError } from "../src/api/errors.ts";
 import type { SetMember, SetView } from "../src/api/set.ts";
 import { Kind } from "../src/api/types.ts";
 import { Controller, DEFAULT_TIMING, type HashHistory } from "../src/app/controller.ts";
@@ -373,10 +374,10 @@ describe("the one toggle on the page", () => {
     const { a, api, c, store, body } = p;
     await c.navigateTo(store.get().layout!.rootId);
     await settle();
-    const start = vi.spyOn(c.itemDelete, "start").mockResolvedValue();
+    const start = vi.spyOn(api, "deleteItem").mockRejectedValue(new ApiError(400, "refused", "Not allowed"));
     body.querySelector<HTMLButtonElement>(`#list li[data-id="${a.id}"] .sign-delete`)!.click();
     await settle();
-    expect(start).toHaveBeenCalledWith(a.id);
+    expect(start).toHaveBeenCalledWith(a.id, expect.any(Number));
     expect(store.get().selection).toBe(a.id);
     const other = p.server.currentTree!.root.children.find((x) => x.id !== a.id)!;
     const real = Object.getPrototypeOf(api).node;

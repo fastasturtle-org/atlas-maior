@@ -1,9 +1,10 @@
 import type { ApiClient } from "../api/client.ts";
 import { errorText, isForbidden, NotReadyError, StaleScanError } from "../api/errors.ts";
 import type { DeleteProgress, NodeInfo, ScanStatus } from "../api/types.ts";
+import { safeText } from "../format/names.ts";
 import { deleteRuns, mapActionScan, removalPending, type AppState, type Deletion } from "../state/app-state.ts";
 import { ITEM_ATTEMPT_KEY, type TabStorage } from "../state/location.ts";
-import type { Store } from "../state/store.ts";
+import { changed, type Store } from "../state/store.ts";
 import { deletionReport } from "../views/deletelog.ts";
 import { deleteTarget } from "../views/placemodel.ts";
 import { WAIT_DELETE_TEXT } from "../views/setmodel.ts";
@@ -45,6 +46,7 @@ export class ItemDelete {
   private checked = false;
   private recovering = false;
   private saved: string | null = null;
+  private preparing: symbol | null = null;
 
   constructor(
     private readonly api: ApiClient,
@@ -54,6 +56,10 @@ export class ItemDelete {
   ) {
     api.session.addEventListener("abort", () => this.forget(), { once: true });
     store.subscribe((state, prev) => {
+      // Hover can move after a key press. Selection, navigation and leaving the map cancel a pending lookup.
+      if (this.preparing !== null && (state.status?.scanId !== prev.status?.scanId ||
+          changed(state, prev, "tree", "phase", "sheet", "selection", "aggregate", "current", "homeOpen", "switchingRoot") ||
+          removalPending(state))) this.cancelPreparation();
       if ((prev.deletionReport && !state.deletionReport) || state.setDeletion?.phase === "asking") this.forget();
     });
   }
@@ -106,22 +112,40 @@ export class ItemDelete {
     this.watch.stop();
   }
 
-  async start(id: number | null = deleteTarget(this.store.get())?.id ?? null): Promise<void> {
+  /** Only a request that has not yet been sent can be cancelled here. */
+  cancelPreparation(): void {
+    this.preparing = null;
+  }
+
+  async start(id: number | null = deleteTarget(this.store.get())?.id ?? null, explain = false): Promise<void> {
+    this.cancelPreparation();
     this.host.closeMenu();
     const state = this.store.get();
     // Every way to start a delete while one runs (a key, a menu, a sign, a command) gets one notice.
     if (state.status?.deleteEnabled && removalPending(state)) return this.host.notify(WAIT_DELETE_TEXT);
     const scan = mapActionScan(state, this.api.scanId);
     if (id === null || scan === null || !this.idle()) return;
+    const intent = Symbol();
+    this.preparing = intent;
     let info: NodeInfo;
     try {
       info = await this.known(id);
     } catch (e) {
-      return this.host.handleError(e);
+      if (this.preparing === intent) {
+        this.cancelPreparation();
+        this.host.handleError(e);
+      }
+      return;
     }
+    if (this.preparing !== intent) return;
+    this.cancelPreparation();
     // The scan root is never deleted; a delete that started meanwhile goes first.
     if (info.id !== id || info.scanId !== scan || mapActionScan(this.store.get(), this.api.scanId) !== scan ||
-        !info.deletable || info.ancestors.length === 0 || !this.idle()) return;
+        info.ancestors.length === 0 || !this.idle()) return;
+    if (!info.deletable) {
+      if (explain) this.host.notify(`${safeText(info.name)} cannot be deleted${info.protected ? `: ${safeText(info.protected)}` : ""}.`);
+      return;
+    }
     this.host.dropNotice();
     const base = { name: info.name, path: info.path, progress: null, message: null };
     this.recovering = false;
@@ -155,7 +179,7 @@ export class ItemDelete {
 
   private idle(): boolean {
     const state = this.store.get();
-    return !this.stopped && !!state.status?.deleteEnabled && !removalPending(state);
+    return !this.stopped && !state.homeOpen && !!state.status?.deleteEnabled && !removalPending(state);
   }
 
   /** The details the page has already (the selection, the shown folder), else from the cache. */

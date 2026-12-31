@@ -12,7 +12,7 @@ import { commandList } from "../src/views/commands.ts";
 import { diskModel, diskSplit } from "../src/views/placemodel.ts";
 import { runAction } from "../src/views/keys.ts";
 import { setListModel } from "../src/views/setlistmodel.ts";
-import { causeLine, errorCauses, reviewPhase, setTarget, setToggleModel, WAIT_TEXT } from "../src/views/setmodel.ts";
+import { causeLine, errorCauses, outcomeKey, reviewPhase, setTarget, setToggleModel, WAIT_TEXT } from "../src/views/setmodel.ts";
 import { sampleLayout } from "./helpers.ts";
 
 function member(partial: Partial<SetMember> & { id: number | null }): SetMember {
@@ -437,6 +437,12 @@ describe("the review", () => {
     rescan: false,
     elapsedMs: 10,
     ...partial,
+  });
+
+  it("does not dismiss a new attempt with the same duration, count and scan", () => {
+    const failed = progress({ state: "failed" });
+    expect(outcomeKey({ ...failed, attempt: 9 })).not.toBe(outcomeKey({ ...failed, attempt: 10 }));
+    expect(outcomeKey(failed)).toBe("1/10/20/5");
   });
 
   it("names the dialog, the progress and the result", () => {

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateTree } from "../mock/tree.ts";
-import { Controller, DEFAULT_TIMING } from "../src/app/controller.ts";
+import { BREAKDOWN_WAIT_MS, Controller, DEFAULT_TIMING } from "../src/app/controller.ts";
 import { displayedScan, initialState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountChildList } from "../src/views/childlist.ts";
 import { bindKeys } from "../src/views/keys.ts";
+import { keyRows } from "../src/views/legend.ts";
 import { mountMenu } from "../src/views/menu.ts";
 import { mountPlace } from "../src/views/place.ts";
 import { mountSetList } from "../src/views/setlist.ts";
@@ -36,7 +37,7 @@ const newPath = folder + "/Images";
 async function page({ marked = false, select = true, review = false } = {}) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   // Unlike the default fixture, these two scans assign the same ID to different paths.
-  const { api, server } = makeServer({
+  const { api, server, clock } = makeServer({
     makeTree: (n) => generateTree({
       rootPath: ROOT, nodes: 8, seed: 1,
       sample: { Shared: { [n === 1 ? "Documents" : "Images"]: { "sample.txt": 16384 }, "readme.txt": 8192 } },
@@ -102,10 +103,99 @@ async function page({ marked = false, select = true, review = false } = {}) {
     await settle();
     untouched();
   };
-  return { api, server, store, id, key, button, list, clipboard, untouched, tryOldActions };
+  return { api, server, clock, store, id, key, button, list, clipboard, untouched, tryOldActions };
 }
 
 describe("item actions while a new scan replaces the map", () => {
+  it("keeps shares blank until the folder breakdown belongs to the new scan", async () => {
+    const t = await page({ select: false });
+    const previous = t.store.get().sheetBreakdown!;
+    expect(previous.scanId).toBe(1);
+    const hold = gate();
+    const read = t.api.breakdown.bind(t.api);
+    vi.spyOn(t.api, "breakdown").mockImplementation(async (id) => {
+      await hold.wait;
+      return read(id);
+    });
+    await t.api.rescan();
+    t.server.finishScan();
+    const pending = controller.poll();
+    await settle();
+    await vi.advanceTimersByTimeAsync(BREAKDOWN_WAIT_MS + 1);
+    await pending;
+    const state = t.store.get();
+    expect(state.current).toMatchObject({ scanId: 2, id: previous.id });
+    expect(state.sheetBreakdown).toBeNull();
+    expect(keyRows({ ...state, sheetBreakdown: previous }, "age").every((r) => !r.share)).toBe(true);
+    hold.release();
+    await settle();
+    expect(t.store.get().sheetBreakdown?.scanId).toBe(2);
+  });
+
+  it.each(["selection", "Home", "sheet", "folder"] as const)("abandons a pending row deletion after changing %s and returning", async (change) => {
+    const t = await page({ select: false });
+    const hold = gate();
+    const read = t.api.node.bind(t.api);
+    vi.spyOn(t.api, "node").mockImplementation(async (id, signal) => {
+      if (id === t.id) await hold.wait;
+      return read(id, signal);
+    });
+    const pending = controller.deleteListRow(t.id);
+    expect(t.store.get().selection).toBe(t.id);
+    if (change === "selection") {
+      controller.select(null);
+      controller.select(t.id);
+    } else if (change === "folder") {
+      await controller.navigateTo(0);
+    } else {
+      if (change === "Home") controller.showHome();
+      else controller.showSheet("set");
+      controller.showSheet("disk");
+    }
+    hold.release();
+    await pending;
+    await settle();
+    t.untouched();
+  });
+
+  it("never revives the previous row's request when the newer dialog was cancelled", async () => {
+    const t = await page({ select: false });
+    const other = t.server.currentTree!.byPath.get(folder + "/readme.txt")!.id;
+    const hold = gate();
+    const read = t.api.node.bind(t.api);
+    vi.spyOn(t.api, "node").mockImplementation(async (id, signal) => {
+      if (id === t.id) await hold.wait;
+      return read(id, signal);
+    });
+    const late = controller.deleteListRow(t.id);
+    await controller.deleteListRow(other);
+    expect(t.store.get().deletion?.phase).toBe("confirming");
+    t.clock.advance(1100);
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMING.pollDeleteMs);
+    await settle();
+    expect(t.store.get().deletion?.phase).toBe("cancelled");
+    hold.release();
+    await late;
+    expect(t.api.deleteItem).toHaveBeenCalledExactlyOnceWith(other, expect.any(Number));
+  });
+
+  it.each(["key", "panel"])("stops a delayed %s request before the first POST when Home opens", async (source) => {
+    const t = await page({ select: false });
+    const hold = gate();
+    const read = t.api.node.bind(t.api);
+    vi.spyOn(t.api, "node").mockImplementation(async (id, signal) => {
+      if (id === t.id) await hold.wait;
+      return read(id, signal);
+    });
+    controller.select(t.id);
+    const pending = source === "key" ? controller.deleteKeyTarget() : controller.itemDelete.start(t.id);
+    controller.showHome();
+    hold.release();
+    await pending;
+    await settle();
+    t.untouched();
+  });
+
   it.each(["selectionInfo", "hoverInfo"] as const)("unlocks all views when only %s catches up", async (field) => {
     const t = await page({ marked: true });
     const review = document.createElement("section");

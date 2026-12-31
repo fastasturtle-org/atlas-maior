@@ -76,8 +76,8 @@ export function classBytes(breakdown: Breakdown | null, palette: Palette, mode: 
 /** The classes of the active mode with shares by bytes of the shown folder from the breakdown. */
 export function keyRows(state: AppState, mode: ColourMode = state.colour): KeyRow[] {
   const { palette, sheetBreakdown, current } = state;
-  const sheet = sheetBreakdown && sheetBreakdown.id === current?.id ? sheetBreakdown : null;
-  const breakdown = sheet;
+  const breakdown = sheetBreakdown && sheetBreakdown.id === current?.id &&
+    sheetBreakdown.scanId === current.scanId ? sheetBreakdown : null;
   const classes = classBytes(breakdown, palette, mode);
   const total = classes.reduce((sum, c) => sum + c.bytes, 0);
   return classes.map((c) => {

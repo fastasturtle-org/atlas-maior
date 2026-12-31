@@ -201,8 +201,7 @@ export function deleteLine(d: Deletion, host: string | null = null): DeleteLine 
     case "refused":
       return { ...quiet(`Not deleted: ${safeText(d.message ?? "the server refused.")}`), tone: "error" };
     case "failed": {
-      if (d.message && p?.rescan) return { ...quiet(`Deletion interrupted. ${safeText(d.message)}`), tone: "error" };
-      if (d.message) return { ...quiet(`Not deleted: ${safeText(d.message)}`), tone: "error" };
+      if (d.message) return { ...quiet(`Deletion interrupted. ${safeText(d.message)}`), tone: "error" };
       const errors = p?.errors ?? 0;
       const rest = p?.rescan ? " A full scan runs to show what is left." : "";
       return {

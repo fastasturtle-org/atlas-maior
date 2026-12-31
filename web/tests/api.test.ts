@@ -17,6 +17,21 @@ function recordingFetch(status: number, body: unknown) {
 }
 
 describe("ApiClient requests", () => {
+  it.each([[undefined, "two"], ["one", undefined]])("rejects a helper change from %s to %s even with the same scan ID", async (first, next) => {
+    let instance = first;
+    const fetch = vi.fn(async () => Response.json({
+      root_path: "/r", state: "ready", map_instance: instance, scan_id: 1,
+    }));
+    const api = new ApiClient({ token: "t", fetch });
+    await api.status();
+    api.pinScan(1);
+    await api.status();
+    instance = next;
+    await expect(api.status()).rejects.toMatchObject({ code: "map_replaced" });
+    await expect(api.deleteItem(7, 42)).rejects.toMatchObject({ code: "map_replaced" });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it("binds a map to one instance, including through SSH, without tagging local host management", async () => {
     const calls: string[] = [];
     let instance = "first";

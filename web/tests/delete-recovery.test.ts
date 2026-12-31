@@ -103,6 +103,31 @@ describe("reloading during Delete now", () => {
     return { store, report, review };
   }
 
+  it.each(["item", "set"] as const)("carries only an unknown result through a helper restart after an accepted %s POST", async (kind) => {
+    const t = await page(kind, {}, false, sessionStorage);
+    const submit = t.lostPost();
+    const read = kind === "item" ? "deleteProgress" : "setDeleteProgress";
+    vi.spyOn(t.api, read).mockRejectedValueOnce(new TypeError("disconnected"));
+    t.button.click();
+    await settle();
+    expect(t.state()?.phase).toBe("checking");
+    t.api.expire(new ApiError(409, "map_replaced", "The map session changed."));
+    expect(submit).toHaveBeenCalledOnce();
+    expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
+    const next = makeServer({ delete: { answer: "cancel", confirmMs: 1000, removeMs: 1000 } });
+    next.server.finishScan();
+    const item = vi.spyOn(next.api, "deleteItem");
+    const set = vi.spyOn(next.api, "deleteTheSet");
+    const { report } = await reload(next.api);
+    expect(report.hidden).toBe(false);
+    expect(report.textContent).toContain("Deletion status unknown");
+    expect(report.textContent).not.toContain(t.server.currentTree!.root.path);
+    expect(item).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+    report.querySelector("button")!.click();
+    expect((await reload(next.api)).report.hidden).toBe(true);
+  });
+
   it("retries a lost first read of a running list removal without replaying it", async () => {
     const t = await page("set", { logError }, false, sessionStorage);
     const post = vi.spyOn(t.api, "deleteTheSet");

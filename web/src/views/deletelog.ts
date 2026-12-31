@@ -14,7 +14,7 @@ export function deletionReport(p: DeleteProgress | SetDeleteProgress, recovered 
 function outcomeText(p: DeleteProgress | SetDeleteProgress): string {
   if (p.errors > 0) return `${plural(p.removed.files, "file", "files")} deleted. ${plural(p.errors, "deletion error", "deletion errors")}.`;
   if (p.state === "failed" || p.problem) {
-    if ("id" in p && !p.rescan && !p.removed.files && !p.removed.bytes) return "Nothing was deleted.";
+    if (!p.removed.files && !p.removed.bytes) return "Deletion interrupted. Check the disk before trying again.";
     return `Deletion interrupted. ${plural(p.removed.files, "file", "files")} deleted.`;
   }
   if (!("members" in p)) return "Item deleted.";
@@ -34,7 +34,7 @@ export function mountDeleteLog(root: HTMLElement, store: Store<AppState>): void 
   const render = (state: AppState) => {
     const report = state.deletionReport;
     root.hidden = report === null;
-    root.classList.toggle("is-warning", !!report?.logFailed);
+    root.classList.toggle("is-warning", !!(report?.logFailed || report?.interrupted));
     setText(outcome, report?.outcome ?? "");
     setText(warning, report?.logFailed ? "Could not write to the deletion log." : "");
     dismiss.setAttribute("aria-label", report?.logFailed ? "Dismiss deletion log warning" : "Dismiss deletion result");

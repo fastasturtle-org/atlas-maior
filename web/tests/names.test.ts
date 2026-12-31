@@ -264,7 +264,7 @@ describe("the views show the display form", () => {
     const progress = { state: "removing", id: 1, scanId: 1, path: `/r/${HOSTILE}`, total: { files: 3, bytes: 1000 }, removed: { files: 1, bytes: 100 }, current: null, errors: 0, messages: [], problem: null, result: null, rescan: false, elapsedMs: 0 } as never;
     const deletion = { phase: "removing", name: HOSTILE, path: `/r/${HOSTILE}`, progress, message: null } as never;
     expect(deleteLine(deletion).name).toBe(SAFE);
-    expect(deleteLine({ ...(deletion as object), phase: "failed", message: `no ${HOSTILE}` } as never).before).toBe(`Not deleted: no ${SAFE}`);
+    expect(deleteLine({ ...(deletion as object), phase: "failed", message: `no ${HOSTILE}` } as never).before).toBe(`Deletion interrupted. no ${SAFE}`);
     expect(deleteLine({ ...(deletion as object), phase: "refused", message: `no ${HOSTILE}` } as never).before).toBe(`Not deleted: no ${SAFE}`);
     const failed = deleteLine({ ...(deletion as object), phase: "failed", progress: { ...(progress as object), errors: 1, messages: [`bad ${HOSTILE}`] } } as never);
     expect(failed.details).toEqual([`bad ${SAFE}`]);

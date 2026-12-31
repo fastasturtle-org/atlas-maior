@@ -107,7 +107,7 @@ export function marksPending(state: AppState): boolean {
 }
 
 export function canDeleteSet(state: AppState): boolean {
-  if (state.switchingRoot || (state.current && displayedScan(state) !== state.deleteSet?.scanId)) return false;
+  if (state.homeOpen || state.switchingRoot || (state.current && displayedScan(state) !== state.deleteSet?.scanId)) return false;
   return !!state.status?.deleteEnabled && (state.deleteSet?.present ?? 0) > 0 &&
     !isScanning(state) && !removalPending(state) && !marksPending(state) && !hasPausedMarks(state.deleteSet);
 }
@@ -218,7 +218,7 @@ export interface AppState {
   placeBreakdown: Breakdown | null;
   deletion: Deletion | null;
   /** An outcome recovered after reload or missing from the log. Kept until dismissed. */
-  deletionReport: { outcome: string; logFailed: boolean } | null;
+  deletionReport: { outcome: string; logFailed: boolean; interrupted?: boolean } | null;
   /** The delete set as the server last gave it; null while delete is off or not yet asked. */
   deleteSet: SetView | null;
   /** The open sheet; the map and the right column belong to it. */
