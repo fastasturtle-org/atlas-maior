@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "api/access.h"
+#include "scan/session_io.h"
 #include "server/agent_review.h"
 #include "server/map_server.h"
 #include "server/state_file.h"
@@ -22,6 +23,8 @@ constexpr std::string_view kProbe = "maior.session/1";
 constexpr std::string_view kFocus = "focus";
 constexpr std::string_view kStale = "stale";
 constexpr std::string_view kOk = "ok";
+constexpr std::size_t kInstanceBytes = 32;
+static_assert(kInstanceBytes + 1 + kMaxProposalJsonBytes <= os::kMaxLocalRequest);
 
 std::unexpected<SessionError> problem(int code, std::string error, std::string message) {
   return std::unexpected(SessionError{code, std::move(error), std::move(message)});
@@ -178,7 +181,7 @@ SessionResult<Session> probe_session(std::string_view tree, bool listing) {
       fields.count("started") != reply->started || !fields.ok() || session.tree != tree ||
       session_tree(session.root) != tree || !valid_state(session.state) ||
       (session.mode != "desktop" && session.mode != "background" && session.mode != "serve") ||
-      session.instance.size() != 32 || !hex(session.instance))
+      session.instance.size() != kInstanceBytes || !hex(session.instance))
     return unsafe_session();
   return session;
 }
@@ -237,7 +240,7 @@ SessionOwner::SessionOwner(os::LocalPort port, std::string root, std::string mod
                .mode = std::move(mode),
                .pid = os::process_id(),
                .started = os::local_start_time(),
-               .instance = api::make_token().substr(0, 32)},
+               .instance = api::make_token().substr(0, kInstanceBytes)},
       identity_(identity) {}
 
 SessionOwner::~SessionOwner() { stop(); }

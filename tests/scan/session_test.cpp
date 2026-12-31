@@ -36,7 +36,9 @@ TEST_CASE("a local session accepts only its own live endpoint and rejects a seco
     const auto stale = ask_local(space, name, "stale", process_id(), local_start_time() + 1);
     REQUIRE_FALSE(stale);
     CHECK(stale.error() == std::errc::no_such_process);
-    for (const auto& text : {std::string("status"), std::string(80'000, 'x')}) {
+    constexpr std::size_t limit = 1024 * 1024;
+    for (const auto& text :
+         {std::string("status"), std::string(80'000, 'x'), std::string(limit, 'x')}) {
       const auto reply = ask_local(space, name, text);
       if (!reply) FAIL(reply.error().message() << " (" << reply.error().value() << ")");
       REQUIRE(reply);
@@ -44,6 +46,7 @@ TEST_CASE("a local session accepts only its own live endpoint and rejects a seco
       CHECK(reply->started == local_start_time());
       CHECK(reply->body == text);
     }
+    CHECK_FALSE(ask_local(space, name, std::string(limit + 1, 'x')));
   }
   close_local(*port);
   const auto after = local_names(space);

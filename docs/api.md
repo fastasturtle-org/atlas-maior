@@ -766,7 +766,9 @@ Standalone, runner and SSH sessions are excluded from local discovery.
   the owner's session. An agent has no permission to delete in either case.
 - `{"op":"set.add","scan_id":7,"revision":42,"paths":["/work/build","/work/out"]}`
   proposes 1–1,000 exact absolute UTF-8 paths, using `/` as separator, including
-  on Windows. The request limit is 1 MiB. No additional fields are accepted.
+  on Windows. The local channel allows 1 MiB (1,048,576 bytes) for the
+  instance ID, newline and JSON together. The CLI limits the JSON itself
+  to 1,000,000 bytes. No additional fields are accepted.
   The scan and revision must come from the same list. The scan root, aliases,
   links, mount points, protected items, relative paths, dot parts, absent
   items and changed files are refused. On Windows, an ordinary drive

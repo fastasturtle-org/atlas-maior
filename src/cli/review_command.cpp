@@ -127,7 +127,7 @@ SessionResult<JsonValue> proposed(const Session& session, const std::vector<std:
   for (const auto& path : paths) writer.string(path);
   writer.end_array();
   writer.end_object();
-  if (writer.text().size() > 1'000'000)
+  if (writer.text().size() > kMaxProposalJsonBytes)
     return problem("bad_request", "The batch exceeds the local request size limit.");
   return request(session, writer.text());
 }

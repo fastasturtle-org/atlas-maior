@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -16,6 +17,10 @@ namespace server {
 class MapServer;
 }
 namespace cli {
+
+// The CLI keeps its decimal limit on the JSON alone. The local channel carries the
+// instance id, a newline and the JSON together in a frame of at most 1 MiB.
+inline constexpr std::size_t kMaxProposalJsonBytes = 1'000'000;
 
 struct Session {
   std::string tree;
