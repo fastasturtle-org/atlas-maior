@@ -1,5 +1,7 @@
 #include "api/json_body.h"
 
+#include <cmath>
+
 namespace maior::api {
 
 using tree::NodeRef;
@@ -55,6 +57,29 @@ void write_wire_id(JsonWriter& w, NodeRef node) {
   } else {
     w.integer(node.value());
   }
+}
+
+// Round the edges so adjacent rectangles share the same boundary.
+void write_box(JsonWriter& w, const treemap::Rect& box) {
+  const auto tenths = [](double value) { return std::round(value * 10.0) / 10.0; };
+  const double x = tenths(box.x);
+  const double y = tenths(box.y);
+  w.tenths(x);
+  w.tenths(y);
+  w.tenths(tenths(box.x + box.w) - x);
+  w.tenths(tenths(box.y + box.h) - y);
+}
+
+void write_map_rect(JsonWriter& w, const query::MapRect& rect, int age) {
+  w.begin_array();
+  write_wire_id(w, rect.node);
+  write_wire_id(w, rect.parent);
+  w.integer(rect.depth);
+  w.integer(static_cast<std::uint64_t>(rect.kind));
+  w.signed_integer(rect.color);
+  write_box(w, rect.box);
+  w.signed_integer(age);
+  w.end_array();
 }
 
 void write_node_id(JsonWriter& w, std::string_view key, NodeRef node) {

@@ -62,10 +62,6 @@ std::expected<tree::Tree, api::FolderRefusal> subtree(const RecordLog& records,
   return std::move(builder).build();
 }
 
-std::int64_t wire_id(tree::NodeRef node) {
-  return node == tree::kNoNode ? -1 : static_cast<std::int64_t>(node.value());
-}
-
 }  // namespace
 
 std::expected<api::FolderMap, api::FolderRefusal> folder_map(const LiveTracker& tracker,
@@ -91,18 +87,8 @@ std::expected<api::FolderMap, api::FolderRefusal> folder_map(const LiveTracker& 
   if (!open) return std::unexpected(api::FolderRefusal::not_read);
   const query::TreemapRequest request{
       .width = width, .height = height, .min_px = 3, .max_rects = 4000};
-  const query::TreemapResult result = query::treemap(*tree, tree::kRoot, request);
-  api::FolderMap map{.width = width, .height = height};
-  map.rects.reserve(result.rects.size());
-  for (const query::MapRect& rect : result.rects) {
-    map.rects.push_back({.id = wire_id(rect.node),
-                         .parent = wire_id(rect.parent),
-                         .depth = rect.depth,
-                         .kind = static_cast<std::uint8_t>(rect.kind),
-                         .group = rect.color,
-                         .box = rect.box});
-  }
-  return map;
+  auto result = query::treemap(*tree, tree::kRoot, request);
+  return api::FolderMap{.width = width, .height = height, .rects = std::move(result.rects)};
 }
 
 }  // namespace maior::server

@@ -1,7 +1,5 @@
 #include "api/tree_body.h"
 
-#include <cmath>
-
 #include "api/json_body.h"
 #include "api/rules_body.h"
 #include "query/groups.h"
@@ -164,24 +162,7 @@ std::string treemap_body(const ReadyScan& scan, NodeRef node, const query::Treem
   w.tenths("h", map.height);
   w.boolean("truncated", result.truncated);
   w.begin_array("rects");
-  for (const query::MapRect& rect : result.rects) {
-    w.begin_array();
-    write_wire_id(w, rect.node);
-    write_wire_id(w, rect.parent);
-    w.integer(rect.depth);
-    w.integer(static_cast<std::uint64_t>(rect.kind));
-    w.signed_integer(rect.color);
-    // The edges round, not the sizes, so an edge that two rects share stays one edge.
-    const auto tenths = [](double value) { return std::round(value * 10.0) / 10.0; };
-    const double x = tenths(rect.box.x);
-    const double y = tenths(rect.box.y);
-    w.tenths(x);
-    w.tenths(y);
-    w.tenths(tenths(rect.box.x + rect.box.w) - x);
-    w.tenths(tenths(rect.box.y + rect.box.h) - y);
-    w.signed_integer(rect.age);
-    w.end_array();
-  }
+  for (const auto& rect : result.rects) write_map_rect(w, rect, rect.age);
   w.end_array();
   w.begin_object("labels");
   for (const NodeRef label : result.labels) {

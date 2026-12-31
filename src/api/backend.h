@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "api/file_groups.h"
+#include "query/treemap.h"
 #include "removal/set_selection.h"
 #include "rules/entities.h"
 #include "rules/index.h"
@@ -318,16 +319,6 @@ struct ScanMap {
   std::vector<LiveItem> cells;         // a parent before its children
 };
 
-// One rect of the inner map of a read folder: as a rect of the treemap, with ids of this map only.
-struct FolderRect {
-  std::int64_t id = -1;  // -1 for "other"
-  std::int64_t parent = -1;
-  std::uint32_t depth = 0;
-  std::uint8_t kind = 0;  // as in the treemap: 0 file, 1 folder, 2 other
-  int group = -1;
-  treemap::Rect box;
-};
-
 // too_large: past the most entries of one inner map; busy: as many inner maps as allowed are
 // being laid out.
 enum class FolderRefusal { no_map, not_read, too_large, busy };
@@ -336,7 +327,7 @@ struct FolderMap {
   std::int64_t id = 0;
   double width = 0;
   double height = 0;
-  std::vector<FolderRect> rects;  // a folder before its children
+  std::vector<query::MapRect> rects;  // node ids are local to this inner map
 };
 
 struct Status {

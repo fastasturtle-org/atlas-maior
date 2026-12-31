@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "api/file_groups.h"
+#include "api/status_body.h"
 #include "support/json_body.h"
 #include "support/sample_tree.h"
 #include "tree/builder.h"
@@ -448,6 +449,26 @@ TEST_CASE("status of a ready scan and of a failed rescan") {
   CHECK(*failed.find("state")->string() == "failed");
   CHECK(*failed.find("error")->string() == "cannot scan /r: gone");
   CHECK(failed.find("scan_id")->number()->count == 3);
+}
+
+TEST_CASE("scan/folder keeps local ids, shared edges and an unknown age for every rect") {
+  const FolderMap map{
+      .id = 12,
+      .width = 10.02,
+      .height = 5,
+      .rects = {{.node = kRoot, .kind = query::RectKind::dir, .box = {0, 0, 10.02, 5}},
+                {.node = tree::NodeRef(1),
+                 .parent = kRoot,
+                 .depth = 1,
+                 .color = 4,
+                 .age = 2,
+                 .box = {0, 0, 3.36, 5}},
+                {.parent = kRoot,
+                 .depth = 1,
+                 .kind = query::RectKind::other,
+                 .box = {3.36, 0, 6.66, 5}}}};
+  CHECK(scan_folder_body(map) == R"({"id":12,"w":10,"h":5,"rects":[[0,-1,0,1,-1,0,0,10,5,-1],)"
+                                 R"([1,0,1,0,4,0,0,3.4,5,-1],[-1,0,1,2,-1,3.4,0,6.6,5,-1]]})");
 }
 
 TEST_CASE("scan/folder: a folder too large is 413, all slots in use is 503 with a retry time") {

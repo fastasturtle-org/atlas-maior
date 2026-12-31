@@ -633,10 +633,10 @@ TEST_CASE("live map: the inner map of a read folder while the walk goes on", "[t
   std::size_t files = 0;
   for (std::size_t i = 0; i < expected.rects.size(); ++i) {
     INFO(i);
-    CHECK(inner->rects[i].kind == static_cast<std::uint8_t>(expected.rects[i].kind));
-    CHECK(inner->rects[i].group == expected.rects[i].color);
+    CHECK(inner->rects[i].kind == expected.rects[i].kind);
+    CHECK(inner->rects[i].color == expected.rects[i].color);
     CHECK(inner->rects[i].box == expected.rects[i].box);
-    files += inner->rects[i].kind == 0 ? 1 : 0;
+    files += inner->rects[i].kind == query::RectKind::file ? 1 : 0;
   }
   CHECK(files > 100);
 }
@@ -683,7 +683,7 @@ TEST_CASE("live map: a file with more links counts 0 while the walk runs, then a
   REQUIRE(result);
   CHECK(top_named(*during, "big").size == 0);
   // The inner map of a: the link a/f has size 0 there, so only g is a block.
-  CHECK(std::ranges::count(inner->rects, std::uint8_t{0}, &api::FolderRect::kind) == 1);
+  CHECK(std::ranges::count(inner->rects, query::RectKind::file, &query::MapRect::kind) == 1);
 
   tracker->end(*result);
   const api::ScanMap final_map = live.map(now + milliseconds(600));

@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "api/message.h"
+#include "query/treemap.h"
 #include "tree/tree.h"
 #include "util/json.h"
 #include "util/unix_time.h"
@@ -27,5 +28,7 @@ void write_wire_id(JsonWriter& w, tree::NodeRef node);
 void write_node_id(JsonWriter& w, std::string_view key, tree::NodeRef node);
 void write_optional_string(JsonWriter& w, std::string_view key, bool present,
                            std::string_view value);
+void write_box(JsonWriter& w, const treemap::Rect& box);
+void write_map_rect(JsonWriter& w, const query::MapRect& rect, int age);
 
 }  // namespace maior::api

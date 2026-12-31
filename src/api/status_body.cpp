@@ -1,6 +1,5 @@
 #include "api/status_body.h"
 
-#include <cmath>
 #include <ranges>
 
 #include "api/delete_body.h"
@@ -101,17 +100,6 @@ void write_progress(JsonWriter& w, const Progress& progress) {
     w.null();
   }
   w.end_object();
-}
-
-// As in the treemap: the edges round, not the sizes.
-void write_box(JsonWriter& w, const treemap::Rect& box) {
-  const auto tenths = [](double value) { return std::round(value * 10.0) / 10.0; };
-  const double x = tenths(box.x);
-  const double y = tenths(box.y);
-  w.tenths(x);
-  w.tenths(y);
-  w.tenths(tenths(box.x + box.w) - x);
-  w.tenths(tenths(box.y + box.h) - y);
 }
 
 }  // namespace
@@ -281,17 +269,7 @@ std::string scan_folder_body(const FolderMap& map) {
   w.tenths("w", map.width);
   w.tenths("h", map.height);
   w.begin_array("rects");
-  for (const FolderRect& rect : map.rects) {
-    w.begin_array();
-    w.signed_integer(rect.id);
-    w.signed_integer(rect.parent);
-    w.integer(rect.depth);
-    w.integer(rect.kind);
-    w.signed_integer(rect.group);
-    write_box(w, rect.box);
-    w.signed_integer(-1);
-    w.end_array();
-  }
+  for (const auto& rect : map.rects) write_map_rect(w, rect, query::kUnknownAge);
   w.end_array();
   w.end_object();
   return w.text();
