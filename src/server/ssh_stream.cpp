@@ -9,7 +9,7 @@
 #include <istream>
 #include <mutex>
 #include <thread>
-#include <vector>
+#include <utility>
 
 #include "api/api.h"
 #include "removal/channel.h"
@@ -37,6 +37,42 @@ bool allowed(std::string_view route, const api::Request& request) {
 struct Call {
   std::uint64_t id;
   api::Request request;
+};
+
+struct Workers {
+  removal::ChannelConfirmation* channel;
+  std::mutex mutex;
+  std::condition_variable changed;
+  std::deque<Call> calls;
+  bool closing = false;
+  std::array<std::jthread, 4> threads;  // Joins before the queue and its mutex are destroyed.
+
+  // Wake all workers before joining any of them, including on partial startup or a read error.
+  ~Workers() {
+    {
+      const std::lock_guard lock(mutex);
+      closing = true;
+    }
+    changed.notify_all();
+    if (channel) channel->input({});
+  }
+
+  bool enqueue(Call call) {
+    const std::lock_guard lock(mutex);
+    if (calls.size() == stream::kMaxPending) return false;
+    calls.push_back(std::move(call));
+    changed.notify_one();
+    return true;
+  }
+
+  std::optional<Call> next() {
+    std::unique_lock lock(mutex);
+    changed.wait(lock, [&] { return closing || !calls.empty(); });
+    if (closing) return std::nullopt;
+    auto call = std::move(calls.front());
+    calls.pop_front();
+    return call;
+  }
 };
 
 std::optional<Call> read_call(std::string_view line) {
@@ -152,7 +188,7 @@ std::optional<stream::Reply> stream::reply(std::string_view line) {
 }
 
 int serve_ssh_stream(MapServerOptions options, std::istream& source,
-                     std::function<void(std::string_view)> send) {
+                     std::function<void(std::string_view)> send, stream::Launch launch) {
   std::array<char, stream::kMaxRequest + 2> buffer{};
   const auto read = [&]() -> std::string_view {
     if (!source.getline(buffer.data(), buffer.size()) || source.eof()) return {};
@@ -162,7 +198,6 @@ int serve_ssh_stream(MapServerOptions options, std::istream& source,
   };
   const auto hello = read();
   if (!valid_hello(hello)) return 2;
-  send(stream::greeting(hello.substr(stream::kHello.size()), options.deletion.has_value()));
 
   // A delete starts a worker that may ask before the API handler returns. Publish its accepted
   // request id and response first, then its question. No other request can arm the channel.
@@ -186,32 +221,23 @@ int serve_ssh_stream(MapServerOptions options, std::istream& source,
   const api::Api api(service, {.token = token}, options.assets);
   service.start_initial_scan();
 
-  std::mutex mutex;
-  std::condition_variable changed;
-  std::deque<Call> calls;
-  bool closing = false;
-  std::vector<std::jthread> workers;
-  for (int i = 0; i < 4; ++i) {
-    workers.emplace_back([&] {
-      while (true) {
-        std::unique_lock lock(mutex);
-        changed.wait(lock, [&] { return closing || !calls.empty(); });
-        if (closing) return;
-        auto call = std::move(calls.front());
-        calls.pop_front();
-        lock.unlock();
-        call.request.host = "127.0.0.1:0";
-        call.request.token = token;
-        std::unique_lock gate(consent, std::defer_lock);
-        if (call.request.method == "POST" &&
-            (call.request.path == "/api/v1/delete" || call.request.path == "/api/v1/set/delete"))
-          gate.lock();
-        const auto answer = api.handle(call.request);
-        if (gate.owns_lock() && answer.status == 202) accepted = call.id;
-        send(response(call.id, answer));
-      }
-    });
-  }
+  Workers workers{.channel = channel.get()};
+  const auto serve = [&] {
+    while (auto call = workers.next()) {
+      auto& request = call->request;
+      request.host = "127.0.0.1:0";
+      request.token = token;
+      std::unique_lock gate(consent, std::defer_lock);
+      if (request.method == "POST" &&
+          (request.path == "/api/v1/delete" || request.path == "/api/v1/set/delete"))
+        gate.lock();
+      const auto answer = api.handle(request);
+      if (gate.owns_lock() && answer.status == 202) accepted = call->id;
+      send(response(call->id, answer));
+    }
+  };
+  for (auto& worker : workers.threads) worker = launch(serve);
+  send(stream::greeting(hello.substr(stream::kHello.size()), channel != nullptr));
 
   std::uint64_t last = 0;
   while (true) {
@@ -224,17 +250,8 @@ int serve_ssh_stream(MapServerOptions options, std::istream& source,
     auto call = read_call(line);
     if (!call || call->id <= last) break;
     last = call->id;
-    const std::lock_guard lock(mutex);
-    if (calls.size() == stream::kMaxPending) break;
-    calls.push_back(std::move(*call));
-    changed.notify_one();
+    if (!workers.enqueue(std::move(*call))) break;
   }
-  if (channel) channel->input({});
-  {
-    const std::lock_guard lock(mutex);
-    closing = true;
-  }
-  changed.notify_all();
   return source.eof() && source.gcount() == 0 ? 0 : 2;
 }
 

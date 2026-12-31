@@ -101,6 +101,7 @@ maior_add_tests(server_tests
     server/service_start_test.cpp
     server/set_file_test.cpp
     server/set_store_test.cpp
+    server/ssh_stream_start_test.cpp
     server/token_file_test.cpp
   LIBRARIES maior_server maior_httplib maior_test_trees
 )
