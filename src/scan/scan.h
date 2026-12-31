@@ -178,7 +178,8 @@ struct ScanResult {
   std::pmr::vector<DirNode> dirs;  // root first; a parent always comes before its children
   std::optional<std::vector<FileChunk>> files;
   std::vector<ScanError> errors;
-  std::vector<SkippedMount> skipped_mounts;  // by path
+  std::vector<SkippedMount> skipped_mounts;   // by path
+  std::vector<std::uint32_t> crossed_mounts;  // directory IDs actually entered by --cross
   ScanReader reader = ScanReader::walk;
   std::string fallback;        // short code when the requested reader was unavailable
   bool shared_clones = false;  // full clone allocation shared across files in this scan

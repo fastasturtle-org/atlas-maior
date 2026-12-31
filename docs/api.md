@@ -414,6 +414,9 @@ the scan did not enter (see `status`); it is then `protected`: "a mount point
 of another file system". `ancestors` starts at the root and leaves out the
 node itself. `protected` says why the item itself cannot be deleted (see
 `delete`), or is null.
+An explicitly entered mount and its descendants remain visible but
+`protected`. These items have no `not_entered` flag. The server verifies
+the current mount boundaries again for removal.
 `deletable` is true when immediate removal is enabled and `protected` is null.
 In a local Windows session, `node` and `resolve` can return
 `"can_review_owner":true` for an eligible drive folder. The folder stays
@@ -711,8 +714,12 @@ failed as a whole (`state` is then `failed`): the item changed during the
 dialog, or the server failed (an exception, no memory) before or after the
 removal started. `rescan` is true when errors or a failure after the removal
 started began a full rescan. No failure in a delete, a scan or a match of the
-rules ends the server. `log_error` says why the delete log (below) could not
-be written; the delete itself is not changed by that.
+rules ends the server. `log_error` gives a separate reason if the log
+write failed. The terminal response includes that outcome for both single
+and list operations. Use `state` and the removal counts to report what
+happened. The map shows a path-free warning because the diagnostic may
+include a private path on this computer or the remote host. A log failure
+never triggers another submission.
 
 The delete log: each delete that got past the dialog adds one line per place
 to `$HOME/.local/state/maior/deletes.log` (a set delete one line per place of

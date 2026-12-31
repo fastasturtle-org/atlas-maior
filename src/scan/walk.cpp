@@ -203,6 +203,7 @@ struct alignas(128) WorkerResults {
   std::vector<FileChunk> full_chunks;
   std::vector<RawError> errors;
   std::vector<RawSkip> skipped;
+  std::vector<std::uint32_t> crossed;
   std::uint64_t files_added = 0;
   RecordLog* log = nullptr;  // with a tracker
   std::size_t index = 0;
@@ -338,6 +339,7 @@ Walk::Crossing Walk::cross(std::size_t worker, const DirTask& parent, const os::
                .created = info->created,
                .modified = info->modified,
                .identity = {info->dev, info->file_id}};
+  workers_[worker].crossed.push_back(task.id);
   // A mount point in a split folder is tracked as any folder there.
   if (parent.key != kNoTrack) {
     apply(tracker_->ask(worker, parent.key, entry, task.id), task);
@@ -623,6 +625,7 @@ ScanResult Walk::take_result() {
     if (!worker.chunk.records.empty()) chunks.push_back(std::move(worker.chunk));
     std::ranges::move(worker.errors, std::back_inserter(raw_errors));
     std::ranges::move(worker.skipped, std::back_inserter(raw_skipped));
+    std::ranges::move(worker.crossed, std::back_inserter(result.crossed_mounts));
   }
   if (file_mode_) result.files = std::move(chunks);
 #if defined(_WIN32)

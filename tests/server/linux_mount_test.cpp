@@ -8,10 +8,12 @@
 #include <string>
 #include <vector>
 
+#include "api/tree_body.h"
 #include "query/node.h"
 #include "server/system.h"
 #include "support/delete_fakes.h"
 #include "support/files.h"
+#include "support/json_body.h"
 #include "support/scanned_item.h"
 #include "support/temp_dir.h"
 
@@ -103,6 +105,39 @@ TEST_CASE("a remote mount and its descendants are refused before either question
   CHECK(env.confirmation->asked().empty());
   CHECK(env.confirmation->asked_sets().empty());
   CHECK(test::read_text(env.root / "outer/mnt/sub/file") == "mounted");
+}
+
+TEST_CASE("the map keeps an entered mount readable but disables removal below it", "[linux]") {
+  MountTree env;
+  test::write_text(env.root / "outer/mnt-copy", "ordinary sibling");
+  const LinuxMount nested(env.root / "outer/mnt");
+  env.scan(true);
+  const auto check = [&] {
+    const auto scan = env.service->ready();
+    const auto node = [&](const std::string& path) {
+      const auto info = query::node_info(*scan->tree, env.node(path));
+      REQUIRE(info);
+      return test::json_of(api::node_body(*scan, *info, *env.service));
+    };
+    for (const auto* path : {"outer/mnt", "outer/mnt/sub", "outer/mnt/sub/file"}) {
+      const auto item = node(path);
+      CHECK_FALSE(*item.find("deletable")->boolean());
+      CHECK(item.find("protected")->string()->contains("mounted"));
+      CHECK_FALSE(item.find("not_entered"));
+    }
+    CHECK(*node("outer/mnt-copy").find("deletable")->boolean());
+    const auto sub = env.node("outer/mnt/sub");
+    const auto page = query::children_page(*scan->tree, sub, 0, 10);
+    REQUIRE(page);
+    const auto body = test::json_of(api::children_body(*scan, sub, *page, *env.service));
+    const auto& items = *body.find("items")->array();
+    REQUIRE(items.size() == 1);
+    CHECK_FALSE(*items.front().find("deletable")->boolean());
+    CHECK(items.front().find("protected")->string()->contains("mounted"));
+  };
+  check();
+  env.act("outer/ordinary", false);
+  check();
 }
 
 TEST_CASE("removing a parent on a mounted scan root leaves nested mounts alone", "[linux]") {

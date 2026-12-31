@@ -607,7 +607,8 @@ std::uint64_t Service::install(const api::ReadyScan& old, tree::Pruned pruned) {
                        .stats = stats,
                        .file_groups = std::move(groups),
                        .not_entered = nodes_of(*tree, not_entered),
-                       .read_errors = old.read_errors});
+                       .read_errors = old.read_errors,
+                       .crossed_mounts = old.crossed_mounts});
     replaced = std::exchange(ready_, scan);
   }
   replaced.reset();
@@ -744,7 +745,8 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
                        .tree = std::move(tree),
                        .stats = stats,
                        .not_entered = std::move(outcome->not_entered),
-                       .read_errors = std::move(outcome->read_errors)});
+                       .read_errors = std::move(outcome->read_errors),
+                       .crossed_mounts = std::move(outcome->crossed_mounts)});
     finished = SavedScan{.root = root_path_,
                          .files = stats.files,
                          .dirs = stats.dirs,

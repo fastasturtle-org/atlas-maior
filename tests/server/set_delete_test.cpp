@@ -548,6 +548,8 @@ TEST_CASE("cancel and time-out of the set dialog leave everything in place") {
   const std::uint64_t id = env.scan_id();
   env.delete_set();
   CHECK(service.set_delete_progress().state == DeleteState::cancelled);
+  CHECK_FALSE(service.set_delete_progress().log_error);
+  CHECK_FALSE(fs::exists(env.log_file));
   CHECK(fs::exists(env.root / "t/a/b/f1"));
   CHECK(env.scan_id() == id);
   CHECK(env.members() == std::vector<std::string>{env.path("t")});
@@ -732,6 +734,12 @@ TEST_CASE("a rescan keeps the set and marks a gone place; the delete skips it") 
 
 TEST_CASE("a member that changed is skipped and stays in the set; the others go") {
   Env env;
+  const bool unwritable = GENERATE(false, true);
+  CAPTURE(unwritable);
+  if (unwritable) {
+    env.log_file = fs::canonical(env.temp.path()) / "blocked/deletes.log";
+    test::write_text(env.log_file.parent_path(), "ordinary file");
+  }
   Service& service = env.start();
   env.add("t/a");
   env.add("t/c/f3");
@@ -741,6 +749,8 @@ TEST_CASE("a member that changed is skipped and stays in the set; the others go"
   env.delete_set();
   const api::SetDeleteProgress progress = service.set_delete_progress();
   CHECK(progress.state == DeleteState::done);
+  CHECK(progress.log_error.has_value() == unwritable);
+  CHECK(env.confirmation->asked_sets().size() == 1);
   CHECK(member_of(progress, env.path("t/a")).state == MemberState::removed);
   const api::MemberProgress skipped = member_of(progress, env.path("t/c/f3"));
   CHECK(skipped.state == MemberState::skipped);

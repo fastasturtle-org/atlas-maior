@@ -49,6 +49,8 @@ struct ReadyScan {
   // Folders on another file system that the scan did not enter; sorted.
   std::vector<tree::NodeRef> not_entered;
   std::vector<ReadError> read_errors;
+  // Paths survive the renumbering of the tree after removing an unrelated item.
+  std::vector<std::string> crossed_mounts;
 
   [[nodiscard]] bool is_not_entered(tree::NodeRef node) const {
     return std::ranges::binary_search(not_entered, node);

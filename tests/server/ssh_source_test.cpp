@@ -18,11 +18,15 @@
 #include "removal/serial_confirmation.h"
 #include "scan/os.h"
 #include "server/map_server.h"
+#include "server/system.h"
 #include "server/web_assets.h"
 #include "ssh/remote_command.h"
 #include "support/delete_fakes.h"
 #include "support/files.h"
 #include "support/json_body.h"
+#if defined(__linux__)
+#include "support/linux_mount.h"
+#endif
 #include "support/ports.h"
 #include "support/sample_tree.h"
 #include "support/temp_dir.h"
@@ -838,6 +842,101 @@ TEST_CASE("one dialog at a time: a second question waits for the first", "[posix
     return stop.get_token();
   }()) == removal::Answer::keep);
   inner->let_go();
+}
+
+// Use a real endpoint behind the test forward. Both sides live in this process so
+// the endpoint sees the same synthetic mount metadata as the test. No host login.
+TEST_CASE("the SSH map preserves the remote removal decision and its log result", "[posix]") {
+  const Host host;
+  host.install_fake();
+  const test::TempDir tree;
+  const auto root = fs::canonical(tree.path());
+  const auto item = root / "share/folder/selected";
+  const auto survivor = root / "survivor";
+  test::write_file(item, 16384);
+  fs::create_hard_link(item, survivor);
+  // An ordinary file in place of the log directory simulates a failed write.
+  const auto blocked = host.home.path() / "not-a-directory";
+  test::write_text(blocked, "untouched");
+  auto remote_consent = std::make_shared<test::FakeConfirmation>(removal::Answer::remove);
+  auto remote = MapServer::start({
+      .root = root.generic_string(),
+      .scan = disk_scanner(2),
+      .token = std::string(kRemoteToken),
+      .deletion = DeleteOptions{.confirmation = remote_consent,
+                                .home = host.home.path().generic_string(),
+                                .log_file = blocked / "deletes.log",
+                                .remote_confirmation = true},
+  });
+  REQUIRE(remote);
+  auto& service = (*remote)->service();
+  service.wait_until_idle();
+  REQUIRE(service.ready());
+  auto local_consent = std::make_shared<test::FakeConfirmation>(removal::Answer::keep);
+  Local local(SshSourceOptions{.allow_delete = true,
+                               .confirmation = local_consent,
+                               .remote_port = [port = (*remote)->port()] { return port; }});
+  const auto id = local.open("kind=ssh&host=box");
+  REQUIRE(local.reaches(id, "ready"));
+  const auto prefix = std::format("/api/v1/trees/{}/", id);
+  const auto read = [&](std::string route, const httplib::Params& params = {}) {
+    const auto reply = local.get(prefix + route, params);
+    REQUIRE(reply);
+    REQUIRE(reply->status == 200);
+    return test::json(*reply);
+  };
+  const auto node = read("resolve", {{"path", item.generic_string()}});
+  const auto scan = *node.find("scan_id")->number()->count;
+  const auto target = *node.find("id")->number()->count;
+  const auto empty = read("set");
+  const auto add = local.post(std::format("{}set/add?scan={}&id={}&revision={}", prefix, scan,
+                                          target, *empty.find("revision")->number()->count));
+  REQUIRE(add);
+  REQUIRE(add->status == 200);
+  const auto marked = read("set");
+  const auto revision = *marked.find("revision")->number()->count;
+  const auto one = std::format("{}delete?scan={}&id={}&attempt=37", prefix, scan, target);
+  const auto all =
+      std::format("{}set/delete?scan={}&revision={}&attempt=37", prefix, scan, revision);
+#if defined(__linux__)
+  SECTION("a nested mount appearing after Mark blocks both routes before consent") {
+    const test::LinuxMount mount(root / "share");
+    for (const auto& route : {one, all}) {
+      const auto refused = local.post(route);
+      REQUIRE(refused);
+      REQUIRE(refused->status == 409);
+      CHECK(test::error_code(*refused) == "protected");
+    }
+    CHECK(read("set").find("revision")->number()->count == revision);
+    CHECK(remote_consent->asked().empty());
+    CHECK(remote_consent->asked_sets().empty());
+    CHECK(fs::equivalent(item, survivor));
+  }
+#endif
+  const auto complete = [&](bool list) {
+    REQUIRE(marked.find("hard_links"));
+    CHECK(*marked.find("hard_links")->boolean());
+    const auto accepted = local.post(list ? all : one);
+    REQUIRE(accepted);
+    REQUIRE(accepted->status == 202);
+    service.wait_until_idle();
+    const auto result = read(list ? "set/delete" : "delete");
+    CHECK(*result.find("state")->string() == "done");
+    CHECK(result.find("attempt")->number()->count == 37);
+    REQUIRE(result.find("log_error")->string());
+    CHECK_FALSE(result.find("log_error")->string()->empty());
+    CHECK(remote_consent->asked().size() == (list ? 0u : 1u));
+    CHECK(remote_consent->asked_sets().size() == (list ? 1u : 0u));
+    CHECK_FALSE(fs::exists(item));
+    CHECK(fs::file_size(survivor) == 16384);
+    const auto remaining = read("resolve", {{"path", survivor.generic_string()}});
+    CHECK(remaining.find("logical")->number()->count == 16384);
+  };
+  SECTION("a successful single removal reports a log failure") { complete(false); }
+  SECTION("a successful list removal reports a log failure") { complete(true); }
+  CHECK(local_consent->asked().empty());
+  CHECK(local_consent->asked_sets().empty());
+  CHECK(test::read_text(blocked) == "untouched");
 }
 
 TEST_CASE("an SSH set delete checks the review before asking here and keeps exclusions on cancel",

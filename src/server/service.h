@@ -40,6 +40,7 @@ struct ScanOutcome {
   std::optional<std::uint64_t> denied;
   bool shared_clones = false;
   std::vector<api::ReadError> read_errors;
+  std::vector<std::string> crossed_mounts;
 };
 
 // Ends soon after a stop request, with an error.

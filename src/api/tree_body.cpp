@@ -46,12 +46,18 @@ void write_totals(JsonWriter& w, std::string_view key, std::int64_t id,
 
 namespace {
 
-// Why a node may not be deleted: the protection of its path, or a mount point the scan did not
-// enter.
+// The UI can decline actions on known mounts without touching the disk. Actual
+// removal checks the live path again because mounts can change after the scan.
 std::optional<std::string> refusal(const ReadyScan& scan, NodeRef node, std::string_view path,
                                    const Backend& backend) {
   auto reason = backend.protection(path);
   if (!reason && scan.is_not_entered(node)) reason = "a mount point of another file system";
+  if (!reason) {
+    for (const auto& mount : scan.crossed_mounts) {
+      if (path == mount || (path.starts_with(mount) && path[mount.size()] == '/'))
+        return "a mounted folder or its contents";
+    }
+  }
   return reason;
 }
 

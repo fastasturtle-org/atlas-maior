@@ -45,7 +45,8 @@ does not follow symbolic links into their targets. On supported systems
 an explicit `--cross` can include a named mount in the scan. That option
 does not authorize deletion across the mount. This includes Linux bind
 mounts on the same filesystem. To work inside a mounted folder, select
-it as the scan root.
+it as the scan root. If Linux cannot verify the mount boundary, Atlas
+Maior refuses new marks and removal for that path. You can still view it.
 
 On macOS, choosing Home or the system disk from the welcome window gives
 you a chance to review permissions before scanning. The app does not open
@@ -109,6 +110,16 @@ dialog or letting it time out before approval keeps the items. If the
 list changed, review it again. A removal already in progress can finish
 partly, so read its result before retrying. Linux has no local removal
 dialog.
+
+Two names can refer to the same file. Removing one name leaves the
+contents on disk while another hard link exists. Atlas Maior counts
+the file once and hides the free-space forecast when the review list
+includes a known hard link.
+
+If the deletion log cannot be written, the map shows a separate warning
+alongside the result. A file can be gone even if the disk was too full
+to record the operation. Check the result before taking further action.
+**Dismiss** closes the warning without repeating the request.
 
 ## Remote maps
 

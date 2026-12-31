@@ -69,6 +69,10 @@ ScanFunction disk_scanner(std::optional<std::size_t> threads, std::vector<std::s
       std::print(stderr, "maior: {}\n", not_entered_line(mount.path.generic_string()));
       not_entered.push_back(mount.path.generic_string());
     }
+    std::vector<std::string> crossed;
+    for (const auto id : result->crossed_mounts) {
+      crossed.push_back(result->dir_path(id).generic_string());
+    }
     const std::uint64_t errors = result->errors.size();
     const bool mft = result->reader == ScanReader::mft;
     auto fallback = std::move(result->fallback);
@@ -85,7 +89,8 @@ ScanFunction disk_scanner(std::optional<std::size_t> threads, std::vector<std::s
                        .fallback = std::move(fallback),
                        .denied = denied,
                        .shared_clones = shared_clones,
-                       .read_errors = std::move(read_errors)};
+                       .read_errors = std::move(read_errors),
+                       .crossed_mounts = std::move(crossed)};
   };
 }
 
