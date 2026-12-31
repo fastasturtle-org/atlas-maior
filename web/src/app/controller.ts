@@ -1,5 +1,5 @@
 import type { ApiClient } from "../api/client.ts";
-import { ApiError, errorText, isAbort, isForbidden, isNotFound, NotReadyError, StaleScanError } from "../api/errors.ts";
+import { ApiError, errorText, isAbort, isForbidden, isNotFound, MapReplacedError, NotReadyError, StaleScanError } from "../api/errors.ts";
 import { NodeCache } from "../api/nodes.ts";
 import { itemPath, type SearchItem, type SearchPage } from "../api/search.ts";
 import { canReview, Kind, type Breakdown, type ChildrenPage, type ColourMode, type LiveFolderMap, type NodeInfo, type RulesStamp, type ScanStatus } from "../api/types.ts";
@@ -20,6 +20,7 @@ import { chainReviewFolder } from "../model/drivereview.ts";
 import { canReveal, nativePath } from "../model/platform.ts";
 import { LIVE_STEP_MS } from "../model/livelook.ts";
 import { findOff } from "../views/livemap.ts";
+import { interruptedReport } from "../views/deletelog.ts";
 import { WAIT_DELETE_TEXT } from "../views/setmodel.ts";
 import { narrowTarget, stepIndex, trailSteps, widenTarget } from "../model/trail.ts";
 import { nearestDirSlot, openTarget, type TreemapLayout } from "../model/layout.ts";
@@ -277,19 +278,19 @@ export class Controller {
   }
 
   start(): Promise<void> {
-    if (takeInterruption(this.session)) {
-      this.store.update({ deletionReport: {
-        outcome: "Deletion status unknown. The connection changed. Rescan and review before trying again.",
-        logFailed: false, interrupted: true,
-      } });
-    }
+    const interrupted = takeInterruption(this.session);
+    if (interrupted) this.store.update({ deletionReport: interruptedReport(interrupted) });
     return this.poll();
   }
 
   private rememberPendingRemoval(): void {
     const state = this.store.get();
-    if (anyDeleteRuns(state) || state.deletion?.phase === "unknown" || state.setDeletion?.phase === "unknown" ||
-        state.deletionReport?.interrupted) rememberInterruption(this.session);
+    if (anyDeleteRuns(state) || state.deletion?.phase === "unknown" || state.setDeletion?.phase === "unknown") {
+      const reason = this.api.session.reason;
+      rememberInterruption(this.session, reason instanceof MapReplacedError && reason.removalRefused ? "declined" : "unknown");
+    } else if (state.deletionReport?.interrupted) {
+      rememberInterruption(this.session, state.deletionReport.interrupted);
+    }
   }
 
   stop(): void {

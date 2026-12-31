@@ -9,6 +9,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Only a reply to the removal POST itself proves the new helper refused it. */
+export class MapReplacedError extends ApiError {
+  constructor(readonly removalRefused = false) {
+    super(409, "map_replaced", "The map session changed.");
+  }
+}
+
 /** 409: the request named a scan that is no longer the current ready scan. */
 export class StaleScanError extends ApiError {
   constructor(readonly currentScanId: number | null) {

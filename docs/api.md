@@ -242,8 +242,11 @@ integers, even across a server restart.
 helper gets a new identifier even when it uses the same port, token and
 build. The page echoes the value from status as a `map_instance` query
 parameter on requests to that map. A mismatch returns 409 `map_replaced`
-before the action runs. Discard the old view and read status again.
-Never replay an interrupted action. For an SSH map the remote helper
+before the action runs. A mismatch on a deletion POST means that request
+was refused. A mismatch on a later GET cannot establish what the old
+helper did. Show an unknown outcome and ask the user to rescan.
+Discard the old view and read status again. Never replay an interrupted
+action. For an SSH map the remote helper
 checks its own identifier. Host management stays local. This check is
 independent of authentication and is optional for clients of older APIs.
 

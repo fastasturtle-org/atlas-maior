@@ -1,6 +1,6 @@
 import type { ColourMode } from "../api/types.ts";
 import { rootLength } from "../format/paths.ts";
-import type { Sheet } from "./app-state.ts";
+import type { InterruptedRemoval, Sheet } from "./app-state.ts";
 
 /** The colour mode named in the page address: `?colour=age`; anything else (also the old `rules`) is type. */
 export function colourFromUrl(url: URL): ColourMode {
@@ -32,22 +32,23 @@ const INTERRUPTED_KEY = "maior.interrupted";
 export type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /** A replacement helper has no history for our last request. Carry only a warning across the reload. */
-export function rememberInterruption(storage?: TabStorage): void {
+export function rememberInterruption(storage: TabStorage | undefined, outcome: InterruptedRemoval): void {
   try {
-    storage?.setItem(INTERRUPTED_KEY, "1");
+    storage?.setItem(INTERRUPTED_KEY, outcome);
     storage?.removeItem(ITEM_ATTEMPT_KEY);
   } catch {
     // The tab may have disabled storage.
   }
 }
 
-export function takeInterruption(storage?: TabStorage): boolean {
+export function takeInterruption(storage?: TabStorage): InterruptedRemoval | null {
   try {
-    if (storage?.getItem(INTERRUPTED_KEY) !== "1") return false;
-    storage.removeItem(INTERRUPTED_KEY);
-    return true;
+    const outcome = storage?.getItem(INTERRUPTED_KEY);
+    if (outcome !== "declined" && outcome !== "unknown") return null;
+    storage?.removeItem(INTERRUPTED_KEY);
+    return outcome;
   } catch {
-    return false;
+    return null;
   }
 }
 

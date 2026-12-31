@@ -61,7 +61,17 @@ describe("ApiClient requests", () => {
     api.pinScan(4);
     await expect(api.deleteItem(7, 42)).rejects.toMatchObject({ code: "map_replaced" });
     expect(api.replaced).toBe(true);
+    expect(api.session.reason).toMatchObject({ removalRefused: true });
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes a refused list deletion from a lost progress read", async () => {
+    for (const submit of [true, false]) {
+      const api = new ApiClient({ token: "t", fetch: async () => Response.json({ error: "map_replaced" }, { status: 409 }) });
+      api.pinScan(4);
+      await expect(submit ? api.deleteTheSet(4, 3, 42) : api.setDeleteProgress()).rejects.toMatchObject({ code: "map_replaced" });
+      expect(api.session.reason).toMatchObject({ removalRefused: submit });
+    }
   });
 
   it("bounds status and list reads without expiring the session", async () => {

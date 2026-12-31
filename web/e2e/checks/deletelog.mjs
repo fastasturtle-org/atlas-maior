@@ -16,6 +16,58 @@ function waitForProgress() {
   };
 }
 
+// A rejected POST never ran. A replacement discovered by a later progress GET
+// cannot tell us whether the old server completed the request.
+async function replaced(ctx, page, wait, refused) {
+  page.step = refused ? "a new helper refuses an outdated removal" : "the helper changes before the first progress read";
+  await page.viewport(1280, 800);
+  await page.nav(await ctx.scenario("delete-cancel"));
+  if (!(await page.waitReady())) throw new Error("Missing mock map");
+  await page.js("document.querySelector('#list .row').click()");
+  if (!(await wait("document.querySelector('.delete-now:enabled')?.offsetWidth > 0"))) throw new Error("Missing Delete now");
+  const hook = await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const request = window.fetch;
+    window.fetch = (url, options) => {
+      if (options?.method === "POST" && new URL(url, location.href).pathname.endsWith("/delete"))
+        sessionStorage.setItem("removalPosts", "replayed");
+      return request(url, options);
+    };
+  }` });
+  await page.js(`(() => {
+    sessionStorage.setItem("removalPosts", "0");
+    const request = window.fetch;
+    window.fetch = async (target, options) => {
+      if (new URL(target, location.href).pathname !== "/api/v1/delete") return request(target, options);
+      if (options.method === "POST") {
+        sessionStorage.setItem("removalPosts", String(Number(sessionStorage.getItem("removalPosts")) + 1));
+        if (!${refused}) {
+          await request(target, options);
+          throw new TypeError("Failed to fetch");
+        }
+      }
+      return Response.json({error: "map_replaced"}, {status: 409});
+    };
+    document.querySelector(".delete-now").click();
+  })()`);
+  const expected = refused ? "Request declined" : "Deletion status unknown";
+  if (!(await wait(`document.querySelector("#delete-log:not([hidden]) p")?.innerText.includes("${expected}")`)))
+    throw new Error("Missing replacement result: " + expected);
+  if (!(await page.waitReady()) || await page.js('sessionStorage.getItem("removalPosts")') !== "1")
+    throw new Error("The new page was unavailable or repeated a removal");
+  await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: hook.result.identifier });
+  await page.viewport(375, 700);
+  await sleep(350);
+  const fits = await page.js(`(() => {
+    const log = document.querySelector("#delete-log");
+    const button = log.querySelector("button").getBoundingClientRect();
+    return log.scrollWidth <= log.clientWidth + 1 && log.scrollHeight <= log.clientHeight + 1 &&
+      document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2) === log.querySelector("button");
+  })()`);
+  if (!fits) throw new Error("The result or Dismiss is clipped on a narrow map");
+  await page.shot(join(ctx.out, refused ? "declined.png" : "unknown.png"));
+  await page.js('document.querySelector("#delete-log button").click()');
+}
+
 async function reloadItem(ctx, page, wait) {
   page.step = "reload while the mock is removing a single folder";
   await page.viewport(1320, 845);
@@ -98,6 +150,8 @@ export default async function deletelog(ctx) {
       if (await page.visible("#delete-log")) failures.push(`${kind}: Dismiss left the warning open`);
       for (const error of page.takeErrors()) failures.push(`${kind}: ${error.kind} ${error.text ?? error.status}`);
     }
+    await replaced(ctx, page, wait, false);
+    await replaced(ctx, page, wait, true);
     await reloadItem(ctx, page, wait);
     for (const error of page.takeErrors()) failures.push("reload: " + error.text);
   } finally {

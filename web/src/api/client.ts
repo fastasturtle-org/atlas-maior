@@ -1,6 +1,6 @@
 import { span } from "../app/spans.ts";
 import { buildLayout, type TreemapLayout, type WireRect } from "../model/layout.ts";
-import { ApiError, isForbidden, NotReadyError, StaleScanError } from "./errors.ts";
+import { ApiError, isForbidden, MapReplacedError, NotReadyError, StaleScanError } from "./errors.ts";
 import {
   toNodeRules,
   toPlaceRule,
@@ -129,7 +129,7 @@ export class ApiClient {
     // Never let an old page use its node IDs on that helper.
     const instance = s.map_instance ?? null;
     if (this.instance !== undefined && this.instance !== instance) {
-      const error = new ApiError(409, "map_replaced", "The map session changed.");
+      const error = new MapReplacedError();
       this.expire(error);
       throw error;
     }
@@ -485,7 +485,8 @@ export class ApiClient {
     const signals = [this.session];
     if (signal) signals.push(signal);
     if (method === "GET" && query.scan !== undefined) signals.push(this.scanReads.signal);
-    if (endpoint === "delete" || endpoint === "set/delete") signals.push(AbortSignal.timeout(15_000));
+    const removal = endpoint === "delete" || endpoint === "set/delete";
+    if (removal) signals.push(AbortSignal.timeout(15_000));
     else if (method === "GET") signals.push(AbortSignal.timeout(30_000));
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
@@ -521,7 +522,8 @@ export class ApiClient {
     init.signal?.throwIfAborted();
     // Some views intentionally ignore a failed background request.
     if (isForbidden(error)) this.expire();
-    else if (error.code === "map_replaced") this.expire(error);
+    else if (error.status === 409 && error.code === "map_replaced")
+      this.expire(new MapReplacedError(removal && method === "POST"));
     throw error;
   }
 }

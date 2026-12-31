@@ -1,9 +1,15 @@
 import type { SetDeleteProgress } from "../api/set.ts";
 import type { DeleteProgress } from "../api/types.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
-import type { AppState } from "../state/app-state.ts";
+import type { AppState, InterruptedRemoval } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
+
+export function interruptedReport(interrupted: InterruptedRemoval): AppState["deletionReport"] {
+  const outcome = interrupted === "declined" ? "Request declined. The map changed before deletion."
+    : "Deletion status unknown. Rescan before trying again.";
+  return { outcome, logFailed: false, interrupted };
+}
 
 /** A reload can lose the original selection. Keep the recovered result even if the log succeeded. */
 export function deletionReport(p: DeleteProgress | SetDeleteProgress, recovered = false): AppState["deletionReport"] {
