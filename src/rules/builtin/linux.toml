@@ -1,8 +1,133 @@
 [group]
 id = "linux"
 title = "Linux"
-description = "Per-user application data on Linux desktops."
+description = "Linux system files, package managers, logs, desktop applications and development tools."
 draft = true
+
+# System locations
+
+[[rule]]
+id = "swap-file"
+title = "Possible Linux swap file"
+kind = "file"
+path = ["/swapfile", "/swap.img"]
+explain = "Linux can use a file with this name to store memory pages on disk. The name alone does not show whether swap is active."
+
+[[rule]]
+id = "usr"
+title = "Installed software"
+kind = "folder"
+path = "/usr"
+explain = "System commands, applications, libraries and shared resources installed for all users."
+
+[[rule]]
+id = "libraries"
+title = "Libraries and program components"
+kind = "folder"
+path = "/usr/lib"
+explain = "Applications load shared libraries from this directory and run helper programs stored alongside them."
+
+[[rule]]
+id = "firmware"
+title = "Device firmware"
+kind = "folder"
+path = "/usr/lib/firmware"
+explain = "Linux drivers can load these files onto devices such as network adapters and graphics cards."
+
+[[rule]]
+id = "kernel-modules"
+title = "Linux kernel modules"
+kind = "folder"
+path = "/usr/lib/modules"
+explain = "Drivers, file system support and other loadable modules are grouped by kernel version."
+
+[[rule]]
+id = "shared-data"
+title = "Shared application resources"
+kind = "folder"
+path = "/usr/share"
+explain = "Installed programs share fonts, icons, translations and manuals that work across processor architectures."
+
+[[rule]]
+id = "opt"
+title = "Add-on software"
+kind = "folder"
+path = "/opt"
+explain = "Applications installed here usually keep their programs and resources together in a folder for the product or vendor."
+
+[[rule]]
+id = "var"
+title = "System and service data"
+kind = "folder"
+path = "/var"
+explain = "System services write logs, caches, databases and other changing data here."
+
+[[rule]]
+id = "var-tmp"
+title = "Temporary working files"
+kind = "folder"
+path = "/var/tmp"
+explain = "Programs use this directory for temporary files that may need to survive a reboot."
+
+[[rule]]
+id = "journal"
+title = "System journal"
+kind = "folder"
+path = "/var/log/journal"
+explain = "systemd-journald stores system and service logs here so they remain available after a reboot."
+
+[[rule]]
+id = "kdump"
+title = "Crash dump boot files"
+kind = "folder"
+path = "/var/lib/kdump"
+explain = "kdump-tools keeps links to the kernel and initial RAM disk used to capture memory after a kernel crash."
+
+# Package managers
+
+[[rule]]
+id = "snap-seed"
+title = "Initial snap packages"
+kind = "folder"
+path = "/var/lib/snapd/seed"
+explain = "Snap packages and metadata supplied with the system image for initial setup."
+
+[[rule]]
+id = "snaps"
+title = "Installed snap packages"
+kind = "folder"
+path = "/var/lib/snapd/snaps"
+explain = "snapd mounts installed snap revisions from these compressed package files. Several revisions of a snap can coexist."
+
+[[rule]]
+id = "apt"
+title = "APT package data"
+kind = "folder"
+path = "/var/lib/apt"
+explain = "APT stores repository indexes and records which packages it installed automatically as dependencies."
+
+[[rule]]
+id = "apt-lists"
+title = "APT repository indexes"
+kind = "folder"
+path = "/var/lib/apt/lists"
+explain = "APT downloads these lists from configured repositories to find available packages and versions."
+
+[[rule]]
+id = "apt-archives"
+title = "APT package downloads"
+kind = "folder"
+path = "/var/cache/apt/archives"
+explain = "APT keeps downloaded .deb packages here. The partial folder holds downloads in progress."
+
+[[rule]]
+id = "dpkg"
+title = "dpkg package database"
+kind = "folder"
+path = "/var/lib/dpkg"
+explain = "dpkg records which packages are installed, their versions and the files each package provides."
+
+# User applications and tools
 
 [[rule]]
 id = "trash"
@@ -10,3 +135,94 @@ title = "Trash"
 kind = "folder"
 path = "~/.local/share/Trash"
 explain = "Files moved to the desktop Trash and records of their original locations."
+
+[[rule]]
+id = "container-storage"
+title = "User container storage"
+kind = "folder"
+path = "~/.local/share/containers/storage"
+explain = "Container tools such as Podman store images, writable container layers and volumes here when run without root privileges."
+
+[[rule]]
+id = "pnpm-store"
+title = "pnpm package store"
+kind = "folder"
+path = "~/.local/share/pnpm/store"
+explain = "pnpm shares package files across projects by linking or copying them from this store."
+
+[[rule]]
+id = "uv-python"
+title = "Python installations managed by uv"
+kind = "folder"
+path = "~/.local/share/uv/python"
+explain = "uv installs Python interpreters here for use by projects and virtual environments."
+
+[[rule]]
+id = "rust-toolchains"
+title = "Rust toolchains"
+kind = "folder"
+path = "~/.rustup/toolchains"
+explain = "rustup manages separate installations of the Rust compiler, standard library and tools for different versions and platforms."
+
+[[rule]]
+id = "go-build"
+title = "Go build cache"
+kind = "folder"
+path = "~/.cache/go-build"
+explain = "Go reuses compiled packages and test results from this cache across builds."
+
+[[rule]]
+id = "tracker"
+title = "GNOME search index"
+kind = "folder"
+path = "~/.cache/tracker3"
+explain = "GNOME's file indexer stores a searchable database of file metadata here."
+
+[[rule]]
+id = "chrome-cache"
+title = "Google Chrome cache"
+kind = "folder"
+path = "~/.cache/google-chrome"
+explain = "Chrome keeps cached copies of web resources for each browser profile here."
+
+[[rule]]
+id = "chrome-data"
+title = "Google Chrome profiles"
+kind = "folder"
+path = "~/.config/google-chrome"
+explain = "Chrome stores profiles and settings here. Profiles can include bookmarks, browsing history and cookies."
+
+[[rule]]
+id = "vscode-server"
+title = "VS Code Server"
+kind = "folder"
+path = "~/.vscode-server"
+explain = "Visual Studio Code installs its server and extensions here to run on this machine during remote development."
+
+[[rule]]
+id = "vscode-extensions"
+title = "Remote VS Code extensions"
+kind = "folder"
+path = "~/.vscode-server/extensions"
+explain = "Extensions installed on this machine can work directly with the files and tools in a remote workspace."
+
+[[rule]]
+id = "vscode-servers"
+title = "VS Code Server builds"
+kind = "folder"
+path = "~/.vscode-server/cli/servers"
+explain = "The VS Code command-line tool keeps server builds for different versions of the editor here."
+
+[[rule]]
+id = "jetbrains-settings"
+title = "JetBrains IDE settings"
+kind = "folder"
+path = "~/.config/JetBrains"
+explain = "JetBrains IDEs keep preferences, keymaps and other settings in separate folders by product and version."
+
+[[rule]]
+id = "jetbrains-data"
+title = "JetBrains application data"
+kind = "folder"
+path = "~/.local/share/JetBrains"
+explain = "JetBrains tools store data here, including plugins for individual IDE versions and files managed by Toolbox."
