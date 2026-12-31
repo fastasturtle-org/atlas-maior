@@ -9,7 +9,7 @@ import type { TreemapLayout } from "../model/layout.ts";
 import type { RemovalView } from "../model/removal.ts";
 import { SetMark } from "../model/setmarks.ts";
 import { paintGlow } from "./glow.ts";
-import { placeLabels, type LabelPlan, type MapLabel, type Measure, type RegionLabel } from "./labels.ts";
+import { placeLabels, type MapLabel, type Measure, type RegionLabel } from "./labels.ts";
 import { buildPlan, type DrawPlan } from "./plan.ts";
 import { plateFit, plainLine, PLATE, type PlateLine, type RemovalPlate } from "../model/removal.ts";
 import {
@@ -400,7 +400,7 @@ export class Canvas2DRenderer implements TreemapRenderer {
   private readonly blockedNames = new Set<number>();
   private readonly widths = new Map<string, number>();
   private readonly hatches = new Map<string, CanvasPattern | null>();
-  private readonly placements = new WeakMap<TreemapLayout, { fonts: string; plan: LabelPlan }>();
+  private readonly placements = new WeakMap<TreemapLayout, { fonts: string; labels: MapLabel[] }>();
   private colour: DrawOptions["colour"] = "place";
   private look: DrawOptions["look"] = null;
   private focusBatches: { plan: DrawPlan; focus: number; batches: { color: string; slots: number[] }[] } | null = null;
@@ -484,15 +484,15 @@ export class Canvas2DRenderer implements TreemapRenderer {
   };
 
   /** The label placement of a layout, computed once per layout and font set. */
-  labelPlan(layout: TreemapLayout, theme: MapTheme): { plan: LabelPlan; ms: number } {
+  private labelsFor(layout: TreemapLayout, theme: MapTheme): { labels: MapLabel[]; ms: number } {
     const fonts = `${theme.serif}|${theme.sans}`;
     const cached = this.placements.get(layout);
-    if (cached && cached.fonts === fonts) return { plan: cached.plan, ms: 0 };
+    if (cached && cached.fonts === fonts) return { labels: cached.labels, ms: 0 };
     const start = performance.now();
-    const plan = placeLabels(layout, this.measure, { serif: theme.serif, sans: theme.sans });
-    this.placements.set(layout, { fonts, plan });
+    const labels = placeLabels(layout, this.measure, theme);
+    this.placements.set(layout, { fonts, labels });
     span("place", start);
-    return { plan, ms: performance.now() - start };
+    return { labels, ms: performance.now() - start };
   }
 
   draw(layout: TreemapLayout | null, palette: Palette, options: DrawOptions): DrawStats {
@@ -555,24 +555,24 @@ export class Canvas2DRenderer implements TreemapRenderer {
         ctx.fillStyle = batch.color;
         fillSlots(ctx, box, batch.slots);
       }
-      const placement = this.labelPlan(layout, palette.map);
+      const placement = this.labelsFor(layout, palette.map);
       placeMs = placement.ms;
-      this.indexLabels = placement.plan.labels;
+      this.indexLabels = placement.labels;
       for (const l of this.indexLabels) if (isFolderLabel(l)) this.folders.add(l.slot);
-      const placed = options.labels ? placement : null;
+      const visible = options.labels ? placement.labels : [];
       const setHatch = plan.inSet.length > 0 ? this.hatch(palette.map.setHatch) : null;
       if (setHatch) {
         ctx.fillStyle = setHatch;
         fillSlots(ctx, box, plan.inSet);
       }
-      paintSeams(context(this.seams), this.base.width, this.base.height, layout, box, palette.map, s, placed?.plan.labels ?? []);
+      paintSeams(context(this.seams), this.base.width, this.base.height, layout, box, palette.map, s, visible);
       ctx.drawImage(this.seams, 0, 0);
       const veil = this.look === "disk";
       let layer: LabelLayer | null = null;
       if (veil) {
-        if (placed) {
+        if (options.labels) {
           layer = { part: "under", veiled: (slot) => marks?.[slot] !== SetMark.In };
-          labels += paintLabels(ctx, layout, placed.plan.labels, palette, plan, s, layer);
+          labels += paintLabels(ctx, layout, visible, palette, plan, s, layer);
           layer = { ...layer, part: "over" };
         }
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -599,10 +599,10 @@ export class Canvas2DRenderer implements TreemapRenderer {
         ctx.stroke();
         ctx.restore();
       }
-      if (placed) {
-        labels += paintLabels(ctx, layout, placed.plan.labels, palette, plan, s, layer);
-        for (const l of placed.plan.labels) if (l.type === "region") regions.push(l);
-        this.drawnLabels = labelBoxes(placed.plan.labels, s);
+      if (options.labels) {
+        labels += paintLabels(ctx, layout, visible, palette, plan, s, layer);
+        for (const l of visible) if (l.type === "region") regions.push(l);
+        this.drawnLabels = labelBoxes(visible, s);
         this.folderLabels = this.drawnLabels.filter(isFolderLabel);
       }
     }

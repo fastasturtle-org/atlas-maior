@@ -51,17 +51,17 @@ const LEVEL: Record<MapLabel["type"], number> = { region: 1, tab: 2, file: 3, fi
 describe("placeLabels", () => {
   for (const seed of [5, 8, 13]) {
     const desk = mapOf(1124, 852, seed);
-    const plan = placeLabels(desk, measure, fonts);
+    const labels = placeLabels(desk, measure, fonts);
 
     it(`never lets two labels overlap (seed ${seed})`, () => {
-      const boxes = plan.labels.map((l) => l.box);
+      const boxes = labels.map((l) => l.box);
       for (let i = 0; i < boxes.length; i++) {
         for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i]!, boxes[j]!)).toBe(0);
       }
     });
 
     it(`keeps every label inside its block and on the map (seed ${seed})`, () => {
-      for (const l of plan.labels) {
+      for (const l of labels) {
         expect(l.box.x).toBeGreaterThanOrEqual(-0.5);
         expect(l.box.y).toBeGreaterThanOrEqual(-0.5);
         expect(l.box.x + l.box.w).toBeLessThanOrEqual(desk.width + 0.5);
@@ -75,8 +75,8 @@ describe("placeLabels", () => {
     });
 
     it(`never puts a region name on a named file (seed ${seed})`, () => {
-      const regions = plan.labels.filter((l) => l.type === "region");
-      const files = plan.labels.filter((l) => l.type === "file");
+      const regions = labels.filter((l) => l.type === "region");
+      const files = labels.filter((l) => l.type === "file");
       expect(regions.length).toBeGreaterThan(0);
       for (const r of regions) {
         for (const f of files) expect(overlap(r.box, f.box)).toBe(0);
@@ -85,9 +85,9 @@ describe("placeLabels", () => {
     });
 
     it(`uses type of at least the minimum size and three levels at most (seed ${seed})`, () => {
-      const levels = new Set(plan.labels.map((l) => LEVEL[l.type]));
+      const levels = new Set(labels.map((l) => LEVEL[l.type]));
       expect(levels.size).toBeLessThanOrEqual(3);
-      for (const l of plan.labels) {
+      for (const l of labels) {
         expect(fontPx(l.font)).toBeGreaterThanOrEqual(MIN_LABEL_PX);
         if ("figFont" in l) expect(fontPx(l.figFont)).toBeGreaterThanOrEqual(MIN_LABEL_PX);
       }
@@ -108,7 +108,7 @@ describe("placeLabels", () => {
       chains: { 2: [3] },
       values: { 1: 4e9, 2: 1e9, 3: 1e9, 4: 9e8 },
     });
-    const labels = placeLabels(layout, measure, fonts).labels;
+    const labels = placeLabels(layout, measure, fonts);
     expect(folderCaption(layout, 2)).toBe("target");
     expect(folderCaption(layout, 3)).toBe("build");
     expect(regionsOfMap(layout).owner[1]).toBe(0);
@@ -117,7 +117,7 @@ describe("placeLabels", () => {
 
   it("names the largest regions first and gives them the largest type", () => {
     const desk = mapOf(1124, 852);
-    const regions = placeLabels(desk, measure, fonts).labels.filter((l) => l.type === "region");
+    const regions = placeLabels(desk, measure, fonts).filter((l) => l.type === "region");
     const areas = regions.map((r) => desk.w[r.slot]! * desk.h[r.slot]!);
     expect(areas).toEqual([...areas].sort((a, b) => b - a));
     const sizes = regions.map((r) => (r.type === "region" ? r.size : 0));
@@ -128,16 +128,16 @@ describe("placeLabels", () => {
   });
 
   it("puts fewer labels on a phone map", () => {
-    const desk = placeLabels(mapOf(1124, 852), measure, fonts).labels;
-    const phone = placeLabels(mapOf(370, 640), measure, fonts).labels;
+    const desk = placeLabels(mapOf(1124, 852), measure, fonts);
+    const phone = placeLabels(mapOf(370, 640), measure, fonts);
     expect(phone.length).toBeLessThan(desk.length);
     expect(phone.filter((l) => l.type === "region").every((l) => l.box.w <= 370)).toBe(true);
     expect(phone.filter((l) => l.type === "figure").length).toBeLessThanOrEqual(5);
   });
 
-  it("gives an empty plan for an empty layout", () => {
+  it("gives no labels for an empty layout", () => {
     const empty = buildLayout({ scanId: 1, rootId: 0, width: 0, height: 0, truncated: false, rects: [], labels: {} });
-    expect(placeLabels(empty, measure, fonts)).toEqual({ labels: [], hidden: 0 });
+    expect(placeLabels(empty, measure, fonts)).toEqual([]);
   });
 });
 
@@ -158,7 +158,7 @@ function twoRegions(width: number, height: number, share: number, name = "ult"):
 }
 
 function regionLabel(layout: TreemapLayout, slot = 1) {
-  const label = placeLabels(layout, measure, fonts).labels.find((l) => l.type === "region" && l.slot === slot);
+  const label = placeLabels(layout, measure, fonts).find((l) => l.type === "region" && l.slot === slot);
   if (label?.type !== "region") throw new Error(`Missing region label for slot ${slot}`);
   return label;
 }
@@ -194,7 +194,7 @@ describe("region name sizes", () => {
 
 describe("type", () => {
   it("uses the serif roman for names and the sans for figures, never italic", () => {
-    const { labels } = placeLabels(mapOf(1124, 852), measure, { serif: "S", sans: "A" });
+    const labels = placeLabels(mapOf(1124, 852), measure, { serif: "S", sans: "A" });
     expect(labels.length).toBeGreaterThan(0);
     for (const l of labels) {
       expect(l.font).toMatch(l.type === "figure" ? / A$/ : / S$/);
@@ -261,7 +261,7 @@ describe("tabs of a folder and of a folder inside it at the same corner", () => 
   ] as const) {
     it(`keeps the named folder visible without overlapping a parent or sibling (${name})`, () => {
       const layout = make();
-      const labels = placeLabels(layout, measure, fonts).labels;
+      const labels = placeLabels(layout, measure, fonts);
       const owner = labels.find(l => l.slot === outer);
       const child = labels.find(l => l.slot === inner);
       expect(owner).toBeDefined();
@@ -292,7 +292,7 @@ describe("tabs read from outside in on the mock maps", () => {
     for (const [w, h] of [[1124, 852], [1440, 900], [390, 640]] as const) {
       it(`never puts a tab after or below the tab of a folder inside it (${name}, ${w}×${h})`, () => {
         const layout = scenarioMap(name, root, w, h);
-        const tabs = placeLabels(layout, measure, fonts).labels.filter((l) => l.type === "tab");
+        const tabs = placeLabels(layout, measure, fonts).filter((l) => l.type === "tab");
         const above = (inner: number, outer: number) => {
           for (let p = layout.parent[inner]!; p > 0; p = layout.parent[p]!) if (p === outer) return true;
           return false;
@@ -326,13 +326,13 @@ describe("tabs read from outside in on the mock maps", () => {
       ],
       labels: { 1: "Documents", 2: "a".repeat(150) }, values: { 1: 1e9, 2: 1e9 },
     });
-    const plan = placeLabels(layout, measure, fonts);
-    expect(plan.labels.map((l) => [l.type, l.slot])).toEqual([["region", 1]]);
+    const labels = placeLabels(layout, measure, fonts);
+    expect(labels.map((l) => [l.type, l.slot])).toEqual([["region", 1]]);
   });
 
   it("uses printed disk names consistently in the index", () => {
     const layout = scenarioMap("named-corner", "/", 1124, 852);
-    const labels = placeLabels(layout, measure, fonts).labels;
+    const labels = placeLabels(layout, measure, fonts);
     const index = mapIndex(layout, labels);
     expect(index.some(e => e.name === "accio")).toBe(true);
     expect(index.some(e => e.name === "accio data")).toBe(false);

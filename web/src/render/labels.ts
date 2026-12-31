@@ -77,12 +77,6 @@ export interface LabelFonts {
   sans: string;
 }
 
-export interface LabelPlan {
-  labels: MapLabel[];
-  /** Labels that gave way to a region name. */
-  hidden: number;
-}
-
 export type Measure = (font: string, text: string) => number;
 
 /** Below this width the map is a phone map: fewer labels, not smaller type. */
@@ -92,10 +86,13 @@ export const PHONE_WIDTH = 600;
 export const LABEL_MIN_W = 39;
 export const LABEL_MIN_H = 14;
 
-function overlap(a: Box, b: Box): number {
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-  return w > 0 && h > 0 ? w * h : 0;
+function meets(a: Box, b: Box, gap = 0): boolean {
+  return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap &&
+    a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+}
+
+function hasRoom(labels: readonly MapLabel[], box: Box, gap = 0): boolean {
+  return !labels.some((l) => meets(l.box, box, gap));
 }
 
 function rectOf(layout: TreemapLayout, slot: number): Box {
@@ -122,36 +119,31 @@ export function folderCaption(layout: TreemapLayout, slot: number): string {
   return cutHash(name);
 }
 
-export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: LabelFonts): LabelPlan {
+export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: LabelFonts): MapLabel[] {
   const { width: W, height: H } = layout;
   const A = W * H;
   const labels: MapLabel[] = [];
-  if (!layout.count || !A) return { labels, hidden: 0 };
+  if (!layout.count || !A) return labels;
   const phone = W < PHONE_WIDTH;
   const largeFileFont = `400 18px ${fonts.serif}`;
   const fileFont = `400 15px ${fonts.serif}`;
   const fileSizeFont = `400 11px ${fonts.sans}`;
   const standaloneSizeFont = `400 11.5px ${fonts.sans}`;
-  const placed: Box[] = [];
-  let hidden = 0;
-  const hits = (b: Box) => placed.some((p) => overlap(b, p) > 0);
   const value = (slot: number) => layout.values.get(layout.id[slot]!);
-  const nameOf = (slot: number) => layout.labels.get(layout.id[slot]!);
-  const blocks: number[] = [];
-  const lakes: number[] = [];
   const area = (s: number) => layout.w[s]! * layout.h[s]!;
+  // Both passes consider files in descending area. Reserve names before adding standalone sizes.
+  const files: number[] = [];
   for (let i = 1; i < layout.count; i++) {
-    if (layout.kind[i] !== Kind.File) continue;
-    blocks.push(i);
-    if (area(i) >= A * 0.0035 && nameOf(i)) lakes.push(i);
+    if (layout.kind[i] === Kind.File && area(i) >= A * 0.0015) files.push(i);
   }
-  lakes.sort((a, b) => area(b) - area(a));
+  files.sort((a, b) => area(b) - area(a));
 
-  // Reserve the file names first. A large file can fill almost its whole folder.
   const named = new Set<number>();
-  for (const s of lakes) {
+  for (const s of files) {
+    if (area(s) < A * 0.0035) break;
+    const name = layout.labels.get(layout.id[s]!);
+    if (!name) continue;
     const r = rectOf(layout, s);
-    const name = nameOf(s)!;
     const big = area(s) >= A * 0.02;
     for (const font of big ? [largeFileFont, fileFont] : [fileFont]) {
       const lh = font === largeFileFont ? 18 : 15;
@@ -180,34 +172,26 @@ export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: Labe
       const cx = r.x + r.w / 2;
       const topY = r.y + r.h / 2 - th / 2;
       const box = { x: cx - wmax / 2 - 4, y: topY - 2, w: wmax + 8, h: th + 4 };
-      if (hits(box)) {
-        hidden++;
-        break;
-      }
+      if (!hasRoom(labels, box)) break;
       labels.push({ type: "file", slot: s, lines, font, lineHeight: lh, x: cx, top: topY, fig, figFont: fileSizeFont, box });
-      placed.push(box);
       named.add(s);
       break;
     }
   }
   const maxFigures = phone ? 5 : 10;
-  const middle = blocks
-    .filter((s) => layout.kind[s] === Kind.File && !named.has(s) && area(s) >= A * 0.0015 && value(s) !== undefined)
-    .sort((a, b) => area(b) - area(a));
   let figures = 0;
-  for (const s of middle) {
+  for (const s of files) {
     if (figures >= maxFigures) break;
+    if (named.has(s)) continue;
+    const bytes = value(s);
+    if (bytes === undefined) continue;
     const r = rectOf(layout, s);
-    const text = formatFigure(value(s)!);
+    const text = formatFigure(bytes);
     const w = measure(standaloneSizeFont, text);
     if (w + 8 > r.w || r.h < 17) continue;
     const box = { x: r.x + r.w / 2 - w / 2 - 3, y: r.y + r.h / 2 - 8, w: w + 6, h: 16 };
-    if (hits(box)) {
-      hidden++;
-      continue;
-    }
+    if (!hasRoom(labels, box)) continue;
     labels.push({ type: "figure", slot: s, text, font: standaloneSizeFont, x: r.x + r.w / 2, y: r.y + r.h / 2 + 4, box });
-    placed.push(box);
     figures++;
   }
 
@@ -216,17 +200,12 @@ export function placeLabels(layout: TreemapLayout, measure: Measure, fonts: Labe
   // folder's. Keep the caption, including the figure, just once.
   const captions = new Map<number, string>();
   for (const l of labels) if ((l.type === "region" || l.type === "tab") && l.fig) captions.set(l.slot, l.fig);
-  const visible = labels.filter((l) => {
+  return labels.filter((l) => {
     if (l.type !== "figure") return true;
     const parent = layout.parent[l.slot]!;
     return captions.get(parent) !== l.text || layout.firstChild[parent] !== l.slot || layout.nextSibling[l.slot] !== -1;
   });
-  return { labels: visible, hidden: hidden + labels.length - visible.length };
 }
-
-const meets = (a: Box, b: Box, gap: number) =>
-  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap &&
-  a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 function placeFolderNames(L: TreemapLayout, labels: MapLabel[], measure: Measure, fonts: LabelFonts): void {
   const total = L.width * L.height;
@@ -234,7 +213,6 @@ function placeFolderNames(L: TreemapLayout, labels: MapLabel[], measure: Measure
   const font = (size: number) => `400 ${size}px ${fonts.serif}`;
   const figure = (size: number) => `400 ${size}px ${fonts.sans}`;
   const placed = new Set<number>();
-  const free = (box: Box, d: number) => !labels.some((l) => meets(l.box, box, d));
   const folder = (slot: number) => L.kind[slot] === Kind.Dir && !placed.has(slot);
   const bytes = (slot: number) => L.values.get(L.id[slot]!);
   const lands = regions(L).roots;
@@ -245,7 +223,7 @@ function placeFolderNames(L: TreemapLayout, labels: MapLabel[], measure: Measure
     const v = bytes(slot);
     if (!name || v === undefined) return;
     const b = rectOf(L, slot);
-    if (labels.some((l) => l.type === "file" && meets(b, l.box, 0) && area(l.slot) > area(slot) * 0.6)) return;
+    if (labels.some((l) => l.type === "file" && meets(b, l.box) && area(l.slot) > area(slot) * 0.6)) return;
     const fig = formatFigure(v);
     const size = Math.min(31, Math.max(17, Math.round(Math.sqrt(area(slot)) / 17) + 10));
     for (let px = size; px >= 17; px -= 2) {
@@ -260,12 +238,12 @@ function placeFolderNames(L: TreemapLayout, labels: MapLabel[], measure: Measure
       const y0 = b.y + (b.h - h) / 2;
       const candidates = [y0];
       for (const { box } of labels) {
-        if (meets(box, b, 0)) candidates.push(box.y - h - 8, box.y + box.h + 8);
+        if (meets(box, b)) candidates.push(box.y - h - 8, box.y + box.h + 8);
       }
       for (const top of candidates.sort((a, b) => Math.abs(a - y0) - Math.abs(b - y0))) {
         if (Math.abs(top - y0) > (b.h - h) * 0.32) continue;
         const box = { x: b.x + (b.w - w) / 2, y: top, w, h };
-        if (!free(box, 7)) continue;
+        if (!hasRoom(labels, box, 7)) continue;
         const y = top + h / 2 + px * (inline ? 0.31 : -0.06);
         labels.push({
           type: "region", slot, text: name, font: face, size: px, x: box.x + w / 2, y, box,
@@ -280,7 +258,7 @@ function placeFolderNames(L: TreemapLayout, labels: MapLabel[], measure: Measure
 
   // A file caption can yield the corner only if it still fits in its own file.
   function reserve(box: Box, slot: number): boolean {
-    if (free(box, 2)) return true;
+    if (hasRoom(labels, box, 2)) return true;
     if (area(slot) < total * 0.003) return false;
     const moves: (FileLabel | FigureLabel)[] = [];
     const y = box.y + box.h + 3;
@@ -357,11 +335,11 @@ function placeFolderNames(L: TreemapLayout, labels: MapLabel[], measure: Measure
         if (area(slot) < total * 0.003) continue;
         edge = "right";
         box.x = b.x + b.w - box.w - 1;
-        if (!ordered(slot, box) || !free(box, 2)) {
+        if (!ordered(slot, box) || !hasRoom(labels, box, 2)) {
           edge = "low";
           box.x = b.x;
           box.y = b.y + b.h - box.h - 6;
-          if (!ordered(slot, box) || !free(box, 2)) continue;
+          if (!ordered(slot, box) || !hasRoom(labels, box, 2)) continue;
         }
       }
       tabs.set(slot, box);

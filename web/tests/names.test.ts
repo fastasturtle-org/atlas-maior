@@ -163,12 +163,12 @@ describe("the views show the display form", () => {
     expect(texts.length).toBe(raw.length);
     for (const t of texts) expect(t).not.toMatch(HIDDEN);
     expect(texts.some((t) => t.includes("שלום עולם"))).toBe(true);
-    const plan = placeLabels(layout, (_font, text) => [...text].length * 6, { serif: "serif", sans: "sans" });
-    for (const l of plan.labels) {
+    const labels = placeLabels(layout, (_font, text) => [...text].length * 6, { serif: "serif", sans: "sans" });
+    for (const l of labels) {
       if (l.type === "file") for (const line of l.lines) expect(line).not.toMatch(HIDDEN);
       else if (l.type === "tab" || l.type === "region" || l.type === "figure") expect(l.text).not.toMatch(HIDDEN);
     }
-    expect(plan.labels.length).toBeGreaterThan(0);
+    expect(labels.length).toBeGreaterThan(0);
   });
 
   it("keeps the hovered name and the full path hint free of hidden characters", () => {

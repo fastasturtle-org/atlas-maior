@@ -163,7 +163,7 @@ describe("the veil of sheet II", () => {
     expect(veil).toBeGreaterThan(0);
     expect(base[veil]!.fill).toBe(palette.map.paperAlpha(SET_VEIL_ALPHA));
     expect(base.filter((c) => c.method === "fill" && c.args[0] === "evenodd").length).toBe(1);
-    const placed = renderer.labelPlan(layout, palette.map).plan.labels;
+    const placed = renderer.mapLabels();
     const tabTexts = placed.flatMap((l) => (l.type === "tab" ? [l.text, ...(l.fig ? [l.fig] : [])] : []));
     const fileTexts = placed.flatMap((l) => (l.type === "file" ? [...l.lines, ...(l.fig ? [l.fig] : [])] : l.type === "figure" ? [l.text] : []));
     expect(tabTexts.length).toBeGreaterThan(0);
