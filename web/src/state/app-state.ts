@@ -98,6 +98,17 @@ export function anyDeleteRuns(state: Pick<AppState, "deletion" | "setDeletion">)
   return deleteRuns(state.deletion) || deleteRuns(state.setDeletion);
 }
 
+/** An edit starts with the node lookup and ends with a fresh view of its revision. */
+export function marksPending(state: AppState): boolean {
+  return state.pendingMarks > 0 || state.marksRefreshing ||
+    (state.status?.set?.revision ?? 0) > (state.deleteSet?.revision ?? 0);
+}
+
+export function canDeleteSet(state: AppState): boolean {
+  return !!state.status?.deleteEnabled && (state.deleteSet?.present ?? 0) > 0 &&
+    !isScanning(state) && !anyDeleteRuns(state) && !marksPending(state);
+}
+
 // A poll can see an existing operation before the local progress tracker resumes.
 export function removalPending(state: AppState): boolean {
   return anyDeleteRuns(state) || [state.status?.deleteState, state.status?.setDeleteState]
@@ -215,6 +226,8 @@ export interface AppState {
   switchingRoot: boolean;
   /** Edits that must reach the current server before another root takes over. */
   pendingMarks: number;
+  /** The review must get a fresh list before it can request a deletion. */
+  marksRefreshing: boolean;
   driveReview: DriveReview | null;
   /** The map that sheet II shows (see setMapView). */
   setView: SetMapView;
@@ -278,6 +291,7 @@ export function initialState(scheme: Scheme, theme: ThemeChoice = "auto"): AppSt
     homeOpen: false,
     switchingRoot: false,
     pendingMarks: 0,
+    marksRefreshing: false,
     driveReview: null,
     setView: "disk",
     setDeletion: null,

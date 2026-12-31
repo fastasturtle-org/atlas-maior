@@ -4,7 +4,7 @@ import { scannerSystem } from "../model/platform.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { capital, moveWords, placeState, setMove, stateWords, type PlaceState, type SetMove, type SetSign } from "../model/setstate.ts";
-import { anyDeleteRuns, hostName, type AppState, type SetDeletion } from "../state/app-state.ts";
+import { anyDeleteRuns, canDeleteSet, hostName, type AppState, type SetDeletion } from "../state/app-state.ts";
 import { confirmText } from "../model/hosts.ts";
 import { shownPlace } from "./placemodel.ts";
 
@@ -154,7 +154,7 @@ export function reviewModel(state: AppState): ReviewModel {
     rows,
     summary,
     warnings: (set?.warnings ?? []).map(safeText),
-    canDelete: state.status?.deleteEnabled === true && present > 0 && !runs && state.status?.state !== "scanning",
+    canDelete: canDeleteSet(state),
     canEdit: !off && !runs,
     phase: state.setDeletion ? reviewPhase(state.setDeletion, root, hostName(state)) : null,
   };

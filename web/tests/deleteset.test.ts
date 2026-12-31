@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockNode } from "../mock/tree.ts";
 import { Kind } from "../src/api/types.ts";
 import { Controller, DEFAULT_TIMING, type HashHistory } from "../src/app/controller.ts";
-import { initialState } from "../src/state/app-state.ts";
+import { canDeleteSet, initialState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { formatFigure } from "../src/format/format.ts";
 import { keyAction } from "../src/views/keys.ts";
@@ -54,6 +54,61 @@ function dirs(node: MockNode): MockNode[] {
 }
 
 describe("the delete set in the page", () => {
+  it("waits for both a late Unmark and the replacement list, including a failed first read", async () => {
+    const t = await ready();
+    const [a, b] = dirs(t.tree().root);
+    await t.controller.set.toggle(a!.id);
+    await t.controller.set.toggle(b!.id);
+    t.controller.showSheet("set");
+    await settle();
+    const entry = t.store.get().deleteSet!.members[0]!.entry;
+    const submit = vi.spyOn(t.api, "deleteTheSet");
+    const remove = t.api.removeFromSet.bind(t.api);
+    let release!: () => void;
+    vi.spyOn(t.api, "removeFromSet").mockImplementationOnce(async (...args) => {
+      await new Promise<void>((done) => { release = done; });
+      return remove(...args);
+    });
+    const editing = t.controller.set.removeEntry(entry);
+    expect(t.store.get().pendingMarks).toBe(1);
+    await t.controller.set.deleteAll();
+    expect(submit).not.toHaveBeenCalled();
+    vi.spyOn(t.api, "deleteSet").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    release();
+    await editing;
+    expect(t.store.get().pendingMarks).toBe(0);
+    expect(t.store.get().deleteSet!.places).toBe(2);
+    expect(t.server.set.members).toHaveLength(1);
+    expect(canDeleteSet(t.store.get())).toBe(false);
+    await t.controller.set.deleteAll();
+    await t.controller.poll();
+    await settle();
+    expect(t.store.get().deleteSet!.places).toBe(1);
+    expect(canDeleteSet(t.store.get())).toBe(true);
+    expect(submit).not.toHaveBeenCalled();
+    await t.controller.set.deleteAll();
+    expect(submit).toHaveBeenCalledExactlyOnceWith(1, t.server.set.revision, expect.any(Number));
+  });
+
+  it("reconciles an accepted exclusion whose reply was lost without repeating the edit", async () => {
+    const t = await ready();
+    const [folder] = dirs(t.tree().root);
+    await t.controller.set.toggle(folder!.id);
+    const keep = t.api.keepInSet.bind(t.api);
+    const edit = vi.spyOn(t.api, "keepInSet").mockImplementationOnce(async (...args) => {
+      await keep(...args);
+      throw new TypeError("Failed to fetch");
+    });
+    const submit = vi.spyOn(t.api, "deleteTheSet");
+    const saving = t.controller.set.toggle(folder!.children[0]!.id);
+    await t.controller.set.deleteAll();
+    await saving;
+    expect(edit).toHaveBeenCalledOnce();
+    expect(submit).not.toHaveBeenCalled();
+    expect(t.store.get().deleteSet?.kept).toBe(1);
+    expect(canDeleteSet(t.store.get())).toBe(true);
+  });
+
   it("releases the controls after repeated idle checks when a delete never arrives", async () => {
     const t = await ready();
     const [a] = dirs(t.tree().root);

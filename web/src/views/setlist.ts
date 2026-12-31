@@ -8,7 +8,7 @@ import { visibleMap } from "../model/camera.ts";
 import { nativePath } from "../model/platform.ts";
 import { shortcutKey } from "./layoutkey.ts";
 import { ROOT_ID } from "../model/setsheet.ts";
-import { anyDeleteRuns, displayedScan, hostName, isScanning, type AppState } from "../state/app-state.ts";
+import { anyDeleteRuns, canDeleteSet, displayedScan, hostName, isScanning, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
@@ -198,7 +198,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
     groups,
     warnings: (set?.warnings ?? []).map(safeText),
     canEdit: !off && !runs,
-    canDelete: state.status?.deleteEnabled === true && present > 0 && !runs && state.status?.state !== "scanning",
+    canDelete: canDeleteSet(state),
     deleteText: `Delete ${plural(present, "item", "items")} · ${formatFigure(set?.allocated ?? 0)}…`,
     phase: state.setDeletion && !outcome ? reviewPhase(state.setDeletion, root, hostName(state)) : null,
     outcome,
@@ -472,7 +472,8 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
 
   store.subscribe((state, prev) => {
     if (
-      changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "selection", "viewport") ||
+      changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "deletion", "selection", "viewport") ||
+      canDeleteSet(state) !== canDeleteSet(prev) ||
       (state.sheet === "set" && (changed(state, prev, "layout", "camera", "current") || displayedScan(state) !== displayedScan(prev))) ||
       state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
       canReview(state.status) !== canReview(prev.status) || state.status?.deleteEnabled !== prev.status?.deleteEnabled

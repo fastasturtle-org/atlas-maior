@@ -1,18 +1,63 @@
 import { join } from "node:path";
-import { launch, sleep, until } from "../cdp.mjs";
+import { CTRL, META, launch, sleep, until } from "../cdp.mjs";
+
+// Hold the lookup that decides what M changes. The command can stay open as the list catches up.
+async function pendingExclusion(ctx, page) {
+  page.step = "open the review while an exclusion is being saved";
+  await page.viewport(1320, 845);
+  await page.nav(await ctx.scenario("delete-cancel"));
+  if (!(await page.waitReady())) throw new Error("Missing mock map");
+  await page.js('(' + (() => {
+    const send = window.fetch;
+    const row = document.querySelector("#list .row");
+    window.submissions = 0;
+    window.fetch = async (url, options) => {
+      const { pathname, searchParams } = new URL(url, location.href);
+      if (pathname.endsWith("/set/delete") && options?.method === "POST") window.submissions++;
+      const response = await send(url, options);
+      if (pathname.endsWith("/node") && searchParams.get("id") === row.dataset.id && !window.release) {
+        await new Promise((resolve) => { window.release = resolve; });
+      }
+      return response;
+    };
+  }).toString() + ')()');
+  const row = await page.rect("#list .row");
+  await page.click(row.x + 40, row.y + row.h / 2);
+  await page.key("m");
+  await page.key("2");
+  const wait = (exp) => until(() => page.js(exp), { timeout: 5000 });
+  if (!(await wait("!!window.release && document.querySelector('.set-list-delete')?.disabled"))) {
+    throw new Error("The button allowed a delete before the lookup finished");
+  }
+  await page.js("document.querySelector('.set-list-delete').click()");
+  await page.key("k", { modifiers: process.platform === "darwin" ? META : CTRL });
+  await page.type("Delete the marked items");
+  await page.key("Enter");
+  if (!(await wait("document.querySelector('.commands-item[aria-disabled=true]')?.offsetWidth > 0"))) {
+    throw new Error("The command allowed a delete before the exclusion");
+  }
+  await page.shot(join(ctx.out, "pending-exclusion.png"));
+  await page.js("window.release()");
+  if (!(await wait("document.querySelector('.set-list-kept') && document.querySelector('.set-list-delete:enabled') && !document.querySelector('.commands-item[aria-disabled=true]') && window.submissions === 0"))) {
+    throw new Error("The exclusion did not update both controls or a delete was submitted");
+  }
+  await page.key("Escape");
+  await page.shot(join(ctx.out, "saved-exclusion.png"));
+}
 
 export default async function setreview(ctx) {
   const failures = [];
-  if (!ctx.mock) return { failures, notes: ["mock only"] };
+  if (!ctx.mock || process.env.MAIOR_API) return { failures, notes: ["mock only"] };
   const page = await launch({ w: 1280, h: 800, headed: ctx.headed });
   try {
+    await pendingExclusion(ctx, page);
     for (const [w, h, theme] of [[1280, 800, "light"], [390, 844, "dark"]]) {
       page.step = `review at ${w}px`;
       await page.viewport(w, h);
       await page.nav(ctx.with({ theme }, await ctx.scenario("delete-cancel")));
       if (!(await page.waitReady())) return { failures: ["the map did not appear"], notes: [] };
       await page.key("2");
-      if (!(await until(() => page.js("document.querySelectorAll('.set-list-row').length === 3")))) {
+      if (!(await until(() => page.js("document.querySelectorAll('.set-list-row').length === 3 && !!document.querySelector('.set-list-delete:enabled')")))) {
         return { failures: ["the initial three marks did not appear"], notes: [] };
       }
       // Change the mock list between the click and the POST, just as a second window could.

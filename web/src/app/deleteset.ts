@@ -9,7 +9,7 @@ import { nativePath } from "../model/platform.ts";
 import { placeState, setMove } from "../model/setstate.ts";
 import { unloggedDeletion } from "../views/deletelog.ts";
 import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
-import { anyDeleteRuns, deleteRuns, displayedScan, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
+import { anyDeleteRuns, canDeleteSet, deleteRuns, displayedScan, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
 
@@ -91,20 +91,24 @@ export class SetActions {
       this.resumed = true;
       void this.resume();
     }
-    const shown = this.store.get().deleteSet;
-    if (shown && shown.revision === status.set.revision && shown.scanId === status.scanId) return;
+    const { deleteSet: shown, marksRefreshing } = this.store.get();
+    if (!marksRefreshing && shown && shown.revision === status.set.revision && shown.scanId === status.scanId) return;
     void this.refresh();
   }
 
   /** Fetches the set; with check (sheet II) the server also looks at each place on disk. */
   refresh(check = this.store.get().sheet === "set"): Promise<void> {
     if (this.asking) return this.asking;
+    // Keep deletion unavailable after a failed read. The next status poll retries it.
+    this.store.update({ marksRefreshing: true });
     this.asking = this.api
       .deleteSet(check)
       .then(
         (view) => {
+          // A mark can finish while a read of the previous revision is still in flight.
+          if (this.revision !== null && view.revision < this.revision) return;
           this.seen(view.revision);
-          this.store.update({ deleteSet: view, ...this.resultAfter(view.revision) });
+          this.store.update({ deleteSet: view, marksRefreshing: false, ...this.resultAfter(view.revision) });
         },
         (e: unknown) => this.host.handleError(e),
       )
@@ -279,7 +283,7 @@ export class SetActions {
       this.host.notify(text ? `Undone: ${text.charAt(0).toLowerCase()}${text.slice(1)}` : "The marks are back as before the last change.");
       await this.refreshAfter(next);
     } catch (e) {
-      this.refused(e, { undo: true });
+      await this.refused(e, { undo: true });
     }
   }
 
@@ -354,9 +358,9 @@ export class SetActions {
 
   /** Starts the delete of the whole set. The server asks in one system dialog; the page only follows. */
   async deleteAll(): Promise<void> {
-    const { status, deleteSet, setDeletion, deletion } = this.store.get();
-    if (this.stopped || !status?.deleteEnabled || !deleteSet || deleteSet.present === 0) return;
-    if (deleteRuns(setDeletion) || deleteRuns(deletion)) return;
+    const state = this.store.get();
+    const { status, deleteSet } = state;
+    if (this.stopped || !status || !deleteSet || !canDeleteSet(state)) return;
     this.host.showSheet("set");
     this.host.dropNotice();
     this.store.update({ setDeletion: { phase: "asking", progress: null, message: null }, unloggedDeletion: null });
@@ -455,7 +459,7 @@ export class SetActions {
     } catch (e) {
       if (e instanceof ApiError && e.code === "protected" && markPath && showFolder) {
         this.host.notify(markRefusal(markPath, e.message), { label: "Show folder", run: showFolder });
-      } else this.refused(e, { markPath });
+      } else await this.refused(e, { markPath });
     }
   }
 
@@ -467,12 +471,13 @@ export class SetActions {
         this.announce(text, revision);
         await this.refreshAfter(revision);
       } catch (e) {
-        this.refused(e);
+        await this.refused(e);
       }
     });
   }
 
   private async refreshAfter(revision: number): Promise<void> {
+    this.seen(revision);
     const shown: SetView | null = this.store.get().deleteSet;
     if (shown?.revision === revision) return;
     if (this.asking) await this.asking;
@@ -484,12 +489,12 @@ export class SetActions {
     if (!this.stopped) await this.refresh(check);
   }
 
-  private refused(e: unknown, { undo, markPath }: { undo?: boolean; markPath?: string } = {}): void {
+  private async refused(e: unknown, { undo, markPath }: { undo?: boolean; markPath?: string } = {}): Promise<void> {
     const report = (why: string) => this.host.notify(markPath ? markRefusal(markPath, why) : why);
     if (e instanceof ApiError && e.status === 409 && !(e instanceof StaleScanError)) {
       if (e.code === "stale_revision") {
         report(undo ? refusalText(e) : "The marks changed. Review the list and try again.");
-        void this.refreshConflict();
+        await this.refreshConflict();
       } else if (e.code === "delete_running") {
         this.host.notify(RUNS_TEXT);
       } else {
@@ -499,10 +504,12 @@ export class SetActions {
     }
     if (e instanceof ApiError && e.status === 404) {
       report(markPath ? "Missing from the last scan" : "That item is not in the last scan any more.");
-      void this.refresh();
+      await this.refresh();
       return;
     }
     this.host.handleError(e);
+    // A lost edit reply can still mean the server accepted the change.
+    if (!(e instanceof ApiError) || e.status >= 500 || e.status === 408) await this.refreshConflict();
   }
 }
 
