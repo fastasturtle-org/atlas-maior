@@ -4,6 +4,7 @@
 #include <array>
 #include <format>
 #include <memory>
+#include <system_error>
 
 #include "scan/windows_desktop_process.h"
 #include "util/json_value.h"
@@ -125,23 +126,43 @@ bool WindowHelper::start(HWND parent, const std::string& root, WindowLaunch laun
   const auto argv = window_arguments(*program, root, launch);
   auto environment = environment_for(parent);
   if (environment.empty()) return false;
-  auto child = spawn(argv, environment.data(), process_);
-  if (!child) return false;
-  input_ = std::move(child->input);
-  reader_ = std::jthread(
-      [this, parent, root, output = std::move(child->output)](std::stop_token stop) mutable {
-        try {
-          read(stop, parent, root, output);
-          if (!stop.stop_requested()) post(parent, {.kind = WindowEvent::Kind::closed});
-        } catch (...) {
-          if (!stop.stop_requested()) ::PostMessageW(parent, kViewFailed, id_, 0);
-        }
-        // The helper may still be shutting down after its last event. Keep
-        // the wait on this thread, even when the map has already changed.
-        output = Fd();
-        clean_ = wait_for_exit();
-      });
-  return true;
+  try {
+    // Secure a reader before creating a process. It waits here for the process
+    // handle and pipe, including a partial launch that supplied only the handle.
+    const std::lock_guard lock(mutex_);
+    reader_ =
+        std::jthread([this, parent, root](std::stop_token stop) { monitor(stop, parent, root); });
+    auto child = spawn(argv, environment.data(), process_);
+    if (child) {
+      input_ = std::move(child->input);
+      output_ = std::move(child->output);
+      return true;
+    }
+  } catch (const std::system_error&) {
+    // A failed launch leaves the active map in place.
+  }
+  if (process_.get() == -1 && reader_.joinable()) reader_.join();
+  return false;
+}
+
+void WindowHelper::monitor(std::stop_token stop, HWND parent, std::string_view root) {
+  Fd output;
+  {
+    const std::lock_guard lock(mutex_);
+    output = std::move(output_);
+  }
+  if (output.get() != -1) {
+    try {
+      read(stop, parent, root, output);
+      if (!stop.stop_requested()) post(parent, {.kind = WindowEvent::Kind::closed});
+    } catch (...) {
+      if (!stop.stop_requested()) ::PostMessageW(parent, kViewFailed, id_, 0);
+    }
+    output = Fd();
+  }
+  // The helper may still be shutting down after its last event. Keep
+  // the wait on this thread, even when the map has already changed.
+  clean_ = process_.get() == -1 || wait_for_exit();
 }
 
 void WindowHelper::read(std::stop_token stop, HWND parent, std::string_view root,
@@ -217,12 +238,9 @@ bool WindowHelper::wait_for_exit() const {
 }
 
 bool WindowHelper::close() {
-  if (process_.get() == -1) return true;
+  if (!reader_.joinable()) return true;
   request_close();
-  if (reader_.joinable())
-    reader_.join();
-  else
-    clean_ = wait_for_exit();  // Creating the reader failed after the child started.
+  reader_.join();
   process_ = Fd();
   return clean_;
 }

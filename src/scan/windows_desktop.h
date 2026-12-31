@@ -58,6 +58,7 @@ class WindowHelper {
   bool close();
 
  private:
+  void monitor(std::stop_token stop, HWND parent, std::string_view root);
   void read(std::stop_token stop, HWND parent, std::string_view root, const Fd& output);
   void post(HWND parent, WindowEvent event);
   [[nodiscard]] bool wait_for_exit() const;
@@ -66,6 +67,7 @@ class WindowHelper {
   Fd process_;
   Fd input_;
   std::mutex mutex_;
+  Fd output_;  // Handed to the reader once spawn returns.
   std::deque<WindowEvent> events_;
   bool clean_ = false;  // Written by the reader, inspected only after joining it.
   std::jthread reader_;
