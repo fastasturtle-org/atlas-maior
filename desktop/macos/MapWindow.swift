@@ -324,7 +324,7 @@ private final class MapSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             delete window.maiorClick;
             return !!click && click.url === target && performance.now() - click.time < 1500 &&
                    !!document.querySelector('#app[data-home-open="true"][data-switch-safe="true"]');
-            """, arguments: ["target": url.absoluteString], in: nil, in: .defaultClient)
+            """, arguments: ["target": url.absoluteString], contentWorld: .defaultClient)
         return result as? Bool == true
     }
 
@@ -332,7 +332,7 @@ private final class MapSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard trusted, let page else { return false }
         let result = try? await page.evaluateJavaScript("""
             !!document.querySelector('#app[data-home-open="true"][data-switch-safe="true"]')
-            """, in: nil, in: .defaultClient)
+            """, contentWorld: .defaultClient)
         return result as? Bool == true
     }
 
@@ -340,7 +340,7 @@ private final class MapSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard trusted, let page else { return .waiting }
         let result = try? await page.evaluateJavaScript("""
             document.querySelector('#app')?.dataset.homeState
-            """, in: nil, in: .defaultClient)
+            """, contentWorld: .defaultClient)
         return MapReadiness(pageValue: result)
     }
 
