@@ -139,6 +139,24 @@ describe("the pointer over a running delete", () => {
     return e;
   };
 
+  it("ignores the second click of a gesture started on an overlay", () => {
+    const { surface, calls } = deleteRig(() => null);
+    const double = () => {
+      surface.dispatchEvent(at("click", 25, 45, { detail: 2 }));
+      surface.dispatchEvent(at("dblclick", 25, 45, { detail: 2 }));
+    };
+    double();
+    expect(calls).toEqual([]);
+    surface.dispatchEvent(at("click", 25, 45));
+    double();
+    expect(calls).toContain("descend");
+    calls.length = 0;
+    surface.dispatchEvent(at("click", 25, 45));
+    surface.dispatchEvent(new Event("blur"));
+    double();
+    expect(calls).not.toContain("descend");
+  });
+
   it("has no block in the erased part: no hover, and clicks, double clicks and the menu do nothing", async () => {
     // Slot 1 spans x 2 to 122; erased left of x 40.
     const { surface, calls } = deleteRig((x) => (x < 40 ? "erased" : x < 122 ? "working" : null));
