@@ -94,6 +94,102 @@ TEST_CASE("the built-in files of Linux load without errors", "[rules][linux]") {
   CHECK(at(".cache/other") == "developer-tools/tool-cache");
 }
 
+TEST_CASE("Linux system locations use absolute paths even in a narrower scan", "[rules][linux]") {
+  MAIOR_ONLY_LINUX();
+  const auto rules = test::builtin_rules();
+  const auto system = rule_tree(
+      "/", {"swapfile", "swap.img", "usr/lib/firmware/device.bin", "usr/lib/modules/kernel/",
+            "usr/share/doc/", "opt/app/", "var/tmp/", "var/log/journal/", "var/lib/kdump/",
+            "var/lib/snapd/seed/seed.yaml", "var/lib/snapd/snaps/app.snap", "var/lib/dpkg/status",
+            "var/lib/apt/lists/", "var/cache/apt/archives/package.deb",
+            "home/me/.cache/go-build/"});
+  const auto index = match(system, rules);
+  const auto rule = [&](std::string_view path) { return rule_of(*index, system, path); };
+  CHECK(rule("swapfile") == "linux/swap-file");
+  CHECK(rule("swap.img") == "linux/swap-file");
+  CHECK(rule("usr") == "linux/usr");
+  CHECK(rule("usr/lib") == "linux/libraries");
+  CHECK(rule("usr/lib/firmware") == "linux/firmware");
+  CHECK(rule("usr/lib/modules") == "linux/kernel-modules");
+  CHECK(rule("usr/share") == "linux/shared-data");
+  CHECK(rule("opt") == "linux/opt");
+  CHECK(rule("var") == "linux/var");
+  CHECK(rule("var/tmp") == "linux/var-tmp");
+  CHECK(rule("var/log/journal") == "linux/journal");
+  CHECK(rule("var/lib/kdump") == "linux/kdump");
+  CHECK(rule("var/lib/snapd/seed") == "linux/snap-seed");
+  CHECK(rule("var/lib/snapd/snaps") == "linux/snaps");
+  CHECK(rule("var/lib/dpkg") == "linux/dpkg");
+  CHECK(rule("var/lib/apt") == "linux/apt");
+  CHECK(rule("var/lib/apt/lists") == "linux/apt-lists");
+  CHECK(rule("var/cache/apt/archives") == "linux/apt-archives");
+  CHECK(rule("home/me/.cache/go-build") == "linux/go-build");
+
+  const auto apt = rule_tree("/var/lib/apt", {"lists/packages", "lists.old/backup"});
+  const auto narrow = match(apt, rules);
+  CHECK(rule_of(*narrow, apt, "") == "linux/apt");
+  CHECK(rule_of(*narrow, apt, "lists") == "linux/apt-lists");
+  CHECK(rule_of(*narrow, apt, "lists.old").empty());
+}
+
+TEST_CASE("Linux application folders retain more specific tool descriptions", "[rules][linux]") {
+  MAIOR_ONLY_LINUX();
+  const auto home = rule_tree(
+      "/home/me", {".local/share/containers/storage/", ".local/share/pnpm/store/",
+                   ".local/share/uv/python/", ".rustup/toolchains/", ".cargo/registry/",
+                   ".cache/go-build/", ".cache/tracker3/", ".cache/google-chrome/",
+                   ".config/google-chrome/", ".vscode-server/extensions/",
+                   ".vscode-server/cli/servers/", ".config/JetBrains/IntelliJIdea2025.3/",
+                   ".local/share/JetBrains/IntelliJIdea2025.3/", ".local/share/JetBrains/Toolbox/",
+                   ".cache/JetBrains/", ".cache/uv/", ".cache/other/"});
+  const auto index = match(home, test::builtin_rules());
+  const auto rule = [&](std::string_view path) { return rule_of(*index, home, path); };
+  CHECK(rule(".local/share/containers/storage") == "linux/container-storage");
+  CHECK(rule(".local/share/pnpm/store") == "linux/pnpm-store");
+  CHECK(rule(".local/share/uv/python") == "linux/uv-python");
+  CHECK(rule(".rustup/toolchains") == "linux/rust-toolchains");
+  CHECK(rule(".cargo/registry") == "developer-tools/cargo-registry");
+  CHECK(rule(".cache/go-build") == "linux/go-build");
+  CHECK(rule(".cache/tracker3") == "linux/tracker");
+  CHECK(rule(".cache/google-chrome") == "linux/chrome-cache");
+  CHECK(rule(".config/google-chrome") == "linux/chrome-data");
+  CHECK(rule(".vscode-server") == "linux/vscode-server");
+  CHECK(rule(".vscode-server/extensions") == "linux/vscode-extensions");
+  CHECK(rule(".vscode-server/cli/servers") == "linux/vscode-servers");
+  CHECK(rule(".config/JetBrains") == "linux/jetbrains-settings");
+  CHECK(rule(".local/share/JetBrains") == "linux/jetbrains-data");
+  CHECK(rule(".config/JetBrains/IntelliJIdea2025.3") == "jetbrains/ide-config");
+  CHECK(rule(".local/share/JetBrains/IntelliJIdea2025.3") == "jetbrains/ide-plugins");
+  CHECK(rule(".local/share/JetBrains/Toolbox") == "jetbrains/toolbox");
+  CHECK(rule(".cache/JetBrains") == "jetbrains/caches-root");
+  CHECK(rule(".cache/uv") == "developer-tools/uv-cache");
+  CHECK(rule(".cache/other") == "developer-tools/tool-cache");
+}
+
+TEST_CASE("Linux rules reject lookalikes, wrong kinds and copies in projects", "[rules][linux]") {
+  MAIOR_ONLY_LINUX();
+  const auto rules = test::builtin_rules();
+  const auto system = rule_tree("/", {"swapfile/", "swap.img/", "swapfile.bak", "SWAPFILE",
+                                      "usr/lib/firmware", "var/log/Journal/", "var/lib/apt",
+                                      "home/other/.cache/go-build/", "home/me/.vscode-server"});
+  const auto index = match(system, rules);
+  for (const auto path : {"swapfile", "swap.img", "swapfile.bak", "SWAPFILE", "usr/lib/firmware",
+                          "var/log/Journal", "var/lib/apt", "home/other/.cache/go-build",
+                          "home/me/.vscode-server"}) {
+    CAPTURE(path);
+    CHECK(rule_of(*index, system, path).empty());
+  }
+  const auto copy = rule_tree(
+      "/home/me/work/project",
+      {".git/HEAD", "swapfile", "swap.img", "usr/lib/modules/", "var/lib/apt/lists/",
+       "var/cache/apt/archives/", "opt/", ".cache/tracker3/", ".local/share/containers/storage/",
+       ".config/JetBrains/", ".vscode-server/extensions/", ".rustup/toolchains/"});
+  const auto project = match(copy, rules);
+  CHECK(rule_of(*project, copy, "") == "developer-tools/git-checkout");
+  CHECK(rule_of(*project, copy, ".git") == "developer-tools/git");
+  CHECK(project->matches().size() == 2);
+}
+
 TEST_CASE("the built-in groups come in the order of precedence ties", "[rules]") {
   // Kept in a variable: MSVC does not extend the life of a temporary in a range-for (P2718).
   const auto set = test::builtin_rules(kHome);

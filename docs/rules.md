@@ -69,7 +69,7 @@ The [built-in groups](../src/rules/builtin/) ship in the binary.
 | Group ID | Data it describes |
 | --- | --- |
 | `macos` | On macOS, application data, logs, caches, device backups and development tools |
-| `linux` | On Linux, desktop Trash files and records of their original locations |
+| [`linux`](#linux) | System software, possible swap files, package data, logs, desktop Trash, browser profiles and development tools |
 | [`windows`](#windows) | System locations, temporary files, applications, browser profiles, graphics and build caches, JetBrains data and virtual disks |
 | `developer-tools` | Checkouts, dependencies, environments and build directories |
 | `claude` | Claude Code settings, transcripts, file history and desktop app data |
@@ -351,6 +351,15 @@ The rules thread names up to 5,000 places per pass, largest first.
 It attempts up to 2,000 probes in the same order, checking a 250 ms
 time budget between reads. When a probe fails or is skipped, a template
 that needs `{probe}` uses its fallback. The underlying match remains visible.
+
+### Linux
+
+The [Linux group](../src/rules/builtin/linux.toml) matches exact, case-sensitive
+paths. System locations such as `/usr/lib/modules` and `/var/lib/apt/lists`
+start at the filesystem root. User locations such as `~/.cache/go-build`
+refer to the scanning account's home directory. The names `/swapfile` and
+`/swap.img` suggest possible swap files. Linux lists active swap areas in
+[`/proc/swaps`](https://man7.org/linux/man-pages/man5/proc_swaps.5.html).
 
 ### Windows
 
