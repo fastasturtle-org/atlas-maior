@@ -264,17 +264,6 @@ kbd {
   transition: opacity var(--dur-panel) linear;
 }
 
-/* The veil outside the folder in focus appears after a delay and goes at once. */
-.map-veil {
-  opacity: 0;
-  transition: opacity var(--dur-fast) linear;
-}
-
-.map-veil.is-on {
-  opacity: 1;
-  transition-delay: var(--delay-hover);
-}
-
 /* Buttons: a hairline box, small radius; one solid ink button per group */
 
 .button,
@@ -347,39 +336,6 @@ kbd {
 .icon-button[aria-pressed="true"] {
   background: var(--c-control-active);
   border-color: var(--c-text-2);
-}
-
-/* Delete removes for good: quiet until the pointer is on it, red only on hover and press */
-.button.is-danger {
-  background: transparent;
-  border-color: transparent;
-  color: var(--c-text-2);
-}
-
-.button.is-danger:hover:not(:disabled),
-.button.is-danger:focus-visible {
-  background: transparent;
-  border-color: var(--c-danger);
-  color: var(--c-danger);
-}
-
-.button.is-danger:active:not(:disabled) {
-  background: var(--c-danger);
-  border-color: var(--c-danger);
-  color: var(--c-on-solid);
-}
-
-.set-note {
-  color: var(--c-text-2);
-  font-size: var(--fs-12);
-}
-
-.set-line {
-  background: transparent;
-  color: var(--c-text);
-  font: inherit;
-  font-size: var(--fs-12);
-  font-variant-numeric: tabular-nums;
 }
 
 /* The rail: the desk under the sheets. A closed tab is cut from the desk; the open tab has the paper of its sheet and an ink cut at the outer edge. */
@@ -755,56 +711,6 @@ kbd {
 .review-summary {
   margin: 0;
   color: var(--c-text-2);
-}
-
-.review-row + .review-row {
-  border-top: var(--hairline) solid var(--c-hairline);
-}
-
-.review-folder,
-.review-files,
-.review-kept-label {
-  color: var(--c-text-2);
-}
-
-.review .name {
-  font-family: var(--font-serif);
-  color: var(--c-text);
-}
-
-.review-row.is-gone .name,
-.review-kept.is-gone .name {
-  color: var(--c-text-3);
-  text-decoration: line-through;
-}
-
-.review-warnings {
-  color: var(--c-text);
-  font-size: var(--fs-12);
-}
-
-.review-warnings li::before {
-  content: "! ";
-  color: var(--c-text);
-  font-weight: var(--fw-medium);
-}
-
-.review-kept {
-  color: var(--c-text-2);
-  font-size: var(--fs-12);
-}
-
-.review-phase {
-  color: var(--c-text-2);
-}
-
-.review-phase.is-error,
-.review-result .is-error {
-  color: var(--c-text);
-}
-
-.review-drop {
-  font-size: var(--fs-12);
 }
 
 .delete-state {
@@ -1266,10 +1172,7 @@ kbd {
   outline-offset: 2px;
 }
 
-/* The disk figures follow the page palette. */\n.status-free .free-text {
-  color: var(--c-text-2);
-}
-
+/* The disk figures follow the page palette. */
 .status-free b {
   color: var(--c-text);
   font-weight: var(--fw-strong);
@@ -1340,7 +1243,7 @@ kbd {
 
 /* The key */
 
-/* "Type | Age | Rules": a segmented switch; the active one is ink with paper words. */
+/* Segmented controls for colour mode and the marked map. */
 .key-mode {
   border: var(--hairline) solid var(--c-border);
   border-radius: 4px;
@@ -1401,24 +1304,6 @@ kbd {
   font-size: var(--fs-12);
 }
 
-.legend-open {
-  border: 0;
-  border-radius: var(--r-ctl);
-  background: transparent;
-  color: var(--c-text-2);
-  cursor: pointer;
-}
-
-.legend-open:hover {
-  color: var(--c-text);
-}
-
-.app[data-layout="drawer"] .legend-band.is-open {
-  background: var(--c-page);
-  border-top: var(--hairline) solid var(--c-border);
-  box-shadow: 0 -8px 16px -12px oklch(var(--in-ink-l) var(--in-ink-c) var(--in-ink-h) / 0.35);
-}
-
 .sheet-switch {
   border: var(--hairline) solid var(--c-border);
   border-radius: 4px;
@@ -1469,29 +1354,8 @@ button.key-row:hover .key-name {
   box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.22);
 }
 
-:root[data-scheme="dark"] .key-row .swatch:not(.is-any) {
+:root[data-scheme="dark"] .key-row .swatch {
   box-shadow: none;
-}
-
-/* By age and by rule a small items block has the colour of its class: only an outline stands for it. */
-.key-row .swatch.is-any {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--c-text-3);
-}
-
-.key-share {
-  color: var(--c-text-2);
-  font-size: var(--fs-12);
-}
-
-.key-meaning {
-  color: var(--c-text-2);
-  font-size: var(--fs-12);
-}
-
-.key-classes.has-focus .key-row[aria-pressed="false"] .key-meaning,
-.key-classes li.is-absent .key-meaning {
-  color: var(--c-text-3);
 }
 
 .key-note {

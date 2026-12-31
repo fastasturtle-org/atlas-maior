@@ -137,9 +137,14 @@ describe("one home for each fact", () => {
     // The size of the set: tab II.
     const setSize = formatFigure(state.deleteSet!.allocated);
     one(new RegExp(`^${setSize.replace(".", "\\.")}$`), "rail");
-    // The class shares: the legend band.
-    expect(shown(document.body, ".key-share").map(partOf).every((p) => p === "legend")).toBe(true);
-    expect(shown(document.body, ".key-share")).toHaveLength(0);
+    // Only the age scale has swatches. Their accessible names carry the byte shares.
+    expect(shown(document.body, "#key-classes button")).toHaveLength(0);
+    t.controller.setColour("age");
+    const swatches = shown(document.body, "#key-classes button");
+    expect(swatches.length).toBeGreaterThan(0);
+    expect(swatches.every((button) => partOf(button) === "legend")).toBe(true);
+    expect(swatches.some((button) => button.getAttribute("aria-label")?.includes("%"))).toBe(true);
+    t.controller.setColour("place");
     // Reveal and the theme switch.
     expect(shown(document.body, "button").filter((b) => /reveal/i.test(`${b.textContent} ${b.title}`)).map(partOf)).toEqual(["place"]);
     expect(shown(document.body, "button").filter((b) => /(night|day) theme/i.test(`${b.title} ${b.getAttribute("aria-label") ?? ""}`)).map(partOf)).toEqual(["rail"]);

@@ -361,7 +361,6 @@ export function hostName(state: Pick<AppState, "remote">): string | null {
   return state.remote && state.remote.host !== "" ? state.remote.host : null;
 }
 
-/** The colour modes the page offers. */
-export function colourModes(_status: ScanStatus | null): ColourMode[] {
-  return ["place", "age"];
+export function otherColour(mode: ColourMode): ColourMode {
+  return mode === "place" ? "age" : "place";
 }

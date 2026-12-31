@@ -6,7 +6,7 @@ import { holdPlace } from "../src/views/placehold.ts";
 import { MOCK_GROUPS } from "../mock/tree.ts";
 import type { SetView } from "../src/api/set.ts";
 import { Kind, type ChildItem, type NodeInfo, type ScanStatus } from "../src/api/types.ts";
-import { createPalette, GROUP_KEYS } from "../src/colors/palette.ts";
+import { createPalette } from "../src/colors/palette.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { hoveredRowId, moreLabel, mountChildList, rowModel, stepSelection, upRowName } from "../src/views/childlist.ts";
@@ -22,7 +22,7 @@ import { extentOf, sheetGrid } from "../src/views/sheetframe.ts";
 import { icon } from "../src/views/icons.ts";
 import { ariaShortcut, escapeStep, keyAction, shortcutLabel } from "../src/views/keys.ts";
 import { toLayoutPoint, TouchGestures } from "../src/views/mapinput.ts";
-import { AGE_ORDER, BAND_ROWS, joinSmallest, keyRows, mountLegend, scaleSquares, smallItemsShare } from "../src/views/legend.ts";
+import { ageRows, mountLegend, scaleSquares } from "../src/views/legend.ts";
 import { drawnColour, emptyModel, highlightFor } from "../src/views/mapview.ts";
 import { moreItems, placeInside } from "../src/views/menu.ts";
 import { displayName } from "../src/format/names.ts";
@@ -1551,39 +1551,21 @@ describe("key", () => {
   const palette = createPalette(MOCK_GROUPS, "light");
   const current = node({ id: 7, allocated: 1000 });
 
-  it("lists every class in a fixed order, with no shares before the breakdown", () => {
-    const rows = keyRows(state({ palette, current }));
-    expect(rows.map((r) => GROUP_KEYS[r.cls])).toEqual([...GROUP_KEYS]);
-    expect(rows.every((r) => r.share === "")).toBe(true);
-  });
-
-  it("shows no shares for a folder with no scanned bytes (empty or not scanned), in both modes", () => {
-    const sheetBreakdown = { scanId: 1, id: 7, groups: [], ages: [] };
-    for (const colour of ["place", "age"] as const) {
-      const rows = keyRows(state({ palette, current, sheetBreakdown, colour }));
-      expect(rows.length).toBeGreaterThan(5);
+  it("omits shares until an age breakdown with scanned bytes arrives", () => {
+    for (const sheetBreakdown of [null, { scanId: 1, id: 7, groups: [], ages: [] }]) {
+      const rows = ageRows(state({ palette, current, sheetBreakdown }));
+      expect(rows).toHaveLength(6);
       expect(rows.every((r) => r.share === "")).toBe(true);
     }
   });
 
-  it("gives shares of the bytes of the shown folder and marks the focus", () => {
-    const media = MOCK_GROUPS.find((g) => g.name === "audio and video")!.id;
-    const code = MOCK_GROUPS.find((g) => g.name.includes("code"))!.id;
-    const sheetBreakdown = {
-      scanId: 1,
-      id: 7,
-      groups: [
-        { group: media, allocated: 999_900, logical: 0, files: 1 },
-        { group: code, allocated: 100, logical: 0, files: 1 },
-      ],
-      ages: [],
-    };
-    const rows = keyRows(state({ palette, current, sheetBreakdown, keyFocus: GROUP_KEYS.indexOf("media") }));
-    const of = (k: string) => rows.find((r) => GROUP_KEYS[r.cls] === k)!;
-    expect(of("media").share).toBe("100.0\u2009%");
-    expect(of("media").pressed).toBe(true);
-    expect(of("code").share).toBe("<0.1\u2009%");
-    expect(of("caches").share).toBe("–");
+  it("combines unknown ages in one swatch and keeps small percentages visible", () => {
+    const ages = [[0, 999900], [-1, 50], [99, 50]].map(([age, allocated]) => ({ age, allocated, files: 1, logical: allocated }));
+    const rows = ageRows(state({ palette, current, sheetBreakdown: { scanId: 1, id: 7, groups: [], ages } }));
+    expect(rows).toHaveLength(7);
+    expect(rows[0]!.share).toBe("100.0\u2009%");
+    expect(rows[1]!.share).toBe("–");
+    expect(rows[6]).toMatchObject({ name: "No date", share: "<0.1\u2009%" });
   });
 
   it("orders the age scale from recent to older with shares of the folder in age mode", () => {
@@ -1597,8 +1579,8 @@ describe("key", () => {
         { age: -1, allocated: 0, logical: 0, files: 0 },
       ],
     };
-    const rows = keyRows(state({ palette, current, sheetBreakdown, colour: "age", keyFocus: 5 }));
-    expect(rows.map((r) => r.cls)).toEqual([...AGE_ORDER]);
+    const rows = ageRows(state({ palette, current, sheetBreakdown, colour: "age", keyFocus: 5 }));
+    expect(rows.map((r) => r.cls)).toEqual([0, 1, 2, 3, 4, 5]);
     expect(rows.map((r) => r.name)).toEqual([
       "Under 1 week",
       "1 week to 1 month",
@@ -1606,11 +1588,9 @@ describe("key", () => {
       "6 to 12 months",
       "1 to 3 years",
       "3 years or more",
-      "No date",
     ]);
     expect(rows[5]).toMatchObject({ share: "75.0\u2009%", pressed: true, color: palette.age(5).fill });
     expect(rows[0]!.share).toBe("25.0\u2009%");
-    expect(rows[6]!.share).toBe("–");
   });
 
   it("switches the mode from the key header", () => {
@@ -1632,31 +1612,21 @@ describe("key", () => {
     expect(calls).toEqual(["age"]);
     expect(age!.getAttribute("aria-pressed")).toBe("true");
     expect(type!.getAttribute("aria-pressed")).toBe("false");
-    expect(parts.classes.querySelector(".key-name")!.textContent).toBe("Under 1 week");
+    expect(parts.classes.querySelector("button")!.getAttribute("aria-label")).toBe("Under 1 week");
   });
 
-  it("never lists the rows of a mode whose breakdown has not arrived", () => {
-    const groups = MOCK_GROUPS.slice(0, 2).map((g) => ({ group: g.id, allocated: 300, logical: 300, files: 1 }));
-    const ages = [0, 3, 5].map((age) => ({ age, allocated: 200, logical: 200, files: 1 }));
-    const rules = {
-      state: "ready" as const,
-      revision: 1,
-      classes: [
-        { rule: 0, allocated: 500, logical: 0, files: 5 },
-        { rule: 2, allocated: 500, logical: 0, files: 5 },
-      ],
-    };
-    const plain = { scanId: 1, id: 7, groups, ages };
-    const ruled = { ...plain, rules };
-    const parts = () => ({ mode: document.createElement("div"), classes: document.createElement("ul"), signs: document.createElement("ul"), scale: document.createElement("figure") });
-    const shares = (list: HTMLElement) => [...list.querySelectorAll(".key-row:not(.is-static) .key-share")].map((n) => n.textContent);
-    for (const [from, to] of [["place", "age"], ["age", "place"]] as const) {
-      const store = createStore(state({ palette, current, sheetBreakdown: ruled, colour: from }));
-      const p = parts();
-      mountLegend(p, store, { setColour: () => undefined, setKeyFocus: () => undefined } as never);
-      store.update({ colour: to });
-      expect(shares(p.classes).every((x) => x !== "")).toBe(true);
-    }
+  it("keeps shares in the accessible names and titles, including after switching modes", () => {
+    const ages = [0, 3].map((age) => ({ age, allocated: 200, logical: 200, files: 1 }));
+    const sheetBreakdown = { scanId: 1, id: 7, groups: [], ages };
+    const store = createStore(state({ palette, current, sheetBreakdown }));
+    const parts = { mode: document.createElement("div"), classes: document.createElement("ul"), signs: document.createElement("ul"), scale: document.createElement("figure") };
+    mountLegend(parts, store, {} as never);
+    store.update({ colour: "age" });
+    const first = parts.classes.querySelector("button")!;
+    expect(first.title).toBe("Under 1 week · 50.0\u2009%");
+    expect(first.getAttribute("aria-label")).toBe(first.title);
+    store.update({ colour: "place" });
+    expect(parts.classes.children).toHaveLength(0);
   });
 
   it("shows the three set signs of the page, only with delete on, and no signs of folders or the selection", () => {
@@ -1672,14 +1642,6 @@ describe("key", () => {
     expect(words()).toEqual(["Marked to delete", "Marked with its folder", "Excluded"]);
     expect([...parts.signs.querySelectorAll(".set-sign")].map((e) => e.className)).toEqual(["set-sign is-in", "set-sign is-through", "set-sign is-kept"]);
     expect(parts.signs.hidden).toBe(false);
-  });
-
-  it("joins the smallest classes into one row, never the one in focus", () => {
-    const rows = ["a", "b", "c", "d", "e"].map((name, i) => ({ cls: i, name, color: "#000", share: "", fraction: [0.4, 0.01, 0.3, 0.02, 0.27][i]!, pressed: name === "b", meaning: "" }));
-    expect(joinSmallest(rows, 9).joined).toEqual([]);
-    const { shown, joined } = joinSmallest(rows, 3);
-    expect(shown.map((r) => r.name)).toEqual(["a", "b"]);
-    expect(joined.map((r) => r.name)).toEqual(["c", "d", "e"]);
   });
 
   it("uses a compact Age scale and never adds classes to Place", () => {
@@ -1707,11 +1669,6 @@ describe("key", () => {
     expect(names()).toEqual(["Place", "Age"]);
   });
 
-  it("measures the small items area against the map", () => {
-    // 16x64 small items on a 200x100 map.
-    expect(smallItemsShare(sampleLayout())).toBeCloseTo(0.0512);
-    expect(smallItemsShare(null)).toBe(0);
-  });
 
   it("draws three true-scale squares a decade apart", () => {
     const squares = scaleSquares(10_000, 72);

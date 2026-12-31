@@ -40,7 +40,7 @@ const SAMPLER = `(() => {
       panel: text('#place h2') + ' :: ' + text('#place .place-facts'),
       index: text('#list-title') + ' :: ' + document.querySelectorAll('#list li.row:not(.is-up)').length,
       rows: document.querySelectorAll('#list li.row:not(.is-up)').length,
-      key: [...document.querySelectorAll('#key-classes .key-share')].map((e) => e.textContent.trim()).join('|'),
+      key: [...document.querySelectorAll('#key-classes button')].map((e) => e.getAttribute('aria-label')).join('|'),
       locator: text('.locator'),
       frame: (() => { const m = document.getElementById('map')?.getBoundingClientRect(); const b = document.getElementById('legend')?.getBoundingClientRect(); return m && b ? [m.left, m.top, m.width, m.height, b.top, b.height].map(Math.round).join(',') : ''; })(),
       rowsAt: [...document.querySelectorAll('#list li.row:not(.is-up) .name b')].slice(0, 4).map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top); }).join(' ') + ' | ' + [...document.querySelectorAll('#place .place-row, #list')].map((e) => { const r = e.getBoundingClientRect(); return [r.top, r.height].map(Math.round).join(','); }).join(' '),

@@ -9,7 +9,7 @@ import { createStore } from "../src/state/store.ts";
 import { mountChildList } from "../src/views/childlist.ts";
 import { commandList } from "../src/views/commands.ts";
 import { bindKeys } from "../src/views/keys.ts";
-import { keyRows } from "../src/views/legend.ts";
+import { ageRows } from "../src/views/legend.ts";
 import { mountMenu } from "../src/views/menu.ts";
 import { mountPlace } from "../src/views/place.ts";
 import { mountSetList } from "../src/views/setlist.ts";
@@ -229,7 +229,7 @@ describe("item actions while a new scan replaces the map", () => {
     const state = t.store.get();
     expect(state.current).toMatchObject({ scanId: 2, id: previous.id });
     expect(state.sheetBreakdown).toBeNull();
-    expect(keyRows({ ...state, sheetBreakdown: previous }, "age").every((r) => !r.share)).toBe(true);
+    expect(ageRows({ ...state, sheetBreakdown: previous }).every((r) => !r.share)).toBe(true);
     hold.release();
     await settle();
     expect(t.store.get().sheetBreakdown?.scanId).toBe(2);

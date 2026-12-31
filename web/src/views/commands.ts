@@ -10,7 +10,7 @@ import { staleSetMap } from "../model/setsheet.ts";
 import type { MapLabel } from "../render/labels.ts";
 import { deeperTarget } from "../model/chain.ts";
 import { narrowTarget, widenTarget } from "../model/trail.ts";
-import { canDeleteSet, colourModes, isScanning, marksPending, removalPending, type AppState } from "../state/app-state.ts";
+import { canDeleteSet, isScanning, marksPending, otherColour, removalPending, type AppState } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { el } from "./dom.ts";
 import { foundCommands } from "./found.ts";
@@ -57,32 +57,6 @@ const COLOUR_LABELS: Record<ColourMode, string> = {
   place: "Colour the map by place",
   age: "Colour the map by age",
 };
-
-/** The next mode with the key of the cycle, then any other mode the page offers. */
-function colourCommands(
-  state: AppState,
-  controller: Controller,
-  act: (id: Action, label: string, iconName: IconName, enabled: boolean) => Command | null,
-  ready: boolean,
-): (Command | null)[] {
-  if (!ready) return [];
-  const modes = colourModes(state.status);
-  const at = modes.indexOf(state.colour);
-  const next = modes[(at + 1) % modes.length]!;
-  const others = modes.filter((m) => m !== state.colour && m !== next);
-  return [
-    act("colour", COLOUR_LABELS[next], "map", true),
-    ...others.map((mode): Command => ({
-      id: `colour:${mode}`,
-      label: COLOUR_LABELS[mode],
-      detail: "",
-      icon: "map",
-      shortcut: null,
-      section: "Actions",
-      run: () => controller.setColour(mode),
-    })),
-  ];
-}
 
 export function commandList(state: AppState, controller: Controller, toggleTheme: () => void, store: Store<AppState>): Command[] {
   const ready = state.phase === "ready";
@@ -160,7 +134,7 @@ export function commandList(state: AppState, controller: Controller, toggleTheme
     ...ruleCommands(state, controller),
     ...hostCommands(state, controller),
     act("labels", state.labels ? "Hide the names on the map" : "Show the names on the map", "labels", ready),
-    ...colourCommands(state, controller, act, ready),
+    act("colour", COLOUR_LABELS[otherColour(state.colour)], "map", ready),
     act("theme", state.palette.scheme === "dark" ? "Day theme" : "Night theme", state.palette.scheme === "dark" ? "sun" : "moon", true),
   ].filter((c): c is Command => c !== null);
   const children: Command[] = (state.children?.items ?? []).map((item) => ({

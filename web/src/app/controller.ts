@@ -28,7 +28,7 @@ import { LABEL_MIN_H, LABEL_MIN_W } from "../render/labels.ts";
 import type { DrawStats } from "../render/renderer.ts";
 import {
   actionScan,
-  colourModes,
+  otherColour,
   deleteRuns,
   displayedScan,
   initialState,
@@ -1652,11 +1652,8 @@ export class Controller {
     this.store.update({ colour, keyFocus: null });
   }
 
-  /** The next mode that the page offers, from the last back to the first. */
   toggleColour(): void {
-    const modes = colourModes(this.store.get().status);
-    const at = modes.indexOf(this.store.get().colour);
-    this.setColour(modes[(at + 1) % modes.length]!);
+    this.setColour(otherColour(this.store.get().colour));
   }
 
   setDrawStats(draw: DrawStats): void {

@@ -38,11 +38,9 @@
   --fs-13: 13px;
   --fs-15: 15px;
   --fs-20: 20px;
-  --fs-name-l: 21px;
   --fs-title: 24px;
   --fw-regular: 400;
   --fw-medium: 500;
-  --fw-semibold: 600;
   --fw-strong: 600;
   --lh: 1.4;
   --track-head: 0.14em;
@@ -59,8 +57,6 @@
 
   /* Sizes */
   --ctl-m: 30px;
-  /* Compact buttons of the place block. */
-  --ctl-s: 24px;
   --row-h: 23px;
   /* The hover band of an index row reaches this far past the text column. */
   --row-bleed: 6px;
@@ -87,8 +83,6 @@
   --dur-fast: 100ms;
   --dur-panel: 200ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  /* Delay before the hover veil. */
-  --delay-hover: 300ms;
 
   color-scheme: light;
 }
@@ -102,7 +96,6 @@
 @media (pointer: coarse) {
   :root {
     --ctl-m: 44px;
-    --ctl-s: 44px;
     --row-h: 44px;
     --topbar-h: 56px;
     --topbar-drop: 0px;

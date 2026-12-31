@@ -887,12 +887,6 @@ ul {
   grid-row: 1;
 }
 
-/* The legend band runs under the map and the right column. */
-.body > .legend-band {
-  grid-row: 2;
-  grid-column: 1 / -1;
-}
-
 .map {
   --sheet-frame: 14px;
   --edition-h: 20px;
@@ -973,8 +967,7 @@ ul {
   pointer-events: none;
 }
 
-.map-names,
-.map-surface canvas.map-veil {
+.map-names {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -1236,8 +1229,6 @@ ul {
 .app[data-tree="none"] .panel-edge,
 .app[data-tree="none"] .legend-band > *,
 .app[data-tree="none"] .topbar #up,
-.app[data-tree="none"] .topbar .path,
-.app[data-tree="none"] .topbar .path-host,
 .app[data-tree="none"] .scan-line {
   visibility: hidden;
 }
@@ -1884,19 +1875,9 @@ ul {
   margin: var(--sp-1) 0;
 }
 
-/*
- * The legend band under the map and the right column: one fixed height in
- * every mode, so the map keeps its size. A narrow band gives up the scale,
- * then the smallest classes, then the signs.
- */
+/* The header holds the colour controls. On a phone the age key moves into the footer. */
 .legend-band {
-  --band-h: 54px;
-  display: flex;
-  align-items: flex-start;
-  gap: 26px;
-  height: var(--band-h);
   min-width: 0;
-  overflow: hidden;
 }
 
 .legend-controls {
@@ -1983,37 +1964,6 @@ ul {
   height: 11px;
 }
 
-/* The joined classes: up to three small swatches side by side in the room of one. */
-.key-row .swatch.is-many {
-  display: inline-flex;
-  width: 11px;
-}
-
-.key-row .swatch.is-part {
-  flex: 1 1 0;
-  width: auto;
-  height: 100%;
-}
-
-.key-text {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-}
-
-.key-text .key-name {
-  flex: none;
-}
-
-.key-meaning {
-  flex: none;
-}
-
-.key-meaning::before {
-  content: "·";
-  margin: 0 0.45em;
-}
-
 .key-note {
   line-height: 18px;
   white-space: nowrap;
@@ -2021,15 +1971,6 @@ ul {
 
 .key-name {
   white-space: nowrap;
-}
-
-/* The room of "43.6 %" and "<0.1 %". */
-.key-share {
-  margin-left: auto;
-  padding-left: 8px;
-  min-width: calc(5ch + 8px);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 .key-signs li {
@@ -2176,20 +2117,6 @@ ul {
   min-width: 0;
 }
 
-/* The delete set: one line of the status bar's height, and a copy in the title row of the bottom sheet. */
-.set-line {
-  flex: none;
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  height: auto;
-  padding: 0 var(--sp-1);
-  border: 0;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.set-line[hidden],
 .is-sheet-only {
   display: none;
 }
@@ -2268,67 +2195,6 @@ ul {
   display: flex;
   align-items: center;
   justify-content: space-between;
-}
-
-.review-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.review-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: baseline;
-  column-gap: var(--sp-3);
-  padding: 6px 0;
-}
-
-.review-place {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.review-size {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.review-warnings,
-.review-kept-list {
-  grid-column: 1 / -1;
-  margin: 2px 0 0;
-  padding: 0 0 0 var(--sp-3);
-  list-style: none;
-}
-
-.review-kept {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  column-gap: var(--sp-2);
-  align-items: baseline;
-}
-
-.review-kept .name {
-  overflow-wrap: anywhere;
-}
-
-.review-phase {
-  overflow-y: auto;
-  max-height: 30vh;
-  overflow-wrap: anywhere;
-}
-
-.review-phase p {
-  margin: 0;
-}
-
-.review-result {
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
 }
 
 .review-actions {
