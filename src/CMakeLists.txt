@@ -121,6 +121,7 @@ target_link_libraries(maior_http PUBLIC maior_api PRIVATE maior_httplib maior_wa
 
 add_library(maior_scan STATIC
   scan/cross.cpp
+  scan/os.cpp
   scan/records.cpp
   scan/scan.cpp
   scan/thread_pool.cpp
@@ -128,9 +129,11 @@ add_library(maior_scan STATIC
   scan/track.cpp
   scan/walk.cpp
 )
+if(NOT WIN32)
+  target_sources(maior_scan PRIVATE scan/posix.cpp scan/posix_process.cpp scan/posix_session.cpp)
+endif()
 if(APPLE)
-  target_sources(maior_scan PRIVATE
-    scan/attr_buffer.cpp scan/macos.cpp scan/macos_alert.cpp scan/posix.cpp scan/posix_session.cpp)
+  target_sources(maior_scan PRIVATE scan/attr_buffer.cpp scan/macos.cpp scan/macos_alert.cpp)
   target_link_libraries(maior_scan PUBLIC "-framework CoreFoundation")
 elseif(WIN32)
   target_sources(maior_scan PRIVATE
@@ -145,7 +148,7 @@ elseif(WIN32)
   # mincore: the interrupt time clocks of Windows 10.
   target_link_libraries(maior_scan PUBLIC ntdll shell32 ole32 ws2_32 mincore advapi32 comctl32 user32)
 else()
-  target_sources(maior_scan PRIVATE scan/linux.cpp scan/posix.cpp scan/posix_session.cpp)
+  target_sources(maior_scan PRIVATE scan/linux.cpp)
 endif()
 target_include_directories(maior_scan PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(maior_scan PUBLIC maior_util PRIVATE maior_warnings)

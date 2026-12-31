@@ -110,7 +110,7 @@ class Socket final : public LocalWire {
   Socket(int fd, std::stop_token stop) : fd_(fd), stop_(std::move(stop)) {}
 
  private:
-  bool transfer(char* buffer, std::size_t size, bool writing) {
+  bool transfer(char* buffer, std::size_t size, bool writing) override {
     const auto deadline = Clock::now() + std::chrono::seconds(5);
     while (size != 0 && !stop_.stop_requested() && Clock::now() < deadline) {
       pollfd wait{.fd = fd_, .events = static_cast<short>(writing ? POLLOUT : POLLIN)};
@@ -125,13 +125,6 @@ class Socket final : public LocalWire {
       buffer += count;
     }
     return size == 0;
-  }
-
-  bool read(void* buffer, std::size_t size) override {
-    return transfer(static_cast<char*>(buffer), size, false);
-  }
-  bool write(const void* buffer, std::size_t size) override {
-    return transfer(static_cast<char*>(const_cast<void*>(buffer)), size, true);
   }
 
   int fd_;

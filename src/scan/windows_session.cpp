@@ -111,7 +111,7 @@ class Pipe final : public LocalWire {
     return false;
   }
 
-  bool transfer(char* buffer, std::size_t size, bool writing) {
+  bool transfer(char* buffer, std::size_t size, bool writing) override {
     const auto until = Clock::now() + std::chrono::seconds(5);
     while (size != 0 && !stop_.stop_requested() && Clock::now() < until) {
       DWORD count = 0;
@@ -128,13 +128,6 @@ class Pipe final : public LocalWire {
       buffer += count;
     }
     return size == 0;
-  }
-
-  bool read(void* buffer, std::size_t size) override {
-    return transfer(static_cast<char*>(buffer), size, false);
-  }
-  bool write(const void* buffer, std::size_t size) override {
-    return transfer(static_cast<char*>(const_cast<void*>(buffer)), size, true);
   }
 
   HANDLE pipe_;

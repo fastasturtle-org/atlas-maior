@@ -12,7 +12,6 @@
 #include <array>
 #include <cstring>
 #include <format>
-#include <new>
 
 #include "scan/os.h"
 #include "scan/windows_drive_review.h"
@@ -995,39 +994,6 @@ bool read_exact(const Fd& fd, std::span<std::byte> bytes) {
     bytes = bytes.subspan(got);
   }
   return true;
-}
-
-namespace {
-
-class PageMemory final : public std::pmr::memory_resource {
- private:
-  static constexpr std::size_t kSmall = 256 * 1024;
-
-  void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-    if (bytes < kSmall) return std::pmr::new_delete_resource()->allocate(bytes, alignment);
-    void* block = ::VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    if (block == nullptr) throw std::bad_alloc();
-    return block;
-  }
-
-  void do_deallocate(void* block, std::size_t bytes, std::size_t alignment) override {
-    if (bytes < kSmall) {
-      std::pmr::new_delete_resource()->deallocate(block, bytes, alignment);
-    } else {
-      ::VirtualFree(block, 0, MEM_RELEASE);
-    }
-  }
-
-  [[nodiscard]] bool do_is_equal(const memory_resource& other) const noexcept override {
-    return this == &other;
-  }
-};
-
-}  // namespace
-
-std::pmr::memory_resource* page_memory() {
-  static PageMemory memory;
-  return &memory;
 }
 
 }  // namespace maior::os

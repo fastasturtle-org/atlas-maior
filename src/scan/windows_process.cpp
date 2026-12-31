@@ -367,28 +367,6 @@ std::expected<std::size_t, std::error_code> read_some(const Fd& fd, std::span<ch
   return 0;
 }
 
-std::expected<std::string, std::error_code> read_all(const Fd& fd) {
-  std::string text;
-  std::array<char, 16 * 1024> chunk{};
-  while (true) {
-    const auto count = read_some(fd, chunk);
-    if (!count) return std::unexpected(count.error());
-    if (*count == 0) return text;
-    text.append(chunk.data(), *count);
-  }
-}
-
-std::expected<CommandOutput, std::error_code> run_command(std::span<const std::string> argv,
-                                                          Output err) {
-  auto child = spawn(argv, Output::capture, err);
-  if (!child) return std::unexpected(child.error());
-  auto text = read_all(child->output);
-  auto status = wait_child(child->pid);
-  if (!text) return std::unexpected(text.error());
-  if (!status) return std::unexpected(status.error());
-  return CommandOutput{.status = *status, .text = std::move(*text)};
-}
-
 bool process_alive(int pid) {
   if (pid <= 0) return false;
   const Fd process = win::own(::OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE,

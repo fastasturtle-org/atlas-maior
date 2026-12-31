@@ -1,9 +1,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
-#include <spawn.h>
 #include <sys/epoll.h>
-#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
@@ -20,34 +18,12 @@
 #include <mutex>
 #include <optional>
 
-#include "scan/os.h"
+#include "scan/posix.h"
 #include "scan/statx_mount.h"
 #include "util/saturate.h"
 
-extern char** environ;
-
 namespace maior::os {
 namespace {
-
-std::error_code errno_code(int value) { return {value, std::generic_category()}; }
-
-std::uint64_t to_micros(const timeval& t) {
-  return static_cast<std::uint64_t>(std::max<time_t>(t.tv_sec, 0)) * 1'000'000 +
-         static_cast<std::uint64_t>(std::max<suseconds_t>(t.tv_usec, 0));
-}
-
-Kind kind_of_mode(mode_t mode) {
-  switch (mode & S_IFMT) {
-    case S_IFREG:
-      return Kind::file;
-    case S_IFDIR:
-      return Kind::dir;
-    case S_IFLNK:
-      return Kind::symlink;
-    default:
-      return Kind::other;
-  }
-}
 
 constexpr unsigned kStatxMask = STATX_BASIC_STATS | STATX_BTIME | STATX_MNT_ID;
 constexpr int kStatxFlags = AT_SYMLINK_NOFOLLOW | AT_STATX_DONT_SYNC | AT_NO_AUTOMOUNT;
@@ -88,29 +64,6 @@ Entry entry_of(const struct statx& st) {
       .mount_known = mount_root.has_value(),
       .mount_id = (st.stx_mask & STATX_MNT_ID) != 0 ? st.stx_mnt_id : 0,
   };
-}
-
-class SpawnSetup {
- public:
-  SpawnSetup() {
-    ::posix_spawn_file_actions_init(&actions);
-    ::posix_spawnattr_init(&attributes);
-  }
-  ~SpawnSetup() {
-    ::posix_spawn_file_actions_destroy(&actions);
-    ::posix_spawnattr_destroy(&attributes);
-  }
-  SpawnSetup(const SpawnSetup&) = delete;
-  SpawnSetup& operator=(const SpawnSetup&) = delete;
-
-  posix_spawn_file_actions_t actions{};
-  posix_spawnattr_t attributes{};
-};
-
-std::expected<std::pair<Fd, Fd>, std::error_code> make_pipe() {
-  std::array<int, 2> ends{};
-  if (::pipe2(ends.data(), O_CLOEXEC) != 0) return std::unexpected(last_error());
-  return std::pair(Fd(ends[0]), Fd(ends[1]));
 }
 
 }  // namespace
@@ -198,16 +151,6 @@ Clocks read_clocks() {
   return Clocks{.awake_ns = read(CLOCK_MONOTONIC), .total_ns = read(CLOCK_BOOTTIME)};
 }
 
-std::expected<Usage, std::error_code> self_usage() {
-  rusage usage{};
-  if (::getrusage(RUSAGE_SELF, &usage) != 0) return std::unexpected(last_error());
-  return Usage{
-      .user_us = to_micros(usage.ru_utime),
-      .system_us = to_micros(usage.ru_stime),
-      .max_rss = static_cast<std::uint64_t>(std::max<long>(usage.ru_maxrss, 0)) * 1024,
-  };
-}
-
 std::optional<std::size_t> performance_cores() { return std::nullopt; }
 
 void stop_dataless_downloads_of_thread() {}
@@ -244,86 +187,6 @@ std::expected<VolumeNodes, std::error_code> volume_nodes(const char* path) {
   }
   return VolumeNodes{.mount_point = current.native(),
                      .used = info.f_files >= info.f_ffree ? info.f_files - info.f_ffree : 0};
-}
-
-// Every dir with queued children holds its fd for openat; the default soft limit is 1024.
-void raise_open_files_limit() {
-  rlimit limit{};
-  if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) return;
-  const rlim_t target = std::min<rlim_t>(65'536, limit.rlim_max);
-  if (limit.rlim_cur >= target) return;
-  limit.rlim_cur = target;
-  ::setrlimit(RLIMIT_NOFILE, &limit);
-}
-
-std::expected<Child, std::error_code> spawn(std::span<const std::string> argv, Output out,
-                                            Output err, Input in) {
-  if (argv.empty()) return std::unexpected(errno_code(EINVAL));
-  std::vector<char*> args;
-  for (const std::string& arg : argv) args.push_back(const_cast<char*>(arg.c_str()));
-  args.push_back(nullptr);
-
-  std::pair<Fd, Fd> output;
-  if (out == Output::capture || err == Output::capture) {
-    auto made = make_pipe();
-    if (!made) return std::unexpected(made.error());
-    output = std::move(*made);
-  }
-  std::pair<Fd, Fd> input;
-  if (in == Input::pipe) {
-    auto made = make_pipe();
-    if (!made) return std::unexpected(made.error());
-    input = std::move(*made);
-  }
-  SpawnSetup setup;
-  // The child gets the default action for each signal, even one we ignore or catch.
-  sigset_t all{};
-  sigset_t none{};
-  sigfillset(&all);
-  sigemptyset(&none);
-  ::posix_spawnattr_setsigdefault(&setup.attributes, &all);
-  ::posix_spawnattr_setsigmask(&setup.attributes, &none);
-  const short group = in == Input::detached ? POSIX_SPAWN_SETPGROUP : 0;
-  ::posix_spawnattr_setflags(&setup.attributes, static_cast<short>(group | POSIX_SPAWN_SETSIGDEF |
-                                                                   POSIX_SPAWN_SETSIGMASK));
-  if (in == Input::pipe) {
-    ::posix_spawn_file_actions_adddup2(&setup.actions, input.first.get(), STDIN_FILENO);
-  } else {
-    ::posix_spawn_file_actions_addopen(&setup.actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-  }
-  for (const auto& [target, mode] :
-       {std::pair(STDOUT_FILENO, out), std::pair(STDERR_FILENO, err)}) {
-    switch (mode) {
-      case Output::discard:
-        ::posix_spawn_file_actions_addopen(&setup.actions, target, "/dev/null", O_WRONLY, 0);
-        break;
-      case Output::inherit:
-        break;
-      case Output::capture:
-        ::posix_spawn_file_actions_adddup2(&setup.actions, output.second.get(), target);
-        break;
-    }
-  }
-  // No other descriptor of ours leaks in, even one without O_CLOEXEC.
-  ::posix_spawn_file_actions_addclosefrom_np(&setup.actions, STDERR_FILENO + 1);
-  pid_t pid = 0;
-  const int result =
-      ::posix_spawnp(&pid, args[0], &setup.actions, &setup.attributes, args.data(), environ);
-  if (result != 0) return std::unexpected(errno_code(result));
-  return Child{.pid = pid, .output = std::move(output.first), .input = std::move(input.second)};
-}
-
-std::expected<ExitStatus, std::error_code> wait_child(int pid) {
-  int status = 0;
-  rusage usage{};
-  const auto result = retry_eintr([&] { return ::wait4(pid, &status, 0, &usage); });
-  if (!result) return std::unexpected(result.error());
-  return ExitStatus{
-      .code = WIFEXITED(status) ? std::optional(WEXITSTATUS(status)) : std::nullopt,
-      .max_rss = static_cast<std::uint64_t>(std::max<long>(usage.ru_maxrss, 0)) * 1024,
-      .user_us = to_micros(usage.ru_utime),
-      .system_us = to_micros(usage.ru_stime),
-  };
 }
 
 namespace {

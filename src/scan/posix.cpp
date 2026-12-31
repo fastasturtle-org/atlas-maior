@@ -1,3 +1,5 @@
+#include "scan/posix.h"
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -5,7 +7,6 @@
 #include <pwd.h>
 #include <signal.h>
 #include <sys/file.h>
-#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -16,10 +17,7 @@
 #include <cstring>
 #include <format>
 #include <memory>
-#include <new>
 #include <thread>
-
-#include "scan/os.h"
 
 namespace maior::os {
 namespace {
@@ -31,8 +29,6 @@ constexpr int kNotRegular = EFTYPE;
 #else
 constexpr int kNotRegular = EINVAL;
 #endif
-
-std::error_code errno_code(int value) { return {value, std::generic_category()}; }
 
 }  // namespace
 
@@ -196,17 +192,6 @@ std::optional<std::string> home_directory() {
   return std::string(found->pw_dir);
 }
 
-std::expected<std::string, std::error_code> read_all(const Fd& fd) {
-  std::string text;
-  std::array<char, 16 * 1024> chunk{};
-  while (true) {
-    const auto count = retry_eintr([&] { return ::read(fd.get(), chunk.data(), chunk.size()); });
-    if (!count) return std::unexpected(count.error());
-    if (*count == 0) return text;
-    text.append(chunk.data(), static_cast<std::size_t>(*count));
-  }
-}
-
 std::expected<std::size_t, std::error_code> read_some(const Fd& fd, std::span<char> buffer) {
   const auto count = retry_eintr([&] { return ::read(fd.get(), buffer.data(), buffer.size()); });
   if (!count) return std::unexpected(count.error());
@@ -233,17 +218,6 @@ std::expected<std::size_t, std::error_code> read_some(const Fd& fd, std::span<ch
   }
   if (fds[0].revents != 0) return read_some(fd, buffer);
   return 0;
-}
-
-std::expected<CommandOutput, std::error_code> run_command(std::span<const std::string> argv,
-                                                          Output err) {
-  auto child = spawn(argv, Output::capture, err);
-  if (!child) return std::unexpected(child.error());
-  auto text = read_all(child->output);
-  auto status = wait_child(child->pid);
-  if (!text) return std::unexpected(text.error());
-  if (!status) return std::unexpected(status.error());
-  return CommandOutput{.status = *status, .text = std::move(*text)};
 }
 
 bool process_alive(int pid) {
@@ -578,39 +552,6 @@ bool read_exact(const Fd& fd, std::span<std::byte> bytes) {
     bytes = bytes.subspan(static_cast<std::size_t>(*got));
   }
   return true;
-}
-
-namespace {
-
-class PageMemory final : public std::pmr::memory_resource {
- private:
-  static constexpr std::size_t kSmall = 256 * 1024;
-
-  void* do_allocate(std::size_t bytes, std::size_t alignment) override {
-    if (bytes < kSmall) return std::pmr::new_delete_resource()->allocate(bytes, alignment);
-    void* block = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
-    if (block == MAP_FAILED) throw std::bad_alloc();
-    return block;
-  }
-
-  void do_deallocate(void* block, std::size_t bytes, std::size_t alignment) override {
-    if (bytes < kSmall) {
-      std::pmr::new_delete_resource()->deallocate(block, bytes, alignment);
-    } else {
-      munmap(block, bytes);
-    }
-  }
-
-  [[nodiscard]] bool do_is_equal(const memory_resource& other) const noexcept override {
-    return this == &other;
-  }
-};
-
-}  // namespace
-
-std::pmr::memory_resource* page_memory() {
-  static PageMemory memory;
-  return &memory;
 }
 
 }  // namespace maior::os

@@ -30,8 +30,15 @@ class LocalWire {
 
  protected:
   ~LocalWire() = default;
-  virtual bool read(void* buffer, std::size_t size) = 0;
-  virtual bool write(const void* buffer, std::size_t size) = 0;
+  bool read(void* buffer, std::size_t size) {
+    return transfer(static_cast<char*>(buffer), size, false);
+  }
+  bool write(const void* buffer, std::size_t size) {
+    return transfer(static_cast<char*>(const_cast<void*>(buffer)), size, true);
+  }
+
+ private:
+  virtual bool transfer(char* buffer, std::size_t size, bool writing) = 0;
 };
 
 }  // namespace maior::os
