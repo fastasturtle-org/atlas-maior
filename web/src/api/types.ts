@@ -145,32 +145,68 @@ export function toCauses(w: WireCauses | null | undefined): ErrorCounts | null {
   return w ? { denied: w.permission_denied, locked: w.locked, other: w.other } : null;
 }
 
-export interface DeleteProgress {
+export interface RemovalCounts {
+  files: number;
+  bytes: number;
+}
+
+/** Both removal jobs report the same attempt, scan, counters and final log status. */
+export interface RemovalProgress {
   state: DeleteState;
   attempt?: number;
   busy?: boolean;
-  /** The node and its scan, as the delete was asked for. */
-  id: number | null;
   scanId: number | null;
-  path: string | null;
-  total: { files: number; bytes: number };
-  removed: { files: number; bytes: number };
-  /** Name of the top-level item that is being removed now. */
-  current: string | null;
+  removed: RemovalCounts;
   /** Entries (files and folders) that could not be removed. */
   errors: number;
   causes?: ErrorCounts | null;
+  /** A separate failure to record the result. The diagnostic can contain private paths. */
+  logError?: string | null;
+  /** The errors started a full rescan. */
+  rescan: boolean;
+  elapsedMs: number;
+}
+
+export interface WireRemovalProgress {
+  state: DeleteState;
+  attempt?: number;
+  busy?: boolean;
+  scan_id: number | null;
+  removed: RemovalCounts;
+  errors: number;
+  causes?: WireCauses | null;
+  log_error?: string | null;
+  rescan: boolean;
+  elapsed_ms: number;
+}
+
+export function removalProgress(p: WireRemovalProgress): RemovalProgress {
+  return {
+    state: p.state,
+    attempt: p.attempt,
+    busy: p.busy,
+    scanId: p.scan_id,
+    removed: p.removed,
+    errors: p.errors,
+    causes: toCauses(p.causes),
+    logError: p.log_error ?? null,
+    rescan: p.rescan,
+    elapsedMs: p.elapsed_ms,
+  };
+}
+
+export interface DeleteProgress extends RemovalProgress {
+  id: number | null;
+  path: string | null;
+  total: RemovalCounts;
+  /** Name of the top-level item that is being removed now. */
+  current: string | null;
   /** The first error messages, at most 20. */
   messages: string[];
   /** Why nothing was removed, when the item changed during the dialog. */
   problem: string | null;
-  /** A separate failure to record the result. The diagnostic can contain private paths. */
-  logError?: string | null;
-  /** After a delete without errors: the new tree and the folder that held the item in it. */
+  /** After a delete without errors, the new tree and the folder that held the item in it. */
   result: { scanId: number; parentId: number } | null;
-  /** The errors started a full rescan. */
-  rescan: boolean;
-  elapsedMs: number;
 }
 
 export interface Volume {
@@ -183,20 +219,26 @@ export interface Ancestor {
   name: string;
 }
 
-export interface NodeInfo {
-  scanId: number;
+/** The same file or folder facts appear in a detail response and a folder listing. */
+export interface ItemInfo {
   id: number;
   name: string;
-  path: string;
   kind: Kind;
   allocated: number;
   logical: number;
   files: number;
-  dirs: number;
   /** Birth time, whole seconds since the Unix epoch (0: 1970 or before); null when the scan could not get it. */
   created: number | null;
   /** A file's change time; for a folder, the newest change of any file inside it. Null when not known. */
   modified: number | null;
+  /** A folder on another file system that the scan did not enter (no --cross for it). */
+  notEntered?: boolean;
+}
+
+export interface NodeInfo extends ItemInfo {
+  scanId: number;
+  path: string;
+  dirs: number;
   /** Delete is on and the item is not protected. */
   deletable: boolean;
   /** Why the item cannot be deleted ("the scan root", ...), or null. */
@@ -206,22 +248,10 @@ export interface NodeInfo {
   ancestors: Ancestor[];
   /** What the rules say of the node; absent from a server without rules. */
   rules?: NodeRules;
-  /** A folder on another file system that the scan did not enter (no --cross for it). */
-  notEntered?: boolean;
 }
 
-export interface ChildItem {
-  id: number;
-  name: string;
-  kind: Kind;
-  allocated: number;
-  logical: number;
-  files: number;
+export interface ChildItem extends ItemInfo {
   group: number;
-  created: number | null;
-  modified: number | null;
-  /** A folder on another file system that the scan did not enter. */
-  notEntered?: boolean;
   /** As in the node: the server may delete it; absent from a server that does not say it. */
   deletable?: boolean;
   /** Why the item may never be deleted; null when it may. */

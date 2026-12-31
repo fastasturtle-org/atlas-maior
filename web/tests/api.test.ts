@@ -17,6 +17,44 @@ function recordingFetch(status: number, body: unknown) {
 }
 
 describe("ApiClient requests", () => {
+  it("normalizes the same item facts while keeping per-route permission defaults", async () => {
+    const item = { id: 8, name: "work", kind: Kind.Dir, allocated: 42, logical: 10, files: 1, not_entered: true };
+    const node = { ...item, scan_id: 7, path: "/work", dirs: 0, ancestors: [] };
+    const page = { scan_id: 7, id: 0, total: 1, offset: 0, items: [{ ...item, group: -1 }] };
+    const api = new ApiClient({ token: "t", fetch: async (url) => Response.json(url.includes("/children?") ? page : node) });
+    const detail = await api.node(8);
+    const { items } = await api.children(0, 0, 1);
+    const facts = { id: 8, name: "work", kind: Kind.Dir, allocated: 42, logical: 10, files: 1, created: null, modified: null, notEntered: true };
+    expect(detail).toMatchObject({ ...facts, deletable: false, protected: null });
+    expect(items).toEqual([{ ...facts, group: -1 }]);
+  });
+
+  it("reads common removal counters and keeps the distinct item and list results", async () => {
+    const counts = { files: 2, bytes: 42 };
+    const summary = {
+      state: "done", attempt: 9, busy: false, scan_id: 7, removed: counts, current: null,
+      errors: 0, causes: { permission_denied: 0, locked: 0, other: 0 },
+      rescan: false, elapsed_ms: 123, log_error: "Log unavailable",
+    };
+    const item = { ...summary, id: 8, path: "/work", total: counts, messages: [], problem: null, result: { scan_id: 8, parent_id: 0 } };
+    const list = {
+      ...summary, total: { ...counts, places: 1 }, result: { scan_id: 8 },
+      members: [{ path: "/work", state: "removed", reason: null, estimate: counts, removed: counts, errors: 0, messages: [] }],
+    };
+    const api = new ApiClient({ token: "t", fetch: async (url) => Response.json(url.includes("/set/delete") ? list : item) });
+    const common = {
+      state: "done", attempt: 9, busy: false, scanId: 7, removed: counts, current: null,
+      errors: 0, causes: { denied: 0, locked: 0, other: 0 }, rescan: false,
+      elapsedMs: 123, logError: "Log unavailable", problem: null,
+    };
+    expect(await api.deleteProgress()).toEqual({
+      ...common, id: 8, path: "/work", total: counts, messages: [], result: { scanId: 8, parentId: 0 },
+    });
+    expect(await api.setDeleteProgress()).toEqual({
+      ...common, total: list.total, members: [{ ...list.members[0], causes: null }], result: { scanId: 8 },
+    });
+  });
+
   it.each([[undefined, "two"], ["one", undefined]])("rejects a helper change from %s to %s even with the same scan ID", async (first, next) => {
     let instance = first;
     const fetch = vi.fn(async () => Response.json({

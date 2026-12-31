@@ -19,23 +19,25 @@ import { routePath, TREE_ID, toOpenHosts, toRemote, type HostWait, type OpenHost
 import { toSearchPage, type SearchPage, type WireSearch } from "./search.ts";
 import { toSetDeleteProgress, toSetView, type SetDeleteProgress, type SetEdit, type SetView, type WireSetDeleteProgress, type WireSetView } from "./set.ts";
 import type {
+  Ancestor,
   Breakdown,
-  ChildItem,
   ChildrenPage,
   DeleteProgress,
   DeleteState,
   Group,
+  ItemInfo,
   Kind,
   LiveFolderMap,
   LiveSizes,
   NodeInfo,
+  RemovalCounts,
   RescanResult,
   RulesStamp,
   ScanStatus,
   TreemapRequest,
-  WireCauses,
+  WireRemovalProgress,
 } from "./types.ts";
-import { readErrorSample, toCauses } from "./types.ts";
+import { readErrorSample, removalProgress } from "./types.ts";
 
 export const TOKEN_HEADER = "X-Maior-Token";
 
@@ -279,7 +281,7 @@ export class ApiClient {
 
   async groups(): Promise<Group[]> {
     const body = await this.request<{ groups: Group[] }>("GET", "groups");
-    return body.groups.map((g) => ({ id: g.id, name: g.name }));
+    return body.groups;
   }
 
   async node(id: number, signal?: AbortSignal): Promise<NodeInfo> {
@@ -297,21 +299,11 @@ export class ApiClient {
       id: body.id,
       total: body.total,
       offset: body.offset,
-      items: body.items.map(
-        (c): ChildItem => ({
-          id: c.id,
-          name: c.name,
-          kind: c.kind,
-          allocated: c.allocated,
-          logical: c.logical,
-          files: c.files,
-          group: c.group,
-          created: c.created ?? null,
-          modified: c.modified ?? null,
-          ...(c.not_entered === true ? { notEntered: true } : {}),
-          ...(c.deletable !== undefined ? { deletable: c.deletable, protected: c.protected ?? null } : {}),
-        }),
-      ),
+      items: body.items.map((c) => ({
+        ...itemInfo(c),
+        group: c.group,
+        ...(c.deletable !== undefined ? { deletable: c.deletable, protected: c.protected ?? null } : {}),
+      })),
     };
   }
 
@@ -367,8 +359,8 @@ export class ApiClient {
     return {
       scanId: body.scan_id,
       id: body.id,
-      groups: body.groups.map((g) => ({ group: g.group, allocated: g.allocated, logical: g.logical, files: g.files })),
-      ages: (body.ages ?? []).map((a) => ({ age: a.age, allocated: a.allocated, logical: a.logical, files: a.files })),
+      groups: body.groups,
+      ages: body.ages ?? [],
     };
   }
 
@@ -389,23 +381,14 @@ export class ApiClient {
   async deleteProgress(): Promise<DeleteProgress> {
     const p = await this.request<WireDeleteProgress>("GET", "delete");
     return {
-      state: p.state,
-      attempt: p.attempt,
-      busy: p.busy,
+      ...removalProgress(p),
       id: p.id,
-      scanId: p.scan_id,
       path: p.path,
-      total: { files: p.total.files, bytes: p.total.bytes },
-      removed: { files: p.removed.files, bytes: p.removed.bytes },
+      total: p.total,
       current: p.current,
-      errors: p.errors,
-      causes: toCauses(p.causes),
-      messages: [...p.messages],
+      messages: p.messages,
       problem: p.problem,
-      logError: p.log_error ?? null,
       result: p.result && { scanId: p.result.scan_id, parentId: p.result.parent_id },
-      rescan: p.rescan,
-      elapsedMs: p.elapsed_ms,
     };
   }
 
@@ -554,25 +537,31 @@ async function toError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, body.message ?? "");
 }
 
-function toNode(n: WireNode): NodeInfo {
+function itemInfo(n: WireItem): ItemInfo {
   return {
-    scanId: n.scan_id,
     id: n.id,
     name: n.name,
-    path: n.path,
     kind: n.kind,
     allocated: n.allocated,
     logical: n.logical,
     files: n.files,
-    dirs: n.dirs,
     created: n.created ?? null,
     modified: n.modified ?? null,
+    ...(n.not_entered === true ? { notEntered: true } : {}),
+  };
+}
+
+function toNode(n: WireNode): NodeInfo {
+  return {
+    ...itemInfo(n),
+    scanId: n.scan_id,
+    path: n.path,
+    dirs: n.dirs,
     deletable: n.deletable ?? false,
     protected: n.protected ?? null,
     ...(n.can_review_owner === true ? { canReviewOwner: true } : {}),
-    ancestors: n.ancestors.map((a) => ({ id: a.id, name: a.name })),
+    ancestors: n.ancestors,
     rules: toNodeRules(n),
-    ...(n.not_entered === true ? { notEntered: true } : {}),
   };
 }
 
@@ -631,43 +620,36 @@ interface WireStatus {
   remote?: WireRemote;
 }
 
-interface WireDeleteProgress {
-  state: DeleteState;
-  attempt?: number;
-  busy?: boolean;
+interface WireDeleteProgress extends WireRemovalProgress {
   id: number | null;
-  scan_id: number | null;
   path: string | null;
-  total: { files: number; bytes: number };
-  removed: { files: number; bytes: number };
+  total: RemovalCounts;
   current: string | null;
-  errors: number;
-  causes?: WireCauses | null;
   messages: string[];
   problem: string | null;
-  log_error?: string | null;
   result: { scan_id: number; parent_id: number } | null;
-  rescan: boolean;
-  elapsed_ms: number;
 }
 
-interface WireNode extends WireNodeRules {
-  scan_id: number;
+interface WireItem {
   id: number;
   name: string;
-  path: string;
   kind: Kind;
   allocated: number;
   logical: number;
   files: number;
-  dirs: number;
   created?: number | null;
   modified?: number | null;
+  not_entered?: boolean;
   deletable?: boolean;
   protected?: string | null;
+}
+
+interface WireNode extends WireItem, WireNodeRules {
+  scan_id: number;
+  path: string;
+  dirs: number;
   can_review_owner?: boolean;
-  ancestors: { id: number; name: string }[];
-  not_entered?: boolean;
+  ancestors: Ancestor[];
 }
 
 interface WireChildren {
@@ -675,20 +657,7 @@ interface WireChildren {
   id: number;
   total: number;
   offset: number;
-  items: {
-    id: number;
-    name: string;
-    kind: Kind;
-    allocated: number;
-    logical: number;
-    files: number;
-    group: number;
-    created?: number | null;
-    modified?: number | null;
-    not_entered?: boolean;
-    deletable?: boolean;
-    protected?: string;
-  }[];
+  items: (WireItem & { group: number })[];
 }
 
 interface WireTreemap {
@@ -711,6 +680,6 @@ interface WireTreemap {
 interface WireBreakdown {
   scan_id: number;
   id: number;
-  groups: { group: number; allocated: number; logical: number; files: number }[];
-  ages?: { age: number; allocated: number; logical: number; files: number }[];
+  groups: Breakdown["groups"];
+  ages?: Breakdown["ages"];
 }

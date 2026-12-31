@@ -1,4 +1,7 @@
-import { toCauses, type DeleteState, type ErrorCounts, type WireCauses } from "./types.ts";
+import {
+  removalProgress, toCauses, type ErrorCounts, type RemovalCounts,
+  type RemovalProgress, type WireCauses, type WireRemovalProgress,
+} from "./types.ts";
 
 /** An item inside a place of the set that the delete leaves; null id: not in the current tree. */
 export interface SetKept {
@@ -75,34 +78,23 @@ export interface MemberProgress {
   state: MemberState;
   /** Why a place was skipped (it changed since the scan). */
   reason: string | null;
-  estimate: { files: number; bytes: number };
-  removed: { files: number; bytes: number };
+  estimate: RemovalCounts;
+  removed: RemovalCounts;
   /** Entries (files and folders) that could not be removed. */
   errors: number;
   causes?: ErrorCounts | null;
   messages: string[];
 }
 
-export interface SetDeleteProgress {
-  state: DeleteState;
-  attempt?: number;
-  busy?: boolean;
-  scanId: number | null;
-  total: { places: number; files: number; bytes: number };
-  removed: { files: number; bytes: number };
+export interface SetDeleteProgress extends RemovalProgress {
+  total: RemovalCounts & { places: number };
   /** Index in members of the place that is being removed. */
   current: number | null;
   members: MemberProgress[];
-  errors: number;
-  causes?: ErrorCounts | null;
   /** Why the job failed as a whole: the server failed before or after the removal started. */
   problem: string | null;
-  /** A separate failure to record the result. The diagnostic can contain private paths. */
-  logError?: string | null;
   /** After a delete without errors: the new tree. */
   result: { scanId: number } | null;
-  rescan: boolean;
-  elapsedMs: number;
 }
 
 export interface WireSetView {
@@ -131,31 +123,12 @@ export interface WireSetView {
   warnings?: string[];
 }
 
-export interface WireSetDeleteProgress {
-  state: DeleteState;
-  attempt?: number;
-  busy?: boolean;
-  scan_id: number | null;
-  total: { places: number; files: number; bytes: number };
-  removed: { files: number; bytes: number };
+export interface WireSetDeleteProgress extends WireRemovalProgress {
+  total: SetDeleteProgress["total"];
   current: number | null;
-  members: {
-    path: string;
-    state: MemberState;
-    reason: string | null;
-    estimate: { files: number; bytes: number };
-    removed: { files: number; bytes: number };
-    errors: number;
-    causes?: WireCauses | null;
-    messages: string[];
-  }[];
-  errors: number;
-  causes?: WireCauses | null;
+  members: (Omit<MemberProgress, "causes"> & { causes?: WireCauses | null })[];
   problem?: string | null;
-  log_error?: string | null;
   result: { scan_id: number } | null;
-  rescan: boolean;
-  elapsed_ms: number;
 }
 
 export function toSetView(w: WireSetView): SetView {
@@ -188,29 +161,11 @@ export function toSetView(w: WireSetView): SetView {
 
 export function toSetDeleteProgress(w: WireSetDeleteProgress): SetDeleteProgress {
   return {
-    state: w.state,
-    attempt: w.attempt,
-    busy: w.busy,
-    scanId: w.scan_id,
-    total: { ...w.total },
-    removed: { ...w.removed },
+    ...removalProgress(w),
+    total: w.total,
     current: w.current,
-    members: w.members.map((m) => ({
-      path: m.path,
-      state: m.state,
-      reason: m.reason,
-      estimate: { ...m.estimate },
-      removed: { ...m.removed },
-      errors: m.errors,
-      causes: toCauses(m.causes),
-      messages: [...m.messages],
-    })),
-    errors: w.errors,
-    causes: toCauses(w.causes),
+    members: w.members.map((member) => ({ ...member, causes: toCauses(member.causes) })),
     problem: w.problem ?? null,
-    logError: w.log_error ?? null,
     result: w.result && { scanId: w.result.scan_id },
-    rescan: w.rescan,
-    elapsedMs: w.elapsed_ms,
   };
 }
