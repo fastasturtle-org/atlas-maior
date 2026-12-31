@@ -422,9 +422,10 @@ If the folder or a parent changed, the mount is already represented, or the
 server cannot read its root, `status` reports `failed` and `error` with the
 previous ready tree and scan id. Cancelling leaves the previous tree ready
 with `cancelled:true`. Read errors below the selected root count toward the
-combined scan's error total and sample. The server keeps successful additions
-for subsequent rescans in this session. It leaves the original saved preview
-and estimate untouched. An entered mount remains protected from removal.
+combined scan's error total and sample. Subsequent rescans in this session
+include each added mount while its original path and identity still match.
+The server leaves the original saved preview and estimate untouched.
+An entered mount remains protected from removal.
 
 `POST /api/v1/scan/cancel` asks the running scan (including a mount addition)
 to stop. 202 `{"stopping":true}`; the scan

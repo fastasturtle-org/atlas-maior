@@ -6,7 +6,6 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -16,7 +15,6 @@
 #include "support/delete_fakes.h"
 #include "support/files.h"
 #include "support/json_body.h"
-#include "support/sample_tree.h"
 #include "support/temp_dir.h"
 #include "support/wait.h"
 #include "tree/builder.h"
@@ -190,6 +188,16 @@ TEST_CASE("a partial scan reads only the selected mount, keeps nested boundaries
   CHECK(test::read_text(cache.file) == saved);
   CHECK(test::read_text(state / "scans.json") == estimate);
   CHECK_FALSE(service.status().last_scan_saved);
+
+  // The inode, mount ids and last name do not change when the parent moves.
+  fs::rename(root / "home/me", root / "home/moved");
+  REQUIRE(service.start_rescan() == api::RescanStart::started);
+  service.wait_until_idle();
+  const auto moved = service.ready();
+  REQUIRE(moved->id != full->id);
+  CHECK(moved->is_not_entered(at(*moved, root / "home/moved/work")));
+  CHECK(moved->crossed_mounts.empty());
+  CHECK(moved->stats.logical == 17);
 }
 
 TEST_CASE("a failed or cancelled mount scan leaves the previous map navigable",

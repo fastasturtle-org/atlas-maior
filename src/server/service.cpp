@@ -639,13 +639,11 @@ std::uint64_t Service::install(const api::ReadyScan& old, tree::Pruned pruned) {
   auto groups = old.file_groups->pick({pruned.old_of_new.data(), pruned.old_of_new.size()});
   std::vector<std::string> not_entered;
   for (const tree::NodeRef node : old.not_entered) not_entered.push_back(old.tree->path(node));
-  auto crossed = old.crossed_mounts;
-  std::erase_if(crossed, [&](api::CrossedMount& mount) {
-    const auto node = query::resolve(*tree, mount.path);
-    if (!node) return true;
-    mount.allocated = tree->allocated(*node);
-    return false;
-  });
+  std::vector<api::CrossedMount> crossed;
+  for (const auto& mount : old.crossed_mounts) {
+    if (const auto node = query::resolve(*tree, mount.path))
+      crossed.push_back({mount.path, tree->allocated(*node)});
+  }
   std::shared_ptr<const api::ReadyScan> replaced;
   std::shared_ptr<const api::ReadyScan> scan;
   std::uint64_t id = 0;

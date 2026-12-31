@@ -342,8 +342,16 @@ Walk::Crossing Walk::cross(std::size_t worker, const DirTask& parent, const os::
   }
   const CrossPoint* point = cross_->find(entry.name, dir_info->dev, dir_info->file_id);
   if (point == nullptr) return Crossing::no;
-  if (point->pinned && point->parent_mount_id && point->parent_mount_id != dir_info->mount_id)
-    return Crossing::no;
+  if (point->pinned) {
+    if (point->parent_mount_id && point->parent_mount_id != dir_info->mount_id) return Crossing::no;
+    // A rename of the whole parent preserves its identity and the mount's name.
+    if (!point->parent_in_place()) return Crossing::no;
+#if defined(__linux__)
+    if (entry.dev != point->dev || entry.file_id != point->root_id ||
+        (point->mount_id && point->mount_id != entry.mount_id))
+      return Crossing::no;
+#endif
+  }
   const std::string name(entry.name);
   auto mounted = dir.open_at(name.c_str());
   if (!mounted) return Crossing::no;

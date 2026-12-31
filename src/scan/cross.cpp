@@ -12,6 +12,32 @@ namespace maior {
 
 namespace fs = std::filesystem;
 
+std::expected<os::Dir, std::error_code> open_directory_chain(const fs::path& path) {
+#if defined(_WIN32)
+  (void)path;
+  return std::unexpected(std::make_error_code(std::errc::not_supported));
+#else
+  if (!path.is_absolute() || path.native().contains('\0'))
+    return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+  auto dir = os::Dir::open("/");
+  for (const auto& part : path.relative_path()) {
+    if (!dir) return dir;
+    if (part.empty() || part == "." || part == "..")
+      return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+    dir = dir->open_at(part.c_str());
+  }
+  return dir;
+#endif
+}
+
+bool CrossPoint::parent_in_place() const {
+  const auto parent = open_directory_chain(path.parent_path());
+  if (!parent) return false;
+  const auto info = parent->info();
+  return info && info->dev == parent_dev && info->file_id == parent_id &&
+         (!parent_mount_id || info->mount_id == parent_mount_id);
+}
+
 bool CrossPlan::allows(std::int32_t dev) const { return std::ranges::contains(devices, dev); }
 
 const CrossPoint* CrossPlan::find(std::string_view name, std::int32_t parent_dev,

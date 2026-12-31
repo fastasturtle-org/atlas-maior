@@ -30,19 +30,6 @@ struct Opened {
   CrossPoint point;
 };
 
-// The CLI may follow a link at the chosen root. A later request must not follow a replacement
-// there or anywhere below it. The server's root is already canonical.
-std::expected<os::Dir, std::string> open_root(std::string_view root) {
-  if (!root.starts_with('/') || !removal::plain_path(root)) return std::unexpected(kChanged);
-  auto dir = os::Dir::open("/");
-  for (const auto& part : std::filesystem::path(root).relative_path()) {
-    if (!dir) return std::unexpected(kChanged);
-    dir = dir->open_at(part.string().c_str());
-  }
-  if (!dir) return std::unexpected(kChanged);
-  return std::move(*dir);
-}
-
 bool listed_mount(const os::Dir& parent, const os::DirInfo& info, const std::string& name,
                   const api::MountIdentity& saved, const os::Entry& entry) {
 #if defined(__APPLE__)
@@ -73,8 +60,8 @@ std::expected<Opened, std::string> open_mount(const api::ReadyScan& previous, No
   if (saved == previous.skipped_mounts.end() || !saved->identity.file_id ||
       !removal::plain_path(path) || system_mount(path, os::system_name()))
     return std::unexpected(kChanged);
-  auto dir = open_root(tree.name(tree::kRoot));
-  if (!dir) return std::unexpected(dir.error());
+  auto dir = open_directory_chain(tree.name(tree::kRoot));
+  if (!dir) return std::unexpected(kChanged);
   auto info = dir->info();
   if (!info || tree.folder_identity(tree::kRoot) != Identity{info->dev, info->file_id})
     return std::unexpected(kChanged);
