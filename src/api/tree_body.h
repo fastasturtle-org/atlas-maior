@@ -44,8 +44,8 @@ struct MapSet {
   std::uint64_t hidden_allocated = 0;
 };
 
-// GET /api/v1/node and /resolve.
-[[nodiscard]] std::string node_body(const ReadyScan& scan, const query::NodeInfo& info,
+// GET /api/v1/node and /resolve, for a node in this scan.
+[[nodiscard]] std::string node_body(const ReadyScan& scan, tree::NodeRef node,
                                     const Backend& backend);
 // GET /api/v1/children.
 [[nodiscard]] std::string children_body(const ReadyScan& scan, tree::NodeRef node,

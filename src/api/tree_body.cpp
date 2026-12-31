@@ -12,7 +12,17 @@ namespace {
 using tree::NodeRef;
 using tree::Tree;
 
-std::uint64_t kind_number(tree::NodeKind kind) { return kind == tree::NodeKind::dir ? 1 : 0; }
+void write_id_and_name(JsonWriter& w, const Tree& tree, NodeRef node) {
+  w.integer("id", node.value());
+  w.string("name", tree.name(node));
+}
+
+void write_kind_and_size(JsonWriter& w, const Tree& tree, NodeRef node) {
+  w.integer("kind", tree.is_dir(node) ? 1 : 0);
+  w.integer("allocated", tree.allocated(node));
+  w.integer("logical", tree.logical(node));
+  w.integer("files", tree.files(node));
+}
 
 // Only on a folder of another file system that the scan did not enter.
 void write_not_entered(JsonWriter& w, const ReadyScan& scan, NodeRef node) {
@@ -35,10 +45,6 @@ void write_totals(JsonWriter& w, std::string_view key, std::int64_t id,
   w.end_object();
 }
 
-}  // namespace
-
-namespace {
-
 // The UI can decline actions on known mounts without touching the disk. Actual
 // removal checks the live path again because mounts can change after the scan.
 std::optional<std::string> refusal(const ReadyScan& scan, NodeRef node, std::string_view path,
@@ -56,42 +62,39 @@ std::optional<std::string> refusal(const ReadyScan& scan, NodeRef node, std::str
 
 }  // namespace
 
-std::string node_body(const ReadyScan& scan, const query::NodeInfo& info, const Backend& backend) {
+std::string node_body(const ReadyScan& scan, NodeRef node, const Backend& backend) {
+  const Tree& tree = *scan.tree;
+  const std::string path = tree.path(node);
   JsonWriter w(kCompact);
   w.begin_object();
   w.integer("scan_id", scan.id);
-  w.integer("id", info.node.value());
-  w.string("name", info.name);
-  w.string("path", info.path);
-  w.integer("kind", kind_number(info.kind));
-  w.integer("allocated", info.allocated);
-  w.integer("logical", info.logical);
-  w.integer("files", info.files);
-  w.integer("dirs", info.dirs);
-  write_time(w, "created", info.created);
-  write_time(w, "modified", info.modified);
-  write_not_entered(w, scan, info.node);
-  const auto reason = refusal(scan, info.node, info.path, backend);
+  write_id_and_name(w, tree, node);
+  w.string("path", path);
+  write_kind_and_size(w, tree, node);
+  w.integer("dirs", tree.dirs(node));
+  write_time(w, "created", tree.created(node));
+  write_time(w, "modified", tree.modified(node));
+  write_not_entered(w, scan, node);
+  const auto reason = refusal(scan, node, path, backend);
   w.boolean("deletable", backend.delete_enabled() && !reason);
   w.key("protected");
   if (reason) {
     w.string(*reason);
-    if (backend.review_enabled() && backend.can_review_owner(scan, info.node)) {
+    if (backend.review_enabled() && backend.can_review_owner(scan, node)) {
       w.boolean("can_review_owner", true);
     }
   } else {
     w.null();
   }
   w.begin_array("ancestors");
-  for (const query::Ancestor& ancestor : info.ancestors) {
+  for (const NodeRef ancestor : tree.ancestors(node)) {
     w.begin_object();
-    w.integer("id", ancestor.node.value());
-    w.string("name", ancestor.name);
+    write_id_and_name(w, tree, ancestor);
     w.end_object();
   }
   w.end_array();
   const auto rules = backend.rules_state();
-  write_node_rules(w, rules.get(), scan, info.node);
+  write_node_rules(w, rules.get(), scan, node);
   w.end_object();
   return w.text();
 }
@@ -108,12 +111,8 @@ std::string children_body(const ReadyScan& scan, NodeRef node, const query::Chil
   w.begin_array("items");
   for (const NodeRef child : page.items) {
     w.begin_object();
-    w.integer("id", child.value());
-    w.string("name", tree.name(child));
-    w.integer("kind", kind_number(tree.kind(child)));
-    w.integer("allocated", tree.allocated(child));
-    w.integer("logical", tree.logical(child));
-    w.integer("files", tree.files(child));
+    write_id_and_name(w, tree, child);
+    write_kind_and_size(w, tree, child);
     write_time(w, "created", tree.created(child));
     write_time(w, "modified", tree.modified(child));
     w.signed_integer("group", query::file_type_key(tree, child));

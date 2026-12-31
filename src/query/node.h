@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -11,28 +10,6 @@
 #include "tree/tree.h"
 
 namespace maior::query {
-
-struct Ancestor {
-  tree::NodeRef node;
-  std::string_view name;
-};
-
-struct NodeInfo {
-  tree::NodeRef node;
-  std::string_view name;
-  std::string path;
-  tree::NodeKind kind = tree::NodeKind::file;
-  std::uint64_t allocated = 0;
-  std::uint64_t logical = 0;
-  std::uint64_t files = 0;
-  std::uint64_t dirs = 0;
-  std::optional<UnixTime> created;
-  std::optional<UnixTime> modified;
-  std::vector<Ancestor> ancestors;  // root first, without the node
-};
-
-// Views point into the tree.
-[[nodiscard]] std::optional<NodeInfo> node_info(const tree::Tree& tree, tree::NodeRef node);
 
 struct ChildrenPage {
   std::size_t total = 0;

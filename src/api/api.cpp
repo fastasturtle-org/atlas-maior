@@ -120,7 +120,7 @@ Response get_node(const Request& request, const ReadyScan& scan, const Backend& 
   const auto node = node_param(params, *scan.tree);
   if (!params.ok()) return bad_parameter(params);
   if (!node) return no_node();
-  return json_response(200, node_body(scan, *query::node_info(*scan.tree, *node), backend));
+  return json_response(200, node_body(scan, *node, backend));
 }
 
 Response get_resolve(const Request& request, const ReadyScan& scan, const Backend& backend) {
@@ -130,7 +130,7 @@ Response get_resolve(const Request& request, const ReadyScan& scan, const Backen
   if (!starts_at_root(path)) return error(400, "bad_parameter", "'path' must be absolute");
   const auto node = query::resolve(*scan.tree, path);
   if (!node) return error(404, "not_found", "the path is not in the last scan");
-  return json_response(200, node_body(scan, *query::node_info(*scan.tree, *node), backend));
+  return json_response(200, node_body(scan, *node, backend));
 }
 
 Response get_search(const Request& request, const ReadyScan& scan) {

@@ -115,9 +115,7 @@ TEST_CASE("the map keeps an entered mount readable but disables removal below it
   const auto check = [&] {
     const auto scan = env.service->ready();
     const auto node = [&](const std::string& path) {
-      const auto info = query::node_info(*scan->tree, env.node(path));
-      REQUIRE(info);
-      return test::json_of(api::node_body(*scan, *info, *env.service));
+      return test::json_of(api::node_body(*scan, env.node(path), *env.service));
     };
     for (const auto* path : {"outer/mnt", "outer/mnt/sub", "outer/mnt/sub/file"}) {
       const auto item = node(path);

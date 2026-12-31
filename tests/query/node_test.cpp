@@ -1,6 +1,7 @@
 #include "query/node.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <string>
 #include <vector>
 
 #include "support/sample_tree.h"
@@ -11,40 +12,6 @@ namespace {
 using test::find_child;
 using tree::kRoot;
 using tree::NodeRef;
-
-TEST_CASE("node info has the sizes, the path and the ancestors") {
-  const tree::Tree tree = test::sample_tree();
-  const NodeRef a = find_child(tree, kRoot, "a");
-  const NodeRef y = find_child(tree, a, "y");
-  const auto info = node_info(tree, y);
-  REQUIRE(info);
-  CHECK(info->name == "y");
-  CHECK(info->path == "/r/a/y");
-  CHECK(info->kind == tree::NodeKind::file);
-  CHECK(info->allocated == 300);
-  CHECK(info->logical == 250);
-  CHECK(info->files == 1);
-  CHECK(info->dirs == 0);
-  CHECK(info->created == 30U);
-  CHECK(info->modified == 300U);
-  REQUIRE(info->ancestors.size() == 2);
-  CHECK(info->ancestors[0].node == kRoot);
-  CHECK(info->ancestors[0].name == "/r");
-  CHECK(info->ancestors[1].node == a);
-  CHECK(info->ancestors[1].name == "a");
-
-  const auto root = node_info(tree, kRoot);
-  REQUIRE(root);
-  CHECK(root->ancestors.empty());
-  CHECK(root->dirs == 3);
-  CHECK(root->modified == 300U);
-  const auto z = node_info(tree, find_child(tree, kRoot, "z"));
-  REQUIRE(z);
-  CHECK_FALSE(z->created);
-  CHECK_FALSE(z->modified);
-  CHECK_FALSE(node_info(tree, NodeRef(99)));
-  CHECK_FALSE(node_info(tree, tree::kNoNode));
-}
 
 TEST_CASE("children come in pages") {
   const tree::Tree tree = test::random_tree(7, 500);

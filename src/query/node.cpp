@@ -17,26 +17,6 @@ namespace maior::query {
 using tree::NodeRef;
 using tree::Tree;
 
-std::optional<NodeInfo> node_info(const Tree& tree, NodeRef node) {
-  if (!tree.contains(node)) return std::nullopt;
-  NodeInfo info{
-      .node = node,
-      .name = tree.name(node),
-      .path = tree.path(node),
-      .kind = tree.kind(node),
-      .allocated = tree.allocated(node),
-      .logical = tree.logical(node),
-      .files = tree.files(node),
-      .dirs = tree.dirs(node),
-      .created = tree.created(node),
-      .modified = tree.modified(node),
-  };
-  for (const NodeRef ancestor : tree.ancestors(node)) {
-    info.ancestors.push_back({.node = ancestor, .name = tree.name(ancestor)});
-  }
-  return info;
-}
-
 std::optional<ChildrenPage> children_page(const Tree& tree, NodeRef node, std::size_t offset,
                                           std::size_t limit, Metric metric) {
   if (!tree.contains(node)) return std::nullopt;

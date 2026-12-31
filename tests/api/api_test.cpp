@@ -531,11 +531,30 @@ TEST_CASE("node info") {
                     a.value()));
   CHECK(env.get("/api/v1/node", {{"id", "99"}}).status == 404);
   CHECK(error_code(env.get("/api/v1/node", {{"id", "99"}})) == "not_found");
+  CHECK(env.get("/api/v1/node", {{"id", std::to_string(tree::kNoNode.value())}}).status == 400);
   for (const std::string bad : {"", "-1", "abc", "1.5", "99999999999", " 1"}) {
     INFO(bad);
     CHECK(env.get("/api/v1/node", {{"id", bad}}).status == 400);
   }
   CHECK(env.get("/api/v1/node").status == 400);
+}
+
+TEST_CASE("node and resolve agree for the root, nested files and missing times") {
+  ApiEnv env;
+  env.backend.make_ready(1, test::sample_tree());
+  const tree::Tree& tree = *env.backend.current.ready->tree;
+  for (std::uint32_t i = 0; i < tree.size(); ++i) {
+    const auto path = tree.path(tree::NodeRef(i));
+    INFO(path);
+    const auto by_id = env.get("/api/v1/node", {{"id", std::to_string(i)}});
+    REQUIRE(by_id.status == 200);
+    CHECK(by_id.body == env.get("/api/v1/resolve", {{"path", path}}).body);
+  }
+  const auto z = json(env.get("/api/v1/resolve", {{"path", "/r/z"}}));
+  REQUIRE(z.find("created"));
+  REQUIRE(z.find("modified"));
+  CHECK(z.find("created")->is_null());
+  CHECK(z.find("modified")->is_null());
 }
 
 TEST_CASE("children pages") {
