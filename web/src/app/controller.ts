@@ -419,23 +419,25 @@ export class Controller {
 
   /** Shows a new ready tree at the directory shown before, or the nearest ancestor that still exists. */
   private async openScan(status: ScanStatus): Promise<void> {
-    const before = this.store.get().current?.path ?? pathFromHash(this.history.hash()) ?? status.rootPath;
+    const current = this.store.get().current;
+    const before = current?.path ?? pathFromHash(this.history.hash()) ?? status.rootPath;
     this.pinScan(status.scanId);
-    const node = await this.resolveNearest(before, status.rootPath);
+    const node = await this.resolveNearest(before, status.rootPath, !current);
     if (this.stopped || node.scanId !== this.api.scanId) return;
     this.store.update({ phase: "ready" });
-    await this.travel(async () => node, { mode: "replace" });
+    await this.travel(async () => node, { mode: "replace", address: current ? undefined : before });
     // Drop the previous preview before another rescan can start, even if
     // the next idle status poll is still several seconds away.
     void this.syncLive();
   }
 
-  private async resolveNearest(path: string, rootPath: string): Promise<NodeInfo> {
+  /** Only the exact file in a link can be a selection. Fallbacks and rescans always land on folders. */
+  private async resolveNearest(path: string, rootPath: string, fileLink = false): Promise<NodeInfo> {
     let candidate: string | null = isInside(path, rootPath) ? path : null;
     while (candidate !== null && candidate !== rootPath) {
       try {
         const node = await this.api.resolve(candidate);
-        if (node.kind === Kind.Dir) return node;
+        if (node.kind === Kind.Dir || (fileLink && candidate === path && node.kind === Kind.File)) return node;
       } catch (e) {
         if (!isNotFound(e)) throw e;
       }
@@ -481,14 +483,22 @@ export class Controller {
    */
   private async travel(
     step: (from: NodeInfo | null) => Promise<NodeInfo | null>,
-    { mode = "push", keep = null, relative = false }: { mode?: HistoryMode; keep?: number | null; relative?: boolean } = {},
+    { mode = "push", keep = null, relative = false, address }: {
+      mode?: HistoryMode; keep?: number | null; relative?: boolean; address?: string | undefined;
+    } = {},
   ): Promise<void> {
     if (this.stopped || (mode === "push" && this.actionScan() === null)) return;
     const my = ++this.intent;
     this.pendingMenuKey = null;
     const from = this.heading ?? Promise.resolve(this.destination());
     this.cancelNavigation();
-    const to = relative ? from.then(step) : step(null);
+    const requested = relative ? from.then(step) : step(null);
+    const to = address === undefined ? requested : requested.then(async (target) => {
+      if (target?.kind !== Kind.File || target.scanId !== this.api.scanId || my !== this.intent) return target;
+      this.nodes.put(target);
+      keep = target.id;
+      return this.nodes.get(target.ancestors.at(-1)?.id ?? 0);
+    });
     const heading = to.catch(() => this.destination());
     this.heading = heading;
     let node: NodeInfo | null;
@@ -501,8 +511,17 @@ export class Controller {
     }
     if (my !== this.intent || !node || node.scanId !== this.api.scanId) return;
     const current = this.store.get().current;
-    if (current && node.id === current.id && node.scanId === current.scanId) return;
-    await this.show(node, mode, keep);
+    if (current && node.id === current.id && node.scanId === current.scanId) {
+      if (address === undefined) return;
+      this.select(keep);
+      if (keep === null) this.writeAddress(current.path, mode, this.store.get().sheet);
+    } else {
+      await this.show(node, mode, keep);
+    }
+    if (my === this.intent && address !== undefined && keep === null && node.path !== address &&
+        this.store.get().current?.path === node.path) {
+      this.notify(`Path not in this scan. Showing ${safeText(nativePath(node.path, this.store.get().status))} instead.`);
+    }
   }
 
   /** The folder the page goes to: the folder change on its way, else the shown folder. */
@@ -582,8 +601,14 @@ export class Controller {
     const { status, current } = this.store.get();
     if (!status || !current) return;
     const path = pathFromHash(this.history.hash()) ?? status.rootPath;
-    if (path === current.path) return;
-    await this.travel(() => this.resolveNearest(path, status.rootPath), { mode: "replace" });
+    await this.travel(() => this.resolveNearest(path, status.rootPath, true), { mode: "replace", address: path });
+  }
+
+  private writeAddress(path: string, mode: HistoryMode, sheet: Sheet): void {
+    const hash = hashFor(path, this.store.get().status?.rootPath ?? path, sheet);
+    if (mode === "none" || hash === normalizeHash(this.history.hash())) return;
+    if (mode === "push") this.history.push(hash);
+    else this.history.replace(hash);
   }
 
   /**
@@ -634,14 +659,9 @@ export class Controller {
       this.store.update({ layoutLoading: false });
       return;
     }
-    const rootPath = this.store.get().status?.rootPath ?? node.path;
     // A folder change by the user is a change of sheet I, so the page shows sheet I.
     const shownSheet: Sheet = mode === "push" ? "disk" : this.store.get().sheet;
-    const hash = hashFor(node.path, rootPath, shownSheet);
-    if (mode !== "none" && hash !== normalizeHash(this.history.hash())) {
-      if (mode === "push") this.history.push(hash);
-      else this.history.replace(hash);
-    }
+    this.writeAddress(mode === "replace" && kept?.kind === Kind.File ? kept.path : node.path, mode, shownSheet);
     const items = page.items.slice(0, keptChildren(page.items.length, 0, page.total, CHILDREN_PAGE));
     const { sheetBreakdown: sheet, current, setDeletion } = this.store.get();
     // On sheet II the map of the folder waits for sheet I.

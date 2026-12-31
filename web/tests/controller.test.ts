@@ -136,6 +136,51 @@ describe("Controller start", () => {
     expect(t.store.get().current?.id).toBe(0);
   });
 
+  it("keeps an exact file address and targets only that file, including within the current folder", async () => {
+    const probe = makeServer();
+    probe.server.finishScan();
+    const folder = [...probe.server.currentTree!.byId.values()].find((n) =>
+      n.parent && n.children.filter((c) => c.kind === Kind.File).length >= 2)!;
+    const [first, second] = folder.children.filter((c) => c.kind === Kind.File);
+    const firstHash = hashForPath(first!.path, ROOT);
+    const t = await ready({}, firstHash);
+    controllers.push(t.controller);
+    expect(t.hash()).toBe(firstHash);
+    expect(t.store.get().current?.path).toBe(folder.path);
+    expect(t.store.get().selectionInfo?.path).toBe(first!.path);
+    expect(keyTarget(t.store.get())).toMatchObject({ from: "selection", id: first!.id });
+    const otherHash = hashForPath(second!.path, ROOT);
+    for (const hash of [otherHash, firstHash, otherHash]) {
+      t.setHash(hash);
+      await t.controller.historyChanged();
+      await flush();
+      expect(t.hash()).toBe(hash);
+      const file = hash === firstHash ? first! : second!;
+      expect(keyTarget(t.store.get())).toMatchObject({ from: "selection", id: file.id });
+      expect(t.store.get().selectionInfo?.path).toBe(file.path);
+    }
+    t.setHash(hashForPath(folder.path, ROOT));
+    await t.controller.historyChanged();
+    expect(t.store.get().selection).toBeNull();
+    expect(t.pushes).toEqual([]);
+  });
+
+  it("explains a missing link and repairs it even when its nearest folder is already shown", async () => {
+    const t = await ready();
+    controllers.push(t.controller);
+    const folder = firstDir(t.tree().root);
+    for (const suffix of ["/missing", "/missing/no-file"]) {
+      t.setHash(hashForPath(folder.path + suffix, ROOT));
+      await t.controller.historyChanged();
+      expect(t.store.get().current?.path).toBe(folder.path);
+      expect(t.store.get().selection).toBeNull();
+      expect(t.store.get().notice).toContain("Path not in this scan");
+      expect(t.hash()).toBe(hashForPath(folder.path, ROOT));
+      expect(t.pushes).toEqual([]);
+      t.controller.select(folder.children[0]!.id);
+    }
+  });
+
   it("shows the failure of the first scan and can scan again", async () => {
     const t = setup({ failingScans: [1] });
     controllers.push(t.controller);
