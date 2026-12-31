@@ -89,9 +89,8 @@ void write_item_errors(JsonWriter& w, const auto& item) {
 
 void write_progress_result(JsonWriter& w, const auto& progress,
                            std::optional<tree::NodeRef> parent = {}) {
-  write_optional_string(w, "problem", progress.problem.has_value(), progress.problem.value_or(""));
-  write_optional_string(w, "log_error", progress.log_error.has_value(),
-                        progress.log_error.value_or(""));
+  write_optional_string(w, "problem", progress.problem);
+  write_optional_string(w, "log_error", progress.log_error);
   w.key("result");
   if (progress.new_scan_id) {
     w.begin_object();
@@ -208,7 +207,7 @@ void write_members(JsonWriter& w, const Review& review) {
     w.integer("allocated", member.allocated);
     w.integer("files", member.files);
     w.integer("kept_allocated", member.kept_allocated);
-    write_optional_string(w, "changed", member.changed.has_value(), member.changed.value_or(""));
+    write_optional_string(w, "changed", member.changed);
     w.key("rule");
     const rules::Match* own =
         index != nullptr && member.node != tree::kNoNode ? index->find(member.node) : nullptr;
@@ -229,8 +228,8 @@ void write_members(JsonWriter& w, const Review& review) {
       write_node_id(w, "id", kept.node);
       w.integer("allocated", kept.allocated);
       w.integer("files", kept.files);
-      write_optional_string(w, "changed", kept.changed.has_value(), kept.changed.value_or(""));
-      write_optional_string(w, "unsure", kept.unsure.has_value(), kept.unsure.value_or(""));
+      write_optional_string(w, "changed", kept.changed);
+      write_optional_string(w, "unsure", kept.unsure);
       w.end_object();
     }
     w.end_array();
@@ -351,7 +350,7 @@ std::string set_progress_body(const SetDeleteProgress& progress) {
     w.begin_object();
     w.string("path", member.path);
     w.string("state", member_state_name(member.state));
-    write_optional_string(w, "reason", member.reason.has_value(), member.reason.value_or(""));
+    write_optional_string(w, "reason", member.reason);
     write_counts(w, "estimate", member.estimate_files, member.estimate_bytes);
     write_counts(w, "removed", member.removed_files, member.removed_bytes);
     write_item_errors(w, member);

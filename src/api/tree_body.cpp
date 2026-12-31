@@ -105,14 +105,9 @@ std::string node_body(const ReadyScan& scan, NodeRef node, const Backend& backen
   write_not_entered(w, scan, node);
   const auto reason = refusal(scan, node, path, backend);
   w.boolean("deletable", backend.delete_enabled() && !reason);
-  w.key("protected");
-  if (reason) {
-    w.string(*reason);
-    if (backend.review_enabled() && backend.can_review_owner(scan, node)) {
-      w.boolean("can_review_owner", true);
-    }
-  } else {
-    w.null();
+  write_optional_string(w, "protected", reason);
+  if (reason && backend.review_enabled() && backend.can_review_owner(scan, node)) {
+    w.boolean("can_review_owner", true);
   }
   w.begin_array("ancestors");
   for (const NodeRef ancestor : tree.ancestors(node)) {

@@ -91,14 +91,19 @@ void write_node_id(JsonWriter& w, std::string_view key, NodeRef node) {
   }
 }
 
-void write_optional_string(JsonWriter& w, std::string_view key, bool present,
-                           std::string_view value) {
+void write_optional_string(JsonWriter& w, std::string_view key,
+                           std::optional<std::string_view> value) {
   w.key(key);
-  if (present) {
-    w.string(value);
+  if (value) {
+    w.string(*value);
   } else {
     w.null();
   }
+}
+
+void write_optional_string(JsonWriter& w, std::string_view key, bool present,
+                           std::string_view value) {
+  write_optional_string(w, key, present ? std::optional{value} : std::nullopt);
 }
 
 }  // namespace maior::api

@@ -43,11 +43,7 @@ void write_stats(JsonWriter& w, const ReadyScan& scan) {
   w.integer("finished_unix_ms", stats.finished_unix_ms);
   if (stats.mft || !stats.fallback.empty()) {
     w.string("reader", stats.mft ? "mft" : "walk");
-    w.key("fallback");
-    if (stats.fallback.empty())
-      w.null();
-    else
-      w.string(stats.fallback);
+    write_optional_string(w, "fallback", !stats.fallback.empty(), stats.fallback);
   }
   w.begin_object("not_entered");
   w.integer("count", scan.not_entered.size());
@@ -131,12 +127,7 @@ std::string status_body(const Status& status, std::string_view build, bool ssh_s
   } else {
     w.null();
   }
-  w.key("error");
-  if (status.error) {
-    w.string(*status.error);
-  } else {
-    w.null();
-  }
+  write_optional_string(w, "error", status.error);
   w.boolean("cancelled", status.cancelled);
   w.key("volume");
   if (status.volume) {

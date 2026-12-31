@@ -26,6 +26,8 @@ void write_time(JsonWriter& w, std::string_view key, std::optional<UnixTime> tim
 void write_wire_id(JsonWriter& w, tree::NodeRef node);
 // null for kNoNode.
 void write_node_id(JsonWriter& w, std::string_view key, tree::NodeRef node);
+void write_optional_string(JsonWriter& w, std::string_view key,
+                           std::optional<std::string_view> value);
 void write_optional_string(JsonWriter& w, std::string_view key, bool present,
                            std::string_view value);
 void write_box(JsonWriter& w, const treemap::Rect& box);

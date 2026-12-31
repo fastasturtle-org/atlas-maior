@@ -1095,6 +1095,19 @@ TEST_CASE("the progress of a delete") {
   CHECK(failed.find("result")->is_null());
 }
 
+TEST_CASE("delete diagnostics distinguish empty text from an absent message") {
+  ApiEnv env;
+  env.backend.current.delete_enabled = true;
+  env.backend.progress.state = DeleteState::failed;
+  env.backend.progress.problem = "";
+  env.backend.progress.log_error = "cannot write \"deletions\"";
+  const auto failed = json(env.get("/api/v1/delete"));
+  REQUIRE(failed.find("problem")->string());
+  CHECK(failed.find("problem")->string()->empty());
+  CHECK(*failed.find("log_error")->string() == *env.backend.progress.log_error);
+  CHECK(failed.find("current")->is_null());
+}
+
 TEST_CASE("status tells whether delete is on and its state") {
   ApiEnv env;
   env.backend.current.delete_enabled = true;

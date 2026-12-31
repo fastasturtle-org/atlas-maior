@@ -1,33 +1,20 @@
 #include "api/source_body.h"
 
-#include "util/json.h"
+#include "api/json_body.h"
 #include "util/json_value.h"
 
 namespace maior::api {
 namespace {
-
-constexpr auto kCompact = JsonWriter::Style::compact;
-
-void optional_text(JsonWriter& w, const std::optional<std::string>& text) {
-  if (text) {
-    w.string(*text);
-  } else {
-    w.null();
-  }
-}
 
 void write_remote(JsonWriter& w, const RemoteInfo& remote) {
   w.begin_object();
   w.string("host", remote.host);
   w.string("path", remote.path);
   w.string("state", remote.state);
-  w.key("problem");
-  optional_text(w, remote.problem);
-  w.key("message");
-  optional_text(w, remote.message);
+  write_optional_string(w, "problem", remote.problem);
+  write_optional_string(w, "message", remote.message);
   w.string("local_version", remote.local_version);
-  w.key("command");
-  optional_text(w, remote.command);
+  write_optional_string(w, "command", remote.command);
   w.end_object();
 }
 
@@ -49,8 +36,7 @@ std::string sources_body(std::string_view local_root, std::span<const SourceInfo
     w.string("host", host.remote.host);
     w.string("root_path", host.remote.path);
     w.string("state", host.remote.state);
-    w.key("problem");
-    optional_text(w, host.remote.problem);
+    write_optional_string(w, "problem", host.remote.problem);
     w.end_object();
   }
   w.end_array();
