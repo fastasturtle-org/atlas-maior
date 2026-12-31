@@ -90,14 +90,6 @@ Entry entry_of(const struct statx& st) {
   };
 }
 
-// Its output goes to /dev/null; true when it ends with 0.
-bool run_and_wait(std::vector<std::string> argv) {
-  const auto child = spawn(argv, Output::discard, Output::discard);
-  if (!child) return false;
-  const auto status = wait_child(child->pid);
-  return status && status->code == 0;
-}
-
 class SpawnSetup {
  public:
   SpawnSetup() {
@@ -429,9 +421,24 @@ AlertAnswer show_alert(const Alert&, std::stop_token) { return AlertAnswer::canc
 
 bool reveal_path(const std::string&) { return false; }
 
-bool open_url(const std::string& url) {
-  if (std::getenv("DISPLAY") == nullptr && std::getenv("WAYLAND_DISPLAY") == nullptr) return false;
-  return run_and_wait({"xdg-open", url});
+bool open_url(const std::string& url, std::stop_token stop) {
+  if (stop.stop_requested() || desktop_binary().empty()) return false;
+  const std::array<std::string, 2> argv{"xdg-open", url};
+  const auto child = spawn(argv, Output::discard, Output::discard);
+  if (!child) return false;
+  if (stop.stop_possible()) {
+    // Keep the pid reserved until the callback has finished. Only stop our launcher,
+    // never the browser processes that it may have started.
+    const std::stop_callback cancel(stop, [pid = child->pid] {
+      (void)terminate(pid);
+      if (!child_exited(pid, std::chrono::milliseconds(200))) (void)kill_process(pid);
+    });
+    siginfo_t info{};
+    (void)retry_eintr(
+        [&] { return ::waitid(P_PID, static_cast<id_t>(child->pid), &info, WEXITED | WNOWAIT); });
+  }
+  const auto status = wait_child(child->pid);
+  return status && status->code == 0;
 }
 
 }  // namespace maior::os

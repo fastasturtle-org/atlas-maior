@@ -74,6 +74,10 @@ The launcher accepts only `-- /absolute/folder` as a shortcut past
 Places. This leaves Recent Folders unchanged. An absent display or
 missing runtime produces a diagnostic.
 Use `maior scan /path` or `maior serve --no-open /path` on a headless host.
+With a display, `maior serve /path` can open the map through `xdg-open`.
+If the launcher fails, the map stays available at the private address
+printed in the terminal. Ctrl+C stops the server even while the launcher
+is still running.
 The CLI can also serve the remote end of [an SSH connection](remote.md).
 
 ## Checks

@@ -397,6 +397,14 @@ bool process_alive(int pid) {
   return ::WaitForSingleObject(handle_of(process), 0) == WAIT_TIMEOUT;
 }
 
+bool child_exited(int pid, std::chrono::milliseconds timeout) {
+  // spawn keeps the original process handle until wait_child, even after the process ends.
+  const Fd process = win::own(::OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid)));
+  if (process.get() == 0 || process.get() == -1) return ::GetLastError() == ERROR_INVALID_PARAMETER;
+  return ::WaitForSingleObject(handle_of(process), static_cast<DWORD>(timeout.count())) ==
+         WAIT_OBJECT_0;
+}
+
 namespace {
 
 // Windows has no SIGTERM. A process that watches for a stop (StopWatch) has an event of this name;
@@ -566,7 +574,8 @@ bool reveal_path(const std::string& path) {
   return true;
 }
 
-bool open_url(const std::string& url) {
+bool open_url(const std::string& url, std::stop_token stop) {
+  if (stop.stop_requested()) return false;
   const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   const auto result = reinterpret_cast<INT_PTR>(::ShellExecuteW(
       nullptr, L"open", win::to_wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL));

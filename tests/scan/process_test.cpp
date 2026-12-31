@@ -142,6 +142,23 @@ TEST_CASE("the wait for a stop ends when a watched process ends", "[posix]") {
   CHECK(again->exited_pid == child->pid);
 }
 
+TEST_CASE("a timed child wait leaves the exit status for its owner") {
+#if defined(_WIN32)
+  const Args args{"sort.exe"};
+#else
+  const Args args{"/bin/cat"};
+#endif
+  auto child = spawn(args, Output::discard, Output::discard, Input::pipe);
+  REQUIRE(child);
+  CHECK_FALSE(child_exited(child->pid, std::chrono::milliseconds(10)));
+  child->input = Fd{};
+  CHECK(child_exited(child->pid, std::chrono::seconds(3)));
+  CHECK(child_exited(child->pid, std::chrono::milliseconds::zero()));
+  const auto status = wait_child(child->pid);
+  REQUIRE(status);
+  CHECK(status->code == 0);
+}
+
 TEST_CASE("the wait for a stop reports SIGTERM and the process lives on") {
   std::thread sender([] {
     std::this_thread::sleep_for(std::chrono::milliseconds(200));

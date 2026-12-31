@@ -102,6 +102,8 @@ std::optional<api::Volume> volume_of(const std::string& path) {
 
 bool reveal_in_finder(const std::string& path) { return os::reveal_path(path); }
 
-bool open_in_browser(const std::string& url) { return os::open_url(url); }
+bool open_in_browser(const std::string& url, std::stop_token stop) {
+  return os::open_url(url, stop);
+}
 
 }  // namespace maior::server

@@ -66,7 +66,7 @@ class SessionOwner {
   void stop();
 
  private:
-  std::string answer(server::MapServer& server, std::string_view request);
+  std::string answer(server::MapServer& server, std::string_view request, std::stop_token stop);
 
   os::LocalPort port_;
   Session session_;

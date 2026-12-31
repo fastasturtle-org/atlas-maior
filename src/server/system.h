@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,6 @@ namespace maior::server {
 [[nodiscard]] bool reveal_in_finder(const std::string& path);
 
 // `open <url>`: the default browser.
-[[nodiscard]] bool open_in_browser(const std::string& url);
+[[nodiscard]] bool open_in_browser(const std::string& url, std::stop_token stop = {});
 
 }  // namespace maior::server

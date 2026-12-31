@@ -1,7 +1,6 @@
 #include "server/ssh_tunnel.h"
 
 #include <algorithm>
-#include <array>
 #include <expected>
 #include <format>
 #include <iterator>
@@ -20,8 +19,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr int kAttempts = 5;
-// A line of the host above this size is dropped; a question line is far below it.
-constexpr std::size_t kMaxLine = 1024 * 1024;
 constexpr std::chrono::milliseconds kCheckTimeout{2'000};
 constexpr std::size_t kMaxMessage = 300;
 
@@ -102,10 +99,10 @@ struct TunnelAttempt {
     input.close();
     {
       std::unique_lock lock(mutex);
-      if (!now) changed.wait_for(lock, options.times.stop, [this] { return exited; });
-      if (!exited) (void)os::terminate(pid);
-      changed.wait_for(lock, options.times.kill, [this] { return exited; });
-      if (!exited) (void)os::kill_process(pid);
+      const auto grace = now ? std::chrono::milliseconds::zero() : options.times.stop;
+      ssh::stop_child(pid, grace, options.times.kill, [&](auto timeout) {
+        return changed.wait_for(lock, timeout, [this] { return exited; });
+      });
     }
     if (waiter.joinable()) waiter.join();
     {
@@ -130,25 +127,7 @@ struct TunnelAttempt {
   }
 
   void read_lines(const Fd& output, std::stop_token stop) {
-    std::string pending;
-    bool skipping = false;
-    std::array<char, 4096> chunk{};
-    while (true) {
-      const auto count = os::read_some(output, chunk, stop);
-      if (!count || *count == 0) break;
-      pending.append(chunk.data(), *count);
-      std::size_t end = 0;
-      while ((end = pending.find('\n')) != std::string::npos) {
-        if (!skipping) line(std::string_view(pending).substr(0, end));
-        skipping = false;
-        pending.erase(0, end + 1);
-      }
-      if (pending.size() > kMaxLine) {
-        pending.clear();
-        skipping = true;
-      }
-    }
-    if (!pending.empty() && !skipping) line(pending);
+    ssh::read_lines(output, stop, [this](std::string_view text) { line(text); });
     {
       const std::lock_guard lock(mutex);
       output_done = true;

@@ -107,6 +107,63 @@ TEST_CASE("serve prints the URL, serves the tree and stops on SIGTERM") {
   CHECK(first.find("files")->number()->count == 2);
 }
 
+TEST_CASE("Linux serve stops HTTP and reaps a slow xdg-open", "[linux]") {
+  MAIOR_ONLY_LINUX();
+  const test::TempDir t;
+  const test::TempDir h;
+  const test::TempHome home(h.path());
+  test::write_text(t.path() / "sample", "hello");
+  const auto marker = h.path() / "opener";
+  test::write_script(h.path() / "xdg-open", R"(trap '' TERM
+echo $$ > "$HOME/opener"
+exec /bin/sleep 8)");
+  // The fake is the only program on PATH. The test never opens a browser.
+  const std::vector<std::string> command{"/usr/bin/env", "PATH=" + h.path().string(), "DISPLAY=:90",
+                                         "WAYLAND_DISPLAY=", MAIOR_BINARY};
+  auto args = command;
+  args.insert(args.end(), {"serve", t.path().string()});
+  bool focus = false;
+  SECTION("the initial launch") {}
+  SECTION("a focus request to a server started without a browser") {
+    focus = true;
+    args.emplace_back("--no-open");
+  }
+  auto child = os::spawn(args, os::Output::capture, os::Output::discard);
+  REQUIRE(child);
+  StopAtEnd stop{child->pid};
+  const auto url = first_line(child->output);
+  REQUIRE_THAT(url, StartsWith("http://127.0.0.1:"));
+  const int port = std::stoi(url.substr(url.find(':', 5) + 1));
+  httplib::Client client("127.0.0.1", port);
+  client.set_connection_timeout(std::chrono::milliseconds(100));
+  REQUIRE(client.Get("/"));
+  StopAtEnd requester;
+  if (focus) {
+    CHECK_FALSE(fs::exists(marker));
+    args = command;
+    args.insert(args.end(), {"open", t.path().string(), "--json"});
+    const auto opened = os::spawn(args, os::Output::discard, os::Output::discard);
+    REQUIRE(opened);
+    requester.pid = opened->pid;
+  }
+  REQUIRE(test::wait_until([&] { return fs::exists(marker) && !test::read_text(marker).empty(); }));
+  const int opener = std::stoi(test::read_text(marker));
+  REQUIRE(os::process_alive(opener));
+  REQUIRE(os::terminate(child->pid));
+  CHECK(os::child_exited(child->pid, std::chrono::seconds(2)));
+  CHECK_FALSE(client.Get("/"));
+  const auto status = os::wait_child(child->pid);
+  stop.pid = 0;
+  REQUIRE(status);
+  CHECK(status->code == 0);
+  CHECK_FALSE(os::process_alive(opener));
+  if (requester.pid) {
+    CHECK(os::child_exited(requester.pid, std::chrono::seconds(2)));
+    (void)os::wait_child(requester.pid);
+    requester.pid = 0;
+  }
+}
+
 // The URL that a serve with these options prints, after which the server is stopped.
 std::string serve_once(const std::vector<std::string>& argv) {
   auto child = os::spawn(argv, os::Output::capture, os::Output::discard);

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +17,7 @@
 #include "removal/dialog.h"
 #include "scan/os.h"
 #include "ssh/bundle.h"
+#include "ssh/child.h"
 #include "ssh/install.h"
 
 namespace maior::cli {
@@ -26,7 +26,6 @@ namespace {
 constexpr int kRetry = -1;
 constexpr int kNeedHelper = -2;
 constexpr int kAttempts = 5;
-constexpr auto kStopWait = std::chrono::seconds(5);
 
 std::string ssh_program() {
   const char* program = std::getenv("MAIOR_SSH");
@@ -65,7 +64,8 @@ class SshInput {
 };
 
 void handle_line(std::string_view line, const SshArgs& args, std::string_view origin,
-                 SshOutput& found, removal::ConfirmRelay& relay, SshInput& input) {
+                 SshOutput& found, removal::ConfirmRelay& relay, SshInput& input,
+                 std::stop_token stop) {
   if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
   bool server_runs = false;
   bool first_url = false;
@@ -96,29 +96,9 @@ void handle_line(std::string_view line, const SshArgs& args, std::string_view or
   // The URL goes first and alone on stdout, as from maior serve.
   std::print("{}\n", line);
   std::fflush(stdout);
-  if (args.open && !os::open_url(std::string(line))) {
+  if (args.open && !os::open_url(std::string(line), stop) && !stop.stop_requested()) {
     std::print(stderr, "maior: cannot open the browser; open the URL above\n");
   }
-}
-
-void read_lines(Fd output, const SshArgs& args, std::string_view origin, SshOutput& found,
-                removal::ConfirmRelay& relay, SshInput& input) {
-  std::string pending;
-  std::array<char, 4096> chunk{};
-  while (true) {
-    const auto count = os::read_some(output, chunk);
-    if (!count || *count == 0) break;
-    pending.append(chunk.data(), *count);
-    std::size_t end = 0;
-    while ((end = pending.find('\n')) != std::string::npos) {
-      handle_line(std::string_view(pending).substr(0, end), args, origin, found, relay, input);
-      pending.erase(0, end + 1);
-    }
-  }
-  if (!pending.empty()) handle_line(pending, args, origin, found, relay, input);
-  const std::lock_guard lock(found.mutex);
-  found.done = true;
-  found.changed.notify_all();
 }
 
 int attempt(const SshArgs& args, const std::string& ssh, std::uint16_t local_port,
@@ -166,21 +146,30 @@ int attempt(const SshArgs& args, const std::string& ssh, std::uint16_t local_por
   // Without --allow-delete a question of the host gets no answer: its server has no delete.
   removal::ConfirmRelay relay(args.host, args.allow_delete ? removal::system_dialog() : nullptr,
                               [&input](std::string_view line) { input.write_line(line); });
-  std::thread reader([&, output = std::move(child->output)]() mutable {
-    read_lines(std::move(output), args, origin, found, relay, input);
+  std::jthread reader([&, output = std::move(child->output)](std::stop_token stop) {
+    ssh::read_lines(output, stop, [&](std::string_view line) {
+      handle_line(line, args, origin, found, relay, input, stop);
+    });
+    const std::lock_guard lock(found.mutex);
+    found.done = true;
+    found.changed.notify_all();
   });
   const auto event = watch.wait();
   const bool stopped = !event || event->signal != 0;
+  input.close();
   if (stopped) {
-    // The end of its input stops the server on the host; ssh ends with it.
-    input.close();
-    std::unique_lock lock(found.mutex);
-    if (!found.changed.wait_for(lock, kStopWait, [&] { return found.done; })) {
-      (void)os::terminate(child->pid);
-    }
+    reader.request_stop();
+    ssh::stop_child(child->pid, ssh::kStopWait, ssh::kKillWait,
+                    [&](auto timeout) { return os::child_exited(child->pid, timeout); });
   }
-  reader.join();
   const auto status = os::wait_child(child->pid);
+  if (!stopped) {
+    // Drain the final status lines even when SSH exited before the reader started.
+    std::unique_lock lock(found.mutex);
+    found.changed.wait_for(lock, ssh::kKillWait, [&] { return found.done; });
+  }
+  reader.request_stop();
+  reader.join();
   if (!event) {
     std::print(stderr, "maior: {}\n", error_message(event.error()));
     return 1;
