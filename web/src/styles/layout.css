@@ -520,6 +520,22 @@ ul {
   padding: var(--sp-2) 0 var(--sp-1);
 }
 
+/* When even a full sheet is short, scroll the actions with the items so
+   the column titles and buttons cannot squeeze the list out of view. */
+.app[data-layout="sheet"] .set-list-box {
+  container-type: size;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@container set-list (max-height: 12rem) {
+  .set-list-body, .set-list-phase {
+    flex: none;
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
 .app[data-layout="sheet"] .status {
   display: none;
 }

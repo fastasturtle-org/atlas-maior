@@ -63,9 +63,14 @@ export function edgeKeyWidth(key: string, width: number, limits: WidthLimits): n
 
 export type SheetStop = "peek" | "half" | "full";
 
-/** Sheet heights in pixels for a body of the given height. */
-export function sheetStops(bodyHeight: number, peek: number): Record<SheetStop, number> {
-  return { peek, half: Math.round(bodyHeight * 0.5), full: Math.max(peek, bodyHeight - 8) };
+/** Leave space below the sheet header for column titles, the touch actions and several review lines. */
+const MIN_REVIEW_HEIGHT = 180;
+
+/** Skip the intermediate stop when it would leave no room to review the marked items. */
+export function sheetStops(bodyHeight: number, peek: number, review = false): Record<SheetStop, number> {
+  const full = Math.max(peek, bodyHeight - 8);
+  const half = Math.round(bodyHeight * 0.5);
+  return { peek, half: half < peek + (review ? MIN_REVIEW_HEIGHT : 0) ? full : half, full };
 }
 
 export function nearestStop(height: number, stops: Record<SheetStop, number>): SheetStop {
@@ -111,7 +116,10 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
     edge.setAttribute("aria-valuemax", String(limits.max));
     edge.setAttribute("aria-valuenow", String(width));
   };
-  const peekHeight = () => Math.ceil(sheetHead.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) || 96;
+  const currentStops = () => {
+    const peek = Math.ceil(sheetHead.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) || 96;
+    return sheetStops(body.clientHeight, peek, store.get().sheet === "set");
+  };
   const syncPanelFocus = (layout: ShellLayout, open: boolean) => {
     // At peek the tabs and grabber still work, but neither list may keep focus
     // or receive a key below the window. Move focus before hiding its owner.
@@ -124,10 +132,10 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
   };
   const applySheet = () => {
     if (store.get().shell !== "sheet") return;
-    const peek = peekHeight();
-    const stops = sheetStops(body.clientHeight, peek);
+    const stops = currentStops();
+    if (stop === "half" && stops.half === stops.full) stop = "full";
     app.style.setProperty("--sheet-h", `${stops[stop]}px`);
-    app.style.setProperty("--sheet-peek", `${peek}px`);
+    app.style.setProperty("--sheet-peek", `${stops.peek}px`);
     panel.dataset.stop = stop;
   };
 
@@ -147,7 +155,10 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
     if (state.sheet !== prev.sheet) app.dataset.sheet = state.sheet;
     // With delete off the set stays empty: sheet II keeps the column of sheet I, so a switch does not resize the map.
     if (state.status?.deleteEnabled !== prev.status?.deleteEnabled) app.dataset.delete = state.status?.deleteEnabled === false ? "off" : "on";
-    if (state.shell === prev.shell && state.panelOpen === prev.panelOpen) return;
+    if (state.shell === prev.shell && state.panelOpen === prev.panelOpen) {
+      if (state.sheet !== prev.sheet) applySheet();
+      return;
+    }
     app.dataset.layout = state.shell;
     app.dataset.panel = state.panelOpen ? "open" : "closed";
     syncPanelFocus(state.shell, state.panelOpen);
@@ -225,7 +236,7 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
     const move = (e: PointerEvent) => {
       if (Math.abs(e.clientY - startY) > 4) moved = true;
       if (!moved) return;
-      const stops = sheetStops(body.clientHeight, peekHeight());
+      const stops = currentStops();
       const h = Math.max(stops.peek, Math.min(stops.full, bottom - e.clientY));
       app.style.setProperty("--sheet-h", `${h}px`);
     };
@@ -235,7 +246,7 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
       grabber.removeEventListener("pointercancel", up);
       app.classList.remove("is-dragging");
       if (moved) {
-        stop = nearestStop(bottom - e.clientY, sheetStops(body.clientHeight, peekHeight()));
+        stop = nearestStop(bottom - e.clientY, currentStops());
       } else {
         stop = stop === "peek" ? "half" : stop === "half" ? "full" : "peek";
       }
