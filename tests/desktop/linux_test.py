@@ -609,21 +609,38 @@ def window(launcher, shots):
         until(lambda: js(item.view, atlas.SWITCH_SAFE), "Home did not become available")
         check(not app.welcome, "Ctrl+O opened a separate welcome window")
 
+    def press_return(window):
+        # Gtk.test_widget_send_key can report success without delivering a key to WebKit.
+        # Dispatch through GTK's normal focus routing on the private X display.
+        display = window.get_display()
+        keyboard = display.get_default_seat().get_keyboard()
+        found, keys = Gdk.Keymap.get_for_display(display).get_entries_for_keyval(Gdk.KEY_Return)
+        check(found and keys, "No Return key on the test display")
+        for kind in (Gdk.EventType.KEY_PRESS, Gdk.EventType.KEY_RELEASE):
+            event = Gdk.Event.new(kind)
+            event.window = window.get_window()
+            event.set_device(keyboard)
+            event.keyval = Gdk.KEY_Return
+            event.hardware_keycode = keys[0].keycode
+            event.group = keys[0].group
+            event.state = Gdk.ModifierType(0)
+            event.time = Gdk.CURRENT_TIME
+            Gtk.main_do_event(event)
+
     def activate(item, key):
-        # A script click is deliberately inert. Give WebKit a real GTK activation
-        # inside the private X server, after focusing the anchor with the current generation.
+        # A script click is deliberately inert. Focus the link of the current generation first.
         item.present()
         address = f"/.maior/places/{item.generation}/{key}"
         until(lambda: js(item.view, """(() => {
             const link = document.querySelector('#home-page a[data-place-action="%s"]');
             if (!link || link.pathname !== %s) return false;
             link.focus();
-            return document.activeElement === link;
-        })()""" % (key, json.dumps(address))), "Home command not available")
+            return document.hasFocus() && document.activeElement === link;
+        })()""" % (key, json.dumps(address))), f"Home command {key} not available")
         previous = item.generation
-        check(Gtk.test_widget_send_key(item.view, Gdk.KEY_Return, Gdk.ModifierType(0)), "Cannot activate link")
+        press_return(item.window)
         until(lambda: item.generation > previous and not item.busy and not app.stopping,
-              "Home command did not finish")
+              f"Home command {key} did not finish")
 
     def handover(item):
         native, original = item.window, item.current
