@@ -4,9 +4,9 @@ import { mockFetch } from "../mock/fetch.ts";
 import { MockHosts } from "../mock/hosts.ts";
 import type { MockDeleteOptions } from "../mock/server.ts";
 import { ApiClient } from "../src/api/client.ts";
-import { ApiError } from "../src/api/errors.ts";
+import { ApiError, MapReplacedError } from "../src/api/errors.ts";
 import { Controller, DEFAULT_TIMING } from "../src/app/controller.ts";
-import { anyDeleteRuns, initialState } from "../src/state/app-state.ts";
+import { anyDeleteRuns, canDeleteSet, initialState } from "../src/state/app-state.ts";
 import { ITEM_ATTEMPT_KEY, type TabStorage } from "../src/state/location.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountDeleteLog } from "../src/views/deletelog.ts";
@@ -103,6 +103,161 @@ describe("reloading during Delete now", () => {
     return { store, report, review };
   }
 
+  async function replacement() {
+    const { api, server } = makeServer({ delete: { answer: "cancel", confirmMs: 1000, removeMs: 1000 } });
+    server.finishScan();
+    const item = vi.spyOn(api, "deleteItem");
+    const set = vi.spyOn(api, "deleteTheSet");
+    const next = await reload(api);
+    expect(item).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+    return { ...next, api };
+  }
+
+  describe.each(["item", "set"] as const)("replacing a helper during %s deletion", (kind) => {
+    it.each([false, true])("distinguishes a refused POST from a later replacement (replaced on POST=%s)", async (replaced) => {
+      const t = await page(kind, {}, false, sessionStorage);
+      const post = vi.spyOn(t.api, kind === "item" ? "deleteItem" : "deleteTheSet").mockImplementation(async () => {
+        if (!replaced) throw new ApiError(409, "changed", "The item changed.");
+        const error = new MapReplacedError(true);
+        t.api.expire(error);
+        throw error;
+      });
+      t.button.click();
+      await settle();
+      if (!replaced) {
+        expect(t.state()?.phase).toBe("refused");
+        t.api.expire(new MapReplacedError());
+      }
+      const next = await replacement();
+      expect(post).toHaveBeenCalledOnce();
+      expect(next.report.hidden).toBe(!replaced);
+      expect(next.report.textContent.includes("Request declined")).toBe(replaced);
+      expect(next.report.textContent).not.toContain("unknown");
+    });
+
+    it.each([false, true])("keeps the terminal reply when refreshing the new map fails (log failure=%s)", async (failed) => {
+      const t = await page(kind, failed ? { logError } : {}, false, sessionStorage);
+      const post = vi.spyOn(t.api, kind === "item" ? "deleteItem" : "deleteTheSet");
+      t.button.click();
+      await settle();
+      await t.step(1000);
+      const read = t.api.node.bind(t.api);
+      let bytes: number | undefined;
+      vi.spyOn(t.api, "node").mockImplementation(async (id, signal) => {
+        const progress = t.state()?.progress;
+        if (progress?.state !== "done") return read(id, signal);
+        bytes = progress.removed.bytes;
+        const replacement = new MapReplacedError();
+        t.api.expire(replacement);
+        throw replacement;
+      });
+      await t.step(1000);
+      expect(t.api.replaced).toBe(true);
+      expect(post).toHaveBeenCalledOnce();
+      expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
+      const saved = sessionStorage.getItem("maior.interrupted");
+      expect(saved).toBeTruthy();
+      expect(JSON.parse(saved!)).toEqual(kind === "item" ? { kind, logFailed: failed }
+        : { kind, logFailed: failed, removed: 1, total: 1, bytes });
+      const next = await replacement();
+      expect(next.report.hidden).toBe(false);
+      expect(next.report.textContent).toContain(kind === "item" ? "Item deleted." : "Deleted 1 item, ");
+      expect(next.report.textContent.includes("Could not write")).toBe(failed);
+      expect(next.report.textContent).not.toContain("/private");
+      const shown = next.report.textContent;
+      next.api.expire(new MapReplacedError());
+      const again = await replacement();
+      expect(again.report.textContent).toBe(shown);
+      again.report.querySelector("button")!.click();
+      again.api.expire(new MapReplacedError());
+      expect((await replacement()).report.hidden).toBe(true);
+    });
+
+    it("carries an undismissed log warning with the actual partial result", async () => {
+      const t = await page(kind, { logError, errors: 2 }, false, sessionStorage);
+      t.button.click();
+      await settle();
+      await t.step(1000);
+      await t.step(1000);
+      const shown = t.log.textContent;
+      expect(shown).toContain("2 deletion errors.");
+      expect(shown).toContain("Could not write");
+      t.api.expire(new MapReplacedError());
+      const next = await replacement();
+      expect(next.report.textContent).toBe(shown);
+    });
+
+    it("uses the current request even when the previous operation has a completed result", async () => {
+      const t = await page(kind, { logError }, false, sessionStorage);
+      t.button.click();
+      await settle();
+      await t.step(1000);
+      await t.step(1000);
+      expect(t.log.hidden).toBe(false);
+      const id = t.store.get().children!.items[0]!.id;
+      if (kind === "item") {
+        await controller.set.toggle(id);
+        await controller.set.deleteAll();
+      } else {
+        await controller.itemDelete.start(id);
+      }
+      const active = kind === "item" ? t.store.get().setDeletion : t.store.get().deletion;
+      expect(active?.phase).toBe("confirming");
+      t.api.expire(new MapReplacedError());
+      const next = await replacement();
+      expect(next.report.textContent).toContain("Deletion status unknown");
+      expect(next.report.textContent).not.toContain("Could not write");
+    });
+  });
+
+  it("does not turn a rejected list into an unknown deletion if the follow-up read loses the helper", async () => {
+    const t = await page("set", {}, false, sessionStorage);
+    const post = vi.spyOn(t.api, "deleteTheSet").mockRejectedValueOnce(new ApiError(409, "stale_revision", "Changed"));
+    let phase: string | undefined;
+    let enabled = false;
+    vi.spyOn(t.api, "deleteSet").mockImplementationOnce(async () => {
+      phase = t.state()?.phase;
+      enabled = canDeleteSet(t.store.get());
+      const error = new MapReplacedError();
+      t.api.expire(error);
+      throw error;
+    });
+    t.button.click();
+    await settle();
+    expect(t.api.replaced).toBe(true);
+    expect(post).toHaveBeenCalledOnce();
+    expect((await replacement()).report.hidden).toBe(true);
+    expect(phase).toBe("refused");
+    expect(enabled).toBe(false);
+  });
+
+  it("keeps the previous warning while a list operation from another tab finishes", async () => {
+    const t = await page("item", { logError }, false, sessionStorage);
+    t.button.click();
+    await settle();
+    await t.step(1000);
+    await t.step(1000);
+    const shown = t.log.textContent;
+    expect(shown).toContain("Could not write");
+    t.api.expire(new MapReplacedError());
+
+    const { api, server, clock } = makeServer({ delete: { answer: "confirm", confirmMs: 1000, removeMs: 1000 } });
+    server.finishScan();
+    server.set.add(server.currentTree!.byId.get(t.id)!.path);
+    const set = await api.deleteSet();
+    await api.deleteTheSet(set.scanId!, set.revision, 71);
+    const { store, report } = await reload(api);
+    expect(store.get().setDeletion?.phase).toBe("confirming");
+    for (let i = 0; i < 2; ++i) {
+      clock.advance(1000);
+      await vi.advanceTimersByTimeAsync(pollDeleteMs);
+      await settle();
+    }
+    expect(store.get().setDeletion?.phase).toBe("done");
+    expect(report.textContent).toBe(shown);
+  });
+
   it.each(["item", "set"] as const)("carries only an unknown result through a helper restart after an accepted %s POST", async (kind) => {
     const t = await page(kind, {}, false, sessionStorage);
     const submit = t.lostPost();
@@ -114,16 +269,11 @@ describe("reloading during Delete now", () => {
     t.api.expire(new ApiError(409, "map_replaced", "The map session changed."));
     expect(submit).toHaveBeenCalledOnce();
     expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
-    const next = makeServer({ delete: { answer: "cancel", confirmMs: 1000, removeMs: 1000 } });
-    next.server.finishScan();
-    const item = vi.spyOn(next.api, "deleteItem");
-    const set = vi.spyOn(next.api, "deleteTheSet");
-    const { report } = await reload(next.api);
+    const next = await replacement();
+    const { report } = next;
     expect(report.hidden).toBe(false);
     expect(report.textContent).toContain("Deletion status unknown");
     expect(report.textContent).not.toContain(t.server.currentTree!.root.path);
-    expect(item).not.toHaveBeenCalled();
-    expect(set).not.toHaveBeenCalled();
     report.querySelector("button")!.click();
     expect((await reload(next.api)).report.hidden).toBe(true);
   });

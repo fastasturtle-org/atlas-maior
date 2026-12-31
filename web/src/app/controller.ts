@@ -20,7 +20,7 @@ import { chainReviewFolder } from "../model/drivereview.ts";
 import { canReveal, nativePath } from "../model/platform.ts";
 import { LIVE_STEP_MS } from "../model/livelook.ts";
 import { findOff } from "../views/livemap.ts";
-import { interruptedReport } from "../views/deletelog.ts";
+import { deletionReport } from "../views/deletelog.ts";
 import { WAIT_DELETE_TEXT } from "../views/setmodel.ts";
 import { narrowTarget, stepIndex, trailSteps, widenTarget } from "../model/trail.ts";
 import { nearestDirSlot, openTarget, type TreemapLayout } from "../model/layout.ts";
@@ -43,7 +43,7 @@ import {
   type Viewport,
 } from "../state/app-state.ts";
 import { DEFAULT_INPUTS, type Scheme, type ThemeChoice, type ThemeInputs } from "../theme/inputs.ts";
-import { hashFor, parentPath, pathFromHash, rememberInterruption, sheetFromHash, takeInterruption, withSheet, type TabStorage } from "../state/location.ts";
+import { hashFor, parentPath, pathFromHash, rememberDeletionReport, sheetFromHash, takeDeletionReport, withSheet, type TabStorage } from "../state/location.ts";
 import { changed, type Store } from "../state/store.ts";
 import { safeText } from "../format/names.ts";
 
@@ -278,19 +278,25 @@ export class Controller {
   }
 
   start(): Promise<void> {
-    const interrupted = takeInterruption(this.session);
-    if (interrupted) this.store.update({ deletionReport: interruptedReport(interrupted) });
+    const report = takeDeletionReport(this.session);
+    if (report) this.store.update({ deletionReport: report });
     return this.poll();
   }
 
-  private rememberPendingRemoval(): void {
-    const state = this.store.get();
-    if (anyDeleteRuns(state) || state.deletion?.phase === "unknown" || state.setDeletion?.phase === "unknown") {
+  private rememberRemoval(): void {
+    const { deletion, setDeletion, deletionReport: previous } = this.store.get();
+    const active = [deletion, setDeletion].find(deleteRuns);
+    let report = previous;
+    if (active) {
+      // The map stays locked while drawing the new tree, even after the terminal reply.
+      const known = active.progress && deletionReport(active.progress, true);
       const reason = this.api.session.reason;
-      rememberInterruption(this.session, reason instanceof MapReplacedError && reason.removalRefused ? "declined" : "unknown");
-    } else if (state.deletionReport?.interrupted) {
-      rememberInterruption(this.session, state.deletionReport.interrupted);
+      const kind = reason instanceof MapReplacedError && reason.removalRefused ? "declined" : "unknown";
+      report = known ?? { kind, logFailed: false };
+    } else if (!report && (deletion?.phase === "unknown" || setDeletion?.phase === "unknown")) {
+      report = { kind: "unknown", logFailed: false };
     }
+    if (report) rememberDeletionReport(this.session, report);
   }
 
   stop(): void {
@@ -389,7 +395,7 @@ export class Controller {
     if (state.tree === null) return;
     this.waitDelay = remote && hostBusy(remote.state) ? this.timing.pollWaitingMs : this.timing.pollIdleMs;
     if (state.status !== null) {
-      this.rememberPendingRemoval();
+      this.rememberRemoval();
       this.stop();
       this.go(state.tree);
       return;
@@ -1713,7 +1719,7 @@ export class Controller {
 
   /** The server does not take the token: stop and ask for the address with a valid one. */
   private denyAccess(): void {
-    if (this.api.replaced) this.rememberPendingRemoval();
+    if (this.api.replaced) this.rememberRemoval();
     this.stop();
     ++this.intent;
     this.landed = ++this.navigation;

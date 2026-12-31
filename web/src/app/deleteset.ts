@@ -353,7 +353,7 @@ export class SetActions {
       this.store.update({ setDeletion: { phase: progress.state, progress, message: null } });
       return this.follow(progress.attempt, progress.scanId);
     }
-    if (!this.store.get().deletionReport?.interrupted &&
+    if (!this.store.get().deletionReport &&
         (progress.state === "done" || progress.state === "failed") && !wasPutAway(outcomeKey(progress))) {
       const revision = this.store.get().deleteSet?.revision ?? null;
       this.store.update({
@@ -396,13 +396,18 @@ export class SetActions {
       }
       const scanChanged = e instanceof StaleScanError || e instanceof NotReadyError;
       const marksChanged = e instanceof ApiError && e.code === "stale_revision";
-      if (scanChanged) await this.host.poll();
-      if (marksChanged || scanChanged) await this.refreshConflict(true);
-      if (this.stopped) return;
       const message = marksChanged
         ? "The marks changed. Review the list again."
         : scanChanged ? "The scan changed. Review the list again." : errorText(e);
-      this.store.update({ setDeletion: { phase: "refused", progress: null, message } });
+      // The refusal is final even if the helper changes during the refresh.
+      // Keep submission disabled until the list catches up.
+      const refresh = marksChanged || scanChanged;
+      this.store.update({
+        setDeletion: { phase: "refused", progress: null, message },
+        ...(refresh ? { marksRefreshing: true } : {}),
+      });
+      if (scanChanged) await this.host.poll();
+      if (refresh) await this.refreshConflict(true);
       return;
     }
     await this.follow(attempt, deleteSet.scanId);
@@ -421,8 +426,16 @@ export class SetActions {
   private async showProgress(progress: SetDeleteProgress): Promise<void> {
     const current = this.store.get().setDeletion;
     if (!current || !deleteRuns(current)) return;
-    const next = (phase: SetDeletion["phase"], more: Partial<AppState> = {}) =>
-      this.store.update({ setDeletion: { phase, progress, message: null, ...(phase === "done" || phase === "failed" ? { revision: null } : {}) }, ...more });
+    const next = (phase: SetDeletion["phase"]) => {
+      const finished = phase === "done" || phase === "failed";
+      // Only a new request from this tab clears a carried result. A resumed job
+      // can replace it with a new warning, but a quiet completion must keep it.
+      const report = finished && deletionReport(progress);
+      this.store.update({
+        setDeletion: { phase, progress, message: null, ...(finished ? { revision: null } : {}) },
+        ...(report ? { deletionReport: report } : {}),
+      });
+    };
     switch (progress.state) {
       case "done":
         next("removing");
@@ -432,7 +445,7 @@ export class SetActions {
             progress.members.every((m) => m.state === "removed")) this.host.showSheet("disk");
         if (progress.result) await this.host.openTree(progress.scanId, progress.result.scanId);
         if (this.stopped) return;
-        next("done", { deletionReport: deletionReport(progress) });
+        next("done");
         this.tellResult();
         await this.refresh(true);
         void this.host.poll();
@@ -441,7 +454,7 @@ export class SetActions {
         next("cancelled");
         return;
       case "failed":
-        next("failed", { deletionReport: deletionReport(progress) });
+        next("failed");
         this.tellResult();
         void this.refresh(true);
         void this.host.poll();

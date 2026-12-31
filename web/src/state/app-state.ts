@@ -19,7 +19,13 @@ import type { Scheme, ThemeChoice } from "../theme/inputs.ts";
  * ready: a tree is shown; a rescan may run behind it.
  */
 export type Phase = "no-token" | "connecting" | "waiting" | "ready";
-export type InterruptedRemoval = "declined" | "unknown";
+
+/** Enough to describe one outcome without keeping a path, diagnostic or request identity. */
+export type DeletionReport =
+  | { kind: "declined" | "unknown"; logFailed: false }
+  | { kind: "item" | "skipped"; logFailed: boolean }
+  | { kind: "set"; logFailed: boolean; removed: number; total: number; bytes: number }
+  | { kind: "failed"; logFailed: boolean; files: number; errors: number; bytes: number };
 
 /**
  * The connection of a host tree as the page shows it: the `remote` of its status, or
@@ -219,7 +225,7 @@ export interface AppState {
   placeBreakdown: Breakdown | null;
   deletion: Deletion | null;
   /** An outcome recovered after reload or missing from the log. Kept until dismissed. */
-  deletionReport: { outcome: string; logFailed: boolean; interrupted?: InterruptedRemoval } | null;
+  deletionReport: DeletionReport | null;
   /** The delete set as the server last gave it; null while delete is off or not yet asked. */
   deleteSet: SetView | null;
   /** The open sheet; the map and the right column belong to it. */
