@@ -137,7 +137,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
   const root = state.status?.rootPath ?? "";
   const separator = nativePath("/", state.status);
   const folder = (names: string[]) => names.length ? safeText(names.join(separator)) + separator : "";
-  const off = state.status !== null && !canReview(state.status);
+  const off = !!state.reviewError || (state.status !== null && !canReview(state.status));
   const runs = removalPending(state);
   const reference = setListReferences(state);
   const work = new Map(runs ? (state.setDeletion?.progress?.members ?? []).map((p) => [p.path, WORK_WORDS[p.state]]) : []);
@@ -230,6 +230,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
 function setSheetNote(state: AppState): string | null {
   if (state.sheet !== "set" || state.phase !== "ready" || !state.status) return null;
   if (!canReview(state.status)) return reviewUnavailable(state.status);
+  if (state.reviewError) return state.reviewError;
   const places = state.deleteSet ? state.deleteSet.places : state.status.set?.places;
   if (!state.status.deleteEnabled) return places === 0 ? `${REVIEW_ONLY_TEXT} Press M to mark an item.` : REVIEW_ONLY_TEXT;
   return places === 0 ? EMPTY_SET_TEXT : null;

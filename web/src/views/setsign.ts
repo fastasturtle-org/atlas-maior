@@ -12,7 +12,7 @@ export function signClass(state: { sign: PlaceState["sign"]; inside: unknown }):
 
 /** Rows have a sign slot while review is on, also before the set is known: the slot never comes later and moves the names. */
 export function setShown(state: AppState): boolean {
-  return canReview(state.status);
+  return canReview(state.status) && !state.reviewError;
 }
 
 /** Paints a sign for the place at its `data-path`; with `data-name` the title also says what a click does. */

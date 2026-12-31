@@ -226,8 +226,10 @@ export interface AppState {
   deletion: Deletion | null;
   /** An outcome recovered after reload or missing from the log. Kept until dismissed. */
   deletionReport: DeletionReport | null;
-  /** The delete set as the server last gave it; null while delete is off or not yet asked. */
+  /** A readable review list. Null when disabled, unavailable or awaiting its first read. */
   deleteSet: SetView | null;
+  /** The reason the server could not read the shared review file, until a fresh list arrives. */
+  reviewError: string | null;
   /** The open sheet; the map and the right column belong to it. */
   sheet: Sheet;
   /** Home covers a live map. The sheet, camera and route still belong to that map. */
@@ -297,6 +299,7 @@ export function initialState(scheme: Scheme, theme: ThemeChoice = "auto"): AppSt
     deletion: null,
     deletionReport: null,
     deleteSet: null,
+    reviewError: null,
     sheet: "disk",
     homeOpen: false,
     switchingRoot: false,

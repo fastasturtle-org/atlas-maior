@@ -84,7 +84,8 @@ export class SetActions {
   /** A new status: fetch the set when it changed on the server or the tree changed. */
   see(status: ScanStatus): void {
     if (!canReview(status) || !status.set) {
-      if (this.store.get().deleteSet) this.store.update({ deleteSet: null });
+      this.asking = null;
+      this.store.update({ deleteSet: null, reviewError: null, marksRefreshing: false });
       return;
     }
     if (status.deleteEnabled && !this.resumed) {
@@ -114,10 +115,10 @@ export class SetActions {
           // A mark can finish while a read of the previous revision is still in flight.
           if (this.revision !== null && view.revision < this.revision) return;
           this.seen(view.revision);
-          this.store.update({ deleteSet: view, marksRefreshing: false, ...this.resultAfter(view.revision) });
+          this.store.update({ deleteSet: view, reviewError: null, marksRefreshing: false, ...this.resultAfter(view.revision) });
         },
         (e: unknown) => {
-          if (!this.stopped && this.asking?.done === done) this.host.handleError(e);
+          if (this.asking?.done === done && scan === this.api.scanId) this.readFailed(e);
         },
       )
       .finally(() => {
@@ -125,6 +126,18 @@ export class SetActions {
       });
     this.asking = { scan, check, done };
     return done;
+  }
+
+  /** Both the list and the map of marked items read the shared review file. */
+  readFailed(error: unknown): void {
+    if (this.stopped) return;
+    if (!(error instanceof ApiError) || error.code !== "set_unavailable") return this.host.handleError(error);
+    // Status can still report the last good revision. Drop older reads and retry on the next poll.
+    this.asking = null;
+    this.store.update({
+      deleteSet: null, driveReview: null, marksRefreshing: true,
+      reviewError: `Review list unavailable. ${safeText(error.message)}`,
+    });
   }
 
   /**
@@ -318,7 +331,7 @@ export class SetActions {
    */
   private open(tell = true): boolean {
     const state = this.store.get();
-    if (this.stopped || state.phase !== "ready" || !state.status) return false;
+    if (this.stopped || state.phase !== "ready" || !state.status || state.reviewError) return false;
     const scan = actionScan(state, this.api.scanId);
     if (scan === null || (state.deleteSet && state.deleteSet.scanId !== scan)) return false;
     if (!canReview(state.status)) {
@@ -401,7 +414,7 @@ export class SetActions {
         : scanChanged ? "The scan changed. Review the list again." : errorText(e);
       // The refusal is final even if the helper changes during the refresh.
       // Keep submission disabled until the list catches up.
-      const refresh = marksChanged || scanChanged;
+      const refresh = marksChanged || scanChanged || (e instanceof ApiError && e.code === "set_unavailable");
       this.store.update({
         setDeletion: { phase: "refused", progress: null, message },
         ...(refresh ? { marksRefreshing: true } : {}),

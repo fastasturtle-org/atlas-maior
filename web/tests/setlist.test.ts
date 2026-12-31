@@ -221,6 +221,24 @@ describe("the set list on sheet II", () => {
     expect(t.root.querySelector<HTMLButtonElement>(".set-list-delete")!.disabled).toBe(false);
   });
 
+  it.each([true, false])("shows a read error instead of empty marks until the list is restored (delete %s)", (deleteEnabled) => {
+    const t = rig({ status: { ...status(deleteEnabled), reviewEnabled: true, set: { places: 0, revision: 5 } }, deleteSet: null });
+    const note = t.root.querySelector<HTMLElement>(".set-list-note")!;
+    const foot = t.root.querySelector<HTMLElement>(".set-list-foot")!;
+    const reason = "delete-set.json has an invalid exclusion. Restore a backup.";
+    t.store.update({ reviewError: "Review list unavailable. " + reason, marksRefreshing: true });
+    expect(note.hidden).toBe(false);
+    expect(note.querySelector(".set-list-note-rest")!.textContent).toBe(reason);
+    expect(note.textContent).not.toMatch(/Nothing is marked|Press M/);
+    expect(foot.hidden).toBe(true);
+    for (const action of foot.querySelectorAll("button")) expect(action.disabled).toBe(true);
+    t.store.update({ reviewError: null, deleteSet: view(MEMBERS), marksRefreshing: false });
+    expect(note.hidden || !note.textContent?.includes(reason)).toBe(true);
+    expect(foot.hidden).toBe(false);
+    expect(t.root.querySelectorAll(".set-list-row")).toHaveLength(MEMBERS.length);
+    for (const action of foot.querySelectorAll("button")) expect(action.disabled).toBe(false);
+  });
+
   it("says in the column, in two lines, why the set has no place: an empty set, or delete off", () => {
     const t = rig({ deleteSet: view([]) });
     const note = t.root.querySelector<HTMLElement>(".set-list-note")!;

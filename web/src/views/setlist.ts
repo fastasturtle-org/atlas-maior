@@ -85,7 +85,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
     return b;
   });
   heads.append(...headButtons);
-  const note = el("p", { class: "set-list-note", attrs: { hidden: "" } });
+  const note = el("p", { class: "set-list-note", attrs: { role: "status", hidden: "" } });
   const warnings = el("div", { class: "set-list-warnings", attrs: { role: "status" } });
   const list = el("ol", { class: "set-list", attrs: { "aria-label": "Marked items" } });
   const outcome = el("div", { class: "set-list-outcome", attrs: { role: "status", "aria-live": "polite", hidden: "" } });
@@ -407,7 +407,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
       return;
     }
     if (
-      changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "current") ||
+      changed(state, prev, "sheet", "phase", "deleteSet", "reviewError", "setDeletion", "current") ||
       removalPending(state) !== removalPending(prev) || displayedScan(state) !== displayedScan(prev) ||
       state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
       state.status?.rootPath !== prev.status?.rootPath || state.status?.system !== prev.status?.system ||

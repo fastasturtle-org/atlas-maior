@@ -222,7 +222,8 @@ export class Controller {
         this.pendingMenuKey = null;
         this.store.update({ hover: null, hoverInfo: null, aggregate: null, ...(state.menu?.kind === "more" ? {} : { menu: null }) });
       }
-      if (state.deleteSet !== prev.deleteSet || canReview(state.status) !== canReview(prev.status)) this.syncSetMap();
+      if (state.deleteSet !== prev.deleteSet || canReview(state.status) !== canReview(prev.status) ||
+          !!state.reviewError !== !!prev.reviewError) this.syncSetMap();
     });
   }
 
@@ -895,12 +896,13 @@ export class Controller {
       if (shown) this.store.update({ layout, layoutLoading: false, ...this.hoverOn(layout) });
       else if (!this.setMapAhead) this.store.update({ layoutLoading: false });
     } catch (e) {
-      if (this.setMapAbort === abort) {
-        this.setMapAbort = null;
-        if (!this.setMapAhead) this.store.update({ layoutLoading: false });
-      }
+      if (this.setMapAbort !== abort) return;
+      this.setMapAbort = null;
       // A map asked ahead fails quietly: sheet II asks again when it opens.
-      if (!ahead) this.handleError(e);
+      if (this.setMapAhead) return;
+      this.store.update({ layoutLoading: false });
+      if (view === "only") this.set.readFailed(e);
+      else this.handleError(e);
     }
   }
 

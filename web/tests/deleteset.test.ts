@@ -125,6 +125,7 @@ describe("the delete set in the page", () => {
     expect(t.store.get().pendingMarks).toBe(0);
     expect(t.store.get().deleteSet!.places).toBe(2);
     expect(t.server.set.members).toHaveLength(1);
+    expect(t.store.get().reviewError).toBeNull();
     expect(canDeleteSet(t.store.get())).toBe(false);
     await t.controller.set.deleteAll();
     await t.controller.poll();

@@ -6,9 +6,15 @@ import type { TreemapLayout } from "./layout.ts";
 /** The node id of the scan root. */
 export const ROOT_ID = 0;
 
-/** The map sheet II shows: only the set needs review enabled; else the scan root. */
-export function setMapView(state: { setView: SetMapView; status: Pick<ScanStatus, "deleteEnabled" | "reviewEnabled"> | null }): SetMapView {
-  return state.setView === "only" && canReview(state.status) ? "only" : "disk";
+interface SetMapState {
+  setView: SetMapView;
+  status: Pick<ScanStatus, "deleteEnabled" | "reviewEnabled"> | null;
+  reviewError?: string | null;
+}
+
+/** Fall back to the scan root until the review file can be read again. */
+export function setMapView(state: SetMapState): SetMapView {
+  return state.setView === "only" && canReview(state.status) && !state.reviewError ? "only" : "disk";
 }
 
 /** The newest revision known from a list or a status. Either reply can overtake the other. */
@@ -51,11 +57,11 @@ export function isSetMapFor(
 export type SetLook = "disk" | "only" | null;
 
 export function setLook(
-  state: { sheet: Sheet; layout: TreemapLayout | null; setView: SetMapView; status: Pick<ScanStatus, "deleteEnabled" | "reviewEnabled"> | null },
+  state: SetMapState & { sheet: Sheet; layout: TreemapLayout | null },
   last: SetLook,
 ): SetLook {
   const layout = state.layout;
-  if (state.sheet !== "set" || !layout || layout.rootId !== ROOT_ID) return null;
+  if (state.sheet !== "set" || state.reviewError || !layout || layout.rootId !== ROOT_ID) return null;
   if (layout.set) return "only";
   return setMapView(state) === "disk" || last === "disk" ? "disk" : null;
 }

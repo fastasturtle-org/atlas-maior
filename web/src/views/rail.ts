@@ -44,6 +44,7 @@ function setSum(state: AppState): { sum: string; sign: boolean; quiet: RailTab["
   if (!status) return { sum: "", sign: false, quiet: "empty", about: "" };
   if (!canReview(status)) return { sum: "off", sign: false, quiet: "off", about: reviewUnavailable(status) };
   if (state.setDeletion?.phase === "removing") return { sum: "deleting", sign: true, quiet: null, about: "The marked items are being deleted." };
+  if (state.reviewError) return { sum: "error", sign: false, quiet: null, about: state.reviewError };
   const outcome = deleteOutcome(state.setDeletion, status.rootPath, status.state === "scanning");
   if (outcome) return { sum: outcome.sum, sign: outcome.left.size > 0, quiet: null, about: outcomeText(outcome) };
   const set = state.deleteSet;
@@ -136,7 +137,7 @@ export function mountRail(root: HTMLElement, store: Store<AppState>, controller:
     }
   };
   store.subscribe((state, prev) => {
-    if (changed(state, prev, "homeOpen", "switchingRoot", "sheet", "status", "deleteSet", "phase", "setDeletion", "current")) render(state);
+    if (changed(state, prev, "homeOpen", "switchingRoot", "sheet", "status", "deleteSet", "reviewError", "phase", "setDeletion", "current")) render(state);
     if (state.palette.scheme !== prev.palette.scheme) renderTheme(state);
   });
   render(store.get());
@@ -173,7 +174,7 @@ export function mountSheetSwitch(root: HTMLElement, store: Store<AppState>, cont
     }
   };
   store.subscribe((state, prev) => {
-    if (changed(state, prev, "homeOpen", "sheet", "status", "deleteSet", "phase", "setDeletion")) render(state);
+    if (changed(state, prev, "homeOpen", "sheet", "status", "deleteSet", "reviewError", "phase", "setDeletion")) render(state);
   });
   render(store.get());
 }

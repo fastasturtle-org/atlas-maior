@@ -172,7 +172,7 @@ export function joinSmallest(rows: readonly KeyRow[], keep: number): { shown: Ke
 
 /** What the band of sheet II shows: the map of the view, and whether the view can change (only with review on). */
 export function setBandModel(state: AppState): { view: SetMapView; onlyOffered: boolean } {
-  return { view: setMapView(state), onlyOffered: canReview(state.status) };
+  return { view: setMapView(state), onlyOffered: canReview(state.status) && !state.reviewError };
 }
 
 export function mountLegend(parts: KeyElements, store: Store<AppState>, controller: Controller): void {
@@ -263,7 +263,7 @@ export function mountLegend(parts: KeyElements, store: Store<AppState>, controll
     // The signs follow the map that is drawn, so they change once, with it.
     const view: SetMapView = state.layout?.set ? "only" : "disk";
     const hidden = hiddenPlacesNote(state);
-    const signs = !canReview(state.status) || (!onSet && !state.deleteSet?.present)
+    const signs = !canReview(state.status) || state.reviewError || (!onSet && !state.deleteSet?.present)
       ? []
       : onSet && view === "only"
         ? [
@@ -319,7 +319,7 @@ export function mountLegend(parts: KeyElements, store: Store<AppState>, controll
   };
   render(store.get());
   store.subscribe((state, prev) => {
-    if (changed(state, prev, "shell", "layout", "current", "phase", "sheet", "palette", "colour", "keyFocus", "labels", "sheetBreakdown", "setView", "deleteSet") ||
+    if (changed(state, prev, "shell", "layout", "current", "phase", "sheet", "palette", "colour", "keyFocus", "labels", "sheetBreakdown", "setView", "deleteSet", "reviewError") ||
         canReview(state.status) !== canReview(prev.status)) render(state);
     else if (state.camera.zoom !== prev.camera.zoom) renderScale(state);
   });

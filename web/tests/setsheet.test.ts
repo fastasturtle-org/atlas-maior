@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockNode } from "../mock/tree.ts";
+import { ApiError } from "../src/api/errors.ts";
 import { Kind } from "../src/api/types.ts";
 import { formatFigure } from "../src/format/format.ts";
 import { Controller, DEFAULT_TIMING, type HashHistory } from "../src/app/controller.ts";
@@ -8,8 +9,9 @@ import { layoutSetMarks, SetMark } from "../src/model/setmarks.ts";
 import { isSetMapFor, ROOT_ID, setLook, setMapView, staleSetMap } from "../src/model/setsheet.ts";
 import { canDeleteSet, initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
-import { bytesPerPixel, hiddenPlacesNote } from "../src/views/legend.ts";
+import { bytesPerPixel, hiddenPlacesNote, setBandModel } from "../src/views/legend.ts";
 import { highlightFor } from "../src/views/mapview.ts";
+import { railModel } from "../src/views/rail.ts";
 import { setListModel } from "../src/views/setlistmodel.ts";
 import { gridCell, mapReference, NO_REFERENCE, sheetGrid } from "../src/views/sheetframe.ts";
 import { makeServer, sampleLayout } from "./helpers.ts";
@@ -221,6 +223,80 @@ describe("the map of sheet II", () => {
     expect(updated.slotOf.has(inner!)).toBe(false);
     t.controller.clickSlot(updated.slotOf.get(other!)!);
     expect(t.store.get().selection).toBe(other);
+  });
+
+  it("keeps a review file error in the sheet, drops stale marks and recovers at the same revision", async () => {
+    const t = await ready();
+    const [inner] = await twoPlaces(t);
+    t.controller.showSheet("set");
+    t.controller.setSetView("only");
+    await settle();
+    const before = t.store.get().deleteSet!;
+    expect(t.store.get().layout?.set?.revision).toBe(before.revision);
+    const reason = "delete-set.json uses unsupported format 2. Restore a backup.";
+    const read = vi.spyOn(t.api, "deleteSet").mockRejectedValue(new ApiError(503, "set_unavailable", reason));
+    const notify = vi.spyOn(t.controller, "notify");
+    const submit = vi.spyOn(t.api, "deleteTheSet");
+    const undo = vi.spyOn(t.api, "undoSet");
+    const remove = vi.spyOn(t.api, "removeFromSet");
+    await t.controller.set.refresh();
+    for (let poll = 0; poll < 2; poll++) {
+      await t.controller.poll();
+      await settle();
+      const state = t.store.get();
+      expect(state.status?.set?.places).toBe(2);
+      expect(state.deleteSet).toBeNull();
+      expect(setListModel(state, "place")).toMatchObject({
+        note: expect.stringContaining(reason), empty: false, groups: [], canDelete: false, canEdit: false,
+      });
+      expect(railModel(state)[1]).toMatchObject({ title: expect.stringContaining(reason), sign: false, quiet: null, sum: "error" });
+      expect(setBandModel(state)).toEqual({ view: "disk", onlyOffered: false });
+      expect(state.layout?.set).toBeNull();
+      expect(layoutSetMarks(state.layout, state.deleteSet, state.current)).toBeNull();
+      expect(setLook(state, "only")).toBeNull();
+      await t.controller.set.toggle(inner!);
+      await t.controller.set.undo();
+      await t.controller.set.deleteAll();
+    }
+    expect(read).toHaveBeenCalledTimes(3);
+    for (const action of [notify, submit, undo, remove]) expect(action).not.toHaveBeenCalled();
+
+    read.mockRestore();
+    await t.controller.poll();
+    await settle();
+    const restored = t.store.get();
+    expect(restored.reviewError).toBeNull();
+    expect(restored.deleteSet).toEqual(before);
+    expect(setBandModel(restored)).toEqual({ view: "only", onlyOffered: true });
+    expect(restored.layout?.set?.revision).toBe(before.revision);
+    expect(canDeleteSet(restored)).toBe(true);
+    expect(railModel(restored)[1]!.sign).toBe(true);
+  });
+
+  it("a marked map that cannot read the review file invalidates an older list request", async () => {
+    const t = await ready();
+    await twoPlaces(t);
+    t.controller.showSheet("set");
+    await settle();
+    const original = t.store.get().deleteSet!;
+    let finish!: () => void;
+    vi.spyOn(t.api, "deleteSet").mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve(original);
+    }));
+    const pending = t.controller.set.refresh();
+    const error = new ApiError(503, "set_unavailable", "Invalid exclusion.");
+    vi.spyOn(t.api, "treemap").mockRejectedValueOnce(error);
+    t.controller.setSetView("only");
+    await settle();
+    finish();
+    await pending;
+    expect(t.store.get().deleteSet).toBeNull();
+    expect(t.store.get().reviewError).toContain(error.message);
+    expect(canDeleteSet(t.store.get())).toBe(false);
+    await t.controller.poll();
+    await settle();
+    expect(t.store.get().deleteSet).toEqual(original);
+    expect(canDeleteSet(t.store.get())).toBe(true);
   });
 
   it("waits for the list when a map from another client's revision arrives first", async () => {
