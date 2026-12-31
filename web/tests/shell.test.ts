@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Controller } from "../src/app/controller.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore, type Store } from "../src/state/store.ts";
-import { dragWidth, edgeKeyWidth, mountShell, panelWidthLimits } from "../src/views/shell.ts";
+import { dragWidth, edgeKeyWidth, mountShell, panelWidthLimits, sheetStops } from "../src/views/shell.ts";
 
 const LIMITS = panelWidthLimits(1400);
 
@@ -126,6 +126,14 @@ describe("edgeKeyWidth", () => {
   it("stays inside the limits and ignores other keys", () => {
     expect(edgeKeyWidth("PageUp", LIMITS.max - 4, LIMITS)).toBe(LIMITS.max);
     expect(edgeKeyWidth("a", 300, LIMITS)).toBeNull();
+  });
+});
+
+describe("review height", () => {
+  it("skips the half stop if the header and review controls would fill it", () => {
+    expect(sheetStops(418, 134, true)).toEqual({ peek: 134, half: 410, full: 410 });
+    expect(sheetStops(418, 134).half).toBe(209);
+    expect(sheetStops(808, 134, true).half).toBe(404);
   });
 });
 
