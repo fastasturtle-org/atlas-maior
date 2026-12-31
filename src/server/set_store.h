@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -41,10 +40,12 @@ class SetStore {
    public:
     [[nodiscard]] std::optional<api::DeleteRefusal> check(std::uint64_t revision) const;
     [[nodiscard]] removal::DeleteSet& set();
-    [[nodiscard]] std::uint64_t revision() const { return store_.revision_.load(); }
+    [[nodiscard]] std::uint64_t revision() const { return store_.published_.revision; }
     [[nodiscard]] Written commit(bool remember = true);
     [[nodiscard]] Written undo();
-    [[nodiscard]] std::optional<api::DeleteRefusal> reserve_delete();
+    // Keep the reservation local until there is a worker to release it.
+    [[nodiscard]] std::expected<Fd, api::DeleteRefusal> reserve_delete() const;
+    void hold_delete(Fd reservation) noexcept;
     void drop_undo() { store_.undo_.clear(); }
     [[nodiscard]] std::size_t undo_steps() const { return store_.undo_.size(); }
 
@@ -54,7 +55,7 @@ class SetStore {
     [[nodiscard]] Written write(bool restoring = false);
 
     SetStore& store_;
-    std::lock_guard<std::mutex> lock_;
+    std::unique_lock<std::mutex> lock_;
     std::optional<api::DeleteRefusal> error_;
     std::optional<removal::DeleteSet> draft_;
   };
@@ -86,8 +87,11 @@ class SetStore {
   SavedSet saved_;
   Fd reservation_;
   removal::DeleteSet set_;
-  std::atomic<std::uint64_t> revision_;
-  std::atomic<std::uint64_t> places_{0};
+  // Writers hold mutex_ and briefly take summary_mutex_ to publish both fields together.
+  // A status reader can take the previous pair during the entire disk write.
+  std::mutex summary_mutex_;
+  api::SetSummary published_;
+  std::uint64_t publish();
   // Members of the file that the load left out, and why; until the first change of the set.
   std::vector<std::string> warnings_;
   std::deque<std::vector<removal::SetMember>> undo_;  // oldest first

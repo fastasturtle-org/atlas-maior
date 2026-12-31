@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <format>
+#include <system_error>
+#include <type_traits>
 #include <utility>
 
 #include "query/node.h"
@@ -168,7 +170,7 @@ std::expected<ScanOutcome, std::string> scan_or_error(const ScanFunction& scan,
 Service::Service(std::string root_path, ScanFunction scan, RevealFunction reveal,
                  VolumeFunction volume, std::optional<DeleteOptions> deletion,
                  EstimateSources estimates, std::optional<RuleSources> rules,
-                 std::optional<CacheOptions> cache, bool agent_review_enabled)
+                 std::optional<CacheOptions> cache, bool agent_review_enabled, Launch launch)
     : root_path_(std::move(root_path)),
       scan_(std::move(scan)),
       reveal_(std::move(reveal)),
@@ -180,6 +182,7 @@ Service::Service(std::string root_path, ScanFunction scan, RevealFunction reveal
                       : agent_root_ ? home_folder().value_or("")
                                     : ""},
       estimates_(std::move(estimates)),
+      launch_(std::move(launch)),
       cache_(cache),
       next_id_(cache ? first_scan_id() : 1),
       set_(deletion_     ? deletion_->set_file
@@ -212,7 +215,7 @@ Service::~Service() {
   }
   {
     const std::lock_guard lock(mutex_);
-    scan_stop_.request_stop();
+    thread_.request_stop();
   }
   wait_until_idle();
   if (thread_.joinable()) thread_.join();
@@ -281,8 +284,20 @@ std::shared_ptr<const api::ReadyScan> Service::ready() const {
   return ready_;
 }
 
+void Service::start_initial_scan() {
+  try {
+    (void)start_rescan();
+  } catch (const std::system_error& error) {
+    const std::lock_guard lock(mutex_);
+    // A rules reload can fail separately after a successful launch.
+    if (scanning_ || ready_) throw;
+    error_ = std::format("could not start the first scan: {}", error.what());
+  }
+}
+
 api::RescanStart Service::start_rescan() {
   {
+    const std::lock_guard publication(publication_);
     const std::lock_guard lock(mutex_);
     if (scanning_) return api::RescanStart::scan_running;
     if (deleting_) return api::RescanStart::delete_running;
@@ -298,14 +313,18 @@ api::RescanStart Service::start_rescan() {
 void Service::start_scan_locked() {
   // The last scan thread has nothing left to do but return.
   if (thread_.joinable()) thread_.join();
+  // The worker needs mutex_ to publish progress. Publish its state only after launch succeeds.
+  auto progress = std::make_shared<ScanProgress>();
+  const auto started = std::chrono::steady_clock::now();
+  thread_ = launch_([this, id = next_id_, progress, started](std::stop_token stop) {
+    run_scan(id, progress, started, std::move(stop));
+  });
+  ++next_id_;
   scanning_ = true;
   cancelled_ = false;
-  progress_ = std::make_shared<ScanProgress>();
+  progress_ = std::move(progress);
   expected_.reset();
-  started_ = std::chrono::steady_clock::now();
-  scan_stop_ = std::stop_source();
-  thread_ = std::thread(&Service::run_scan, this, next_id_++, progress_, started_,
-                        scan_stop_.get_token());
+  started_ = started;
 }
 
 bool Service::forget_cache() {
@@ -367,7 +386,7 @@ std::expected<api::FolderMap, api::FolderRefusal> Service::scan_folder(std::int6
 bool Service::cancel_scan() {
   const std::lock_guard lock(mutex_);
   if (!scanning_) return false;
-  scan_stop_.request_stop();
+  thread_.request_stop();
   guided_stop_.request_stop();
   return true;
 }
@@ -450,6 +469,14 @@ bool Service::can_review_owner(const api::ReadyScan& scan, tree::NodeRef node) c
 std::expected<void, api::DeleteRefusal> Service::start_delete(std::uint64_t scan_id,
                                                               tree::NodeRef node,
                                                               std::uint64_t attempt) {
+  return start_job(scan_id, attempt, node, job_, job_attempt_, &Service::run_delete);
+}
+
+template <class Job, class Target>
+std::expected<void, api::DeleteRefusal> Service::start_job(
+    std::uint64_t scan_id, std::uint64_t attempt, Target target, std::shared_ptr<Job>& current,
+    std::uint64_t& current_attempt,
+    void (Service::*run)(const std::shared_ptr<Job>&, std::stop_token)) {
   using api::DeleteError;
   if (!deletion_) {
     return refuse(DeleteError::off, "delete is off; start maior with --allow-delete");
@@ -464,33 +491,42 @@ std::expected<void, api::DeleteRefusal> Service::start_delete(std::uint64_t scan
     if (ready_->id != scan_id) {
       return refuse(DeleteError::stale_scan, "the last scan is gone; reload", ready_->id);
     }
-    if (!ready_->tree->contains(node)) return refuse(DeleteError::not_found, "no such item");
+    // A stale request waiting behind a mark must never make a concurrent rescan see a delete.
+    if constexpr (std::is_same_v<Job, DeleteJob>) {
+      if (!ready_->tree->contains(target)) return refuse(DeleteError::not_found, "no such item");
+    } else {
+      if (auto error = access.check(target)) return std::unexpected(*error);
+    }
     scan = ready_;
     // From here no scan and no other delete can start.
     deleting_ = true;
   }
-  auto job = prepare_delete(std::move(scan), node);
-  if (job) {
-    if (auto error = access.reserve_delete()) job = std::unexpected(*error);
-  }
-  const std::lock_guard lock(mutex_);
-  if (!job) {
-    deleting_ = false;
-    idle_.notify_all();
-    return std::unexpected(job.error());
-  }
-  job_ = *job;
-  job_attempt_ = attempt;
-  start_job_locked(std::move(*job), &Service::run_delete);
-  return {};
-}
+  // Until the worker exists every early exit, including an exception, releases the slot.
+  struct Preparing {
+    Service& owner;
+    bool started = false;
+    ~Preparing() {
+      if (started) return;
+      const std::lock_guard lock(owner.mutex_);
+      owner.deleting_ = false;
+      owner.idle_.notify_all();
+    }
+  } preparing{*this};
+  auto job = [&] {
+    if constexpr (std::is_same_v<Job, DeleteJob>) {
+      return prepare_delete(std::move(scan), target);
+    } else {
+      return prepare_set_delete(std::move(scan), access.set().members());
+    }
+  }();
+  if (!job) return std::unexpected(job.error());
+  auto reservation = access.reserve_delete();
+  if (!reservation) return std::unexpected(reservation.error());
 
-template <class Job>
-void Service::start_job_locked(std::shared_ptr<Job> job,
-                               void (Service::*run)(const std::shared_ptr<Job>&, std::stop_token)) {
+  const std::lock_guard lock(mutex_);
   // The last delete thread needs the lock no more.
   if (delete_thread_.joinable()) delete_thread_.join();
-  delete_thread_ = std::jthread([this, run, job = std::move(job)](std::stop_token stop) {
+  delete_thread_ = launch_([this, run, job = *job](std::stop_token stop) {
     // An exception here would end the process, maybe after the files are gone.
     try {
       (this->*run)(job, std::move(stop));
@@ -501,6 +537,12 @@ void Service::start_job_locked(std::shared_ptr<Job> job,
     }
     job->release();
   });
+  // Both locks are still held. Neither a poll nor the new worker can see a partial handover.
+  access.hold_delete(std::move(*reservation));
+  current = std::move(*job);
+  current_attempt = attempt;
+  preparing.started = true;
+  return {};
 }
 
 template <class Job>
@@ -619,13 +661,13 @@ std::uint64_t Service::install(const api::ReadyScan& old, tree::Pruned pruned) {
 void Service::end_delete(bool rescan) {
   set_.release_delete();
   {
+    const std::lock_guard publication(publication_);
     const std::lock_guard lock(mutex_);
     deleting_ = false;
     if (rescan) {
       try {
         start_scan_locked();
       } catch (const std::exception& error) {
-        scanning_ = false;
         error_ = std::format("the scan after a delete could not start: {}", error.what());
       }
     }
@@ -776,17 +818,23 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
   if (scan && rules_) rules_->set_tree(scan);
   if (finished && estimates_.saved_scans) (void)save_scan(*estimates_.saved_scans, *finished);
   if (scan) {
+    // A previous save can outlast the bounded wait in start_live_map. Let it finish before
+    // transferring ownership of saving_ so it cannot clear the new worker's flag.
+    if (saver_.joinable()) saver_.join();
     const std::lock_guard lock(save_mutex_);
-    saving_ = true;
+    try {
+      saver_ = launch_([this, id, scan](std::stop_token) { save_shape(id, scan); });
+      saving_ = true;
+    } catch (...) {
+      // The preview is optional. Its failure must not invalidate an already published scan.
+      rescan_shape_.reset();
+    }
   }
   {
     const std::lock_guard lock(mutex_);
     scanning_ = false;
   }
   idle_.notify_all();
-  // Save the shape on a separate thread after becoming idle. The saver must never
-  // take mutex_ because a rescan joins it while holding that mutex.
-  if (scan) saver_ = std::jthread([this, id, scan] { save_shape(id, scan); });
 }
 
 void Service::save_shape(std::uint64_t id, const std::shared_ptr<const api::ReadyScan>& scan) {
@@ -814,27 +862,54 @@ namespace maior::server {
 
 using api::DeleteError;
 
-std::expected<void, api::DeleteRefusal> Service::refuse_while_deleting() const {
+std::optional<api::DeleteRefusal> Service::mark_refusal_locked() const {
   if (!review_enabled()) {
-    return refuse(DeleteError::off, "delete is off; start maior with --allow-delete");
+    return api::DeleteRefusal{.error = DeleteError::off,
+                              .message = "delete is off; start maior with --allow-delete"};
   }
-  const std::lock_guard lock(mutex_);
-  if (deleting_) return refuse(DeleteError::delete_running, "a delete runs; wait for it to end");
+  if (deleting_)
+    return api::DeleteRefusal{.error = DeleteError::delete_running,
+                              .message = "a delete runs; wait for it to end"};
   // The page shows the map before only as a picture while the rescan runs.
-  if (rescan_locked()) return refuse(DeleteError::scan_running, "a scan runs; wait for it to end");
-  return {};
+  if (rescan_locked())
+    return api::DeleteRefusal{.error = DeleteError::scan_running,
+                              .message = "a scan runs; wait for it to end"};
+  return std::nullopt;
 }
 
-std::expected<std::shared_ptr<const api::ReadyScan>, api::DeleteRefusal> Service::scan_for_change(
-    std::uint64_t scan_id, tree::NodeRef node) const {
-  if (auto idle = refuse_while_deleting(); !idle) return std::unexpected(idle.error());
-  const std::lock_guard lock(mutex_);
-  if (!ready_) return refuse(DeleteError::not_ready, "the first scan is not done yet");
-  if (ready_->id != scan_id) {
-    return refuse(DeleteError::stale_scan, "the last scan is gone; reload", ready_->id);
+std::expected<Service::MarkEdit, api::DeleteRefusal> Service::begin_marks(
+    std::uint64_t revision, std::optional<MarkTarget> target) {
+  MarkEdit edit(set_);
+  {
+    const std::lock_guard lock(mutex_);
+    if (auto error = mark_refusal_locked()) return std::unexpected(*error);
+    if (target) {
+      if (!ready_) return refuse(DeleteError::not_ready, "the first scan is not done yet");
+      if (ready_->id != target->scan_id)
+        return refuse(DeleteError::stale_scan, "the last scan is gone; reload", ready_->id);
+      if (!ready_->tree->contains(target->node))
+        return refuse(DeleteError::not_found, "no such item");
+    }
+    edit.scan_ = ready_;
   }
-  if (!ready_->tree->contains(node)) return refuse(DeleteError::not_found, "no such item");
-  return ready_;
+  if (auto error = edit.access_.check(revision)) return std::unexpected(*error);
+  return edit;
+}
+
+SetStore::Written Service::commit_marks(MarkEdit& edit, MarkWrite write) {
+  // Path and ownership checks may have outlasted the scan that supplied the node. Once the
+  // version is pinned here, the next scan can start only after the store finishes writing.
+  const std::lock_guard publication(publication_);
+  {
+    const std::lock_guard lock(mutex_);
+    if (auto error = mark_refusal_locked()) return std::unexpected(*error);
+    if (ready_ != edit.scan_)
+      return refuse(DeleteError::stale_scan, "the last scan is gone; reload",
+                    ready_ ? ready_->id : 0);
+  }
+  if (write == MarkWrite::unchanged) return edit.access_.revision();
+  if (write == MarkWrite::undo) return edit.access_.undo();
+  return edit.access_.commit(write == MarkWrite::change);
 }
 
 // The single delete would take it: not protected, and found on disk as the tree has it.
@@ -971,13 +1046,11 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::mark(std::uint64_t 
                                                                   tree::NodeRef node,
                                                                   std::uint64_t expected,
                                                                   MarkIntent intent) {
-  SetStore::Access access = set_.lock();
-  const auto scan = scan_for_change(scan_id, node);
-  if (!scan) return std::unexpected(scan.error());
-  if (auto error = access.check(expected)) return std::unexpected(*error);
-  const tree::Tree& tree = *(*scan)->tree;
+  auto draft = begin_marks(expected, MarkTarget{scan_id, node});
+  if (!draft) return std::unexpected(draft.error());
+  const tree::Tree& tree = *draft->scan()->tree;
   std::string path = tree.path(node);
-  removal::DeleteSet& set = access.set();
+  removal::DeleteSet& set = draft->set();
   const auto existing = std::ranges::find(set.members(), path, &removal::SetMember::path);
   const bool member = existing != set.members().end();
   const bool resume = member && !existing->matches_kind(tree.is_dir(node));
@@ -986,7 +1059,7 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::mark(std::uint64_t 
   std::optional<os::DriveReview> reviewed;
   if (intent == MarkIntent::reviewed_owner) {
     if (member || set.holder(path)) return refuse(DeleteError::changed, "already marked");
-    reviewed = owner_review(**scan, node);
+    reviewed = owner_review(*draft->scan(), node);
     if (!reviewed) {
       return refuse(DeleteError::protected_item,
                     "this folder is not eligible for an ownership exception");
@@ -1009,16 +1082,8 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::mark(std::uint64_t 
     return refuse(DeleteError::set_full,
                   "too many items are marked to delete; delete them or unmark some first");
   }
-  // Identity and ownership lookups can outlast the scan that supplied the
-  // node. Keep the same set -> scan lock order as an agent proposal.
-  const std::lock_guard lock(mutex_);
-  if (scanning_) return refuse(DeleteError::scan_running, "a scan runs; wait for it to finish");
-  if (!ready_) return refuse(DeleteError::not_ready, "the first scan is not done yet");
-  if (ready_ != *scan)
-    return refuse(DeleteError::stale_scan, "the last scan is gone; reload", ready_->id);
-  const auto revision = edit.change == removal::SetChange::added
-                            ? access.commit()
-                            : SetStore::Written(access.revision());
+  const auto revision = commit_marks(
+      *draft, edit.change == removal::SetChange::added ? MarkWrite::change : MarkWrite::unchanged);
   if (!revision) return std::unexpected(revision.error());
   return api::SetEditDone{.result = result_of(edit.change, api::SetResult::added),
                           .absorbed = edit.absorbed,
@@ -1028,22 +1093,20 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::mark(std::uint64_t 
 std::expected<api::SetEditDone, api::DeleteRefusal> Service::keep_in_set(std::uint64_t scan_id,
                                                                          tree::NodeRef node,
                                                                          std::uint64_t expected) {
-  SetStore::Access access = set_.lock();
-  const auto scan = scan_for_change(scan_id, node);
-  if (!scan) return std::unexpected(scan.error());
-  if (auto error = access.check(expected)) return std::unexpected(*error);
-  const auto path = (*scan)->tree->path(node);
-  if (overlaps_paused(*(*scan)->tree, access.set(), path, true))
+  auto draft = begin_marks(expected, MarkTarget{scan_id, node});
+  if (!draft) return std::unexpected(draft.error());
+  const auto& tree = *draft->scan()->tree;
+  const auto path = tree.path(node);
+  if (overlaps_paused(tree, draft->set(), path, true))
     return refuse(DeleteError::changed, "review the paused mark in To delete first");
-  const auto edit = access.set().keep(path);
+  const auto edit = draft->set().keep(path);
   if (!edit) return refuse(DeleteError::not_in_set, "the item is not inside a marked item");
   if (edit->change == removal::SetChange::full) {
     return refuse(DeleteError::set_full,
                   "too many items are marked to delete; delete them or unmark some first");
   }
-  const auto revision = edit->change == removal::SetChange::added
-                            ? access.commit()
-                            : SetStore::Written(access.revision());
+  const auto revision = commit_marks(
+      *draft, edit->change == removal::SetChange::added ? MarkWrite::change : MarkWrite::unchanged);
   if (!revision) return std::unexpected(revision.error());
   return api::SetEditDone{.result = result_of(edit->change, api::SetResult::kept),
                           .absorbed = edit->absorbed,
@@ -1052,24 +1115,22 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::keep_in_set(std::ui
 
 std::expected<api::SetRemoveDone, api::DeleteRefusal> Service::remove_from_set(
     const removal::SetSelection& selection, std::uint64_t expected) {
-  SetStore::Access access = set_.lock();
-  if (auto idle = refuse_while_deleting(); !idle) return std::unexpected(idle.error());
-  if (auto error = access.check(expected)) return std::unexpected(*error);
-  const auto removed = access.set().remove_selected(selection);
+  auto draft = begin_marks(expected);
+  if (!draft) return std::unexpected(draft.error());
+  const auto removed = draft->set().remove_selected(selection);
   if (!removed) return refuse(DeleteError::stale_revision, "the marked items changed; reload them");
   if (*removed == 0) return refuse(DeleteError::not_found, "no such marked item");
-  const auto revision = access.commit();
+  const auto revision = commit_marks(*draft);
   if (!revision) return std::unexpected(revision.error());
   return api::SetRemoveDone{.removed = *removed, .revision = *revision};
 }
 
 std::expected<std::uint64_t, api::DeleteRefusal> Service::unkeep_in_set(std::uint64_t entry,
                                                                         std::uint64_t expected) {
-  SetStore::Access access = set_.lock();
-  if (auto idle = refuse_while_deleting(); !idle) return std::unexpected(idle.error());
-  if (auto error = access.check(expected)) return std::unexpected(*error);
-  if (const auto scan = ready()) {
-    for (const auto& member : access.set().members()) {
+  auto draft = begin_marks(expected);
+  if (!draft) return std::unexpected(draft.error());
+  if (const auto scan = draft->scan()) {
+    for (const auto& member : draft->set().members()) {
       if (!std::ranges::contains(member.kept, entry, &removal::KeptPlace::entry)) continue;
       const auto node = query::resolve(*scan->tree, member.path);
       if (node && !member.matches_kind(scan->tree->is_dir(*node)))
@@ -1077,63 +1138,32 @@ std::expected<std::uint64_t, api::DeleteRefusal> Service::unkeep_in_set(std::uin
       break;
     }
   }
-  if (!access.set().unkeep(entry)) {
+  if (!draft->set().unkeep(entry)) {
     return refuse(DeleteError::not_found, "no such excluded item");
   }
-  return access.commit();
+  return commit_marks(*draft);
 }
 
 std::expected<std::uint64_t, api::DeleteRefusal> Service::clear_set(std::uint64_t expected) {
-  SetStore::Access access = set_.lock();
-  if (auto idle = refuse_while_deleting(); !idle) return std::unexpected(idle.error());
-  if (auto error = access.check(expected)) return std::unexpected(*error);
-  const bool remember = !access.set().empty();
-  access.set().clear();
+  auto draft = begin_marks(expected);
+  if (!draft) return std::unexpected(draft.error());
+  const bool remember = !draft->set().empty();
+  draft->set().clear();
   // Clearing an empty set changes the revision, as before, but leaves no undo step.
-  return access.commit(remember);
+  return commit_marks(*draft, remember ? MarkWrite::change : MarkWrite::clear_empty);
 }
 
 std::expected<std::uint64_t, api::DeleteRefusal> Service::undo_set(std::uint64_t revision) {
-  SetStore::Access access = set_.lock();
-  if (auto idle = refuse_while_deleting(); !idle) return std::unexpected(idle.error());
-  if (auto error = access.check(revision)) return std::unexpected(*error);
-  return access.undo();
+  auto draft = begin_marks(revision);
+  if (!draft) return std::unexpected(draft.error());
+  return commit_marks(*draft, MarkWrite::undo);
 }
 
 std::expected<void, api::DeleteRefusal> Service::start_set_delete(std::uint64_t scan_id,
                                                                   std::uint64_t revision,
                                                                   std::uint64_t attempt) {
-  if (!deletion_) {
-    return refuse(DeleteError::off, "delete is off; start maior with --allow-delete");
-  }
-  SetStore::Access access = set_.lock();
-  std::shared_ptr<const api::ReadyScan> scan;
-  {
-    const std::lock_guard lock(mutex_);
-    if (deleting_) return refuse(DeleteError::delete_running, "another delete runs");
-    if (scanning_) return refuse(DeleteError::scan_running, "a scan runs; wait for it to finish");
-    if (!ready_) return refuse(DeleteError::not_ready, "the first scan is not done yet");
-    if (ready_->id != scan_id) {
-      return refuse(DeleteError::stale_scan, "the last scan is gone; reload", ready_->id);
-    }
-    if (auto error = access.check(revision)) return std::unexpected(*error);
-    scan = ready_;
-    deleting_ = true;
-  }
-  auto job = prepare_set_delete(std::move(scan), access.set().members());
-  if (job) {
-    if (auto error = access.reserve_delete()) job = std::unexpected(*error);
-  }
-  const std::lock_guard lock(mutex_);
-  if (!job) {
-    deleting_ = false;
-    idle_.notify_all();
-    return std::unexpected(job.error());
-  }
-  set_job_ = *job;
-  set_job_attempt_ = attempt;
-  start_job_locked(std::move(*job), &Service::run_set_delete);
-  return {};
+  return start_job(scan_id, attempt, revision, set_job_, set_job_attempt_,
+                   &Service::run_set_delete);
 }
 
 std::expected<std::shared_ptr<SetDeleteJob>, api::DeleteRefusal> Service::prepare_set_delete(

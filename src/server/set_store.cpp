@@ -62,7 +62,10 @@ std::optional<std::string> problem_of(const SavedMember& member, std::string_vie
 
 SetStore::SetStore(std::optional<std::filesystem::path> file, std::string root,
                    const Refuse& refuse)
-    : file_(std::move(file)), root_(std::move(root)), refuse_(refuse), revision_(first_revision()) {
+    : file_(std::move(file)),
+      root_(std::move(root)),
+      refuse_(refuse),
+      published_{.revision = first_revision()} {
   (void)refresh();
 }
 
@@ -117,8 +120,7 @@ std::optional<api::DeleteRefusal> SetStore::refresh() {
   set_ = std::move(loaded);
   warnings_ = std::move(warnings);
   undo_.clear();
-  places_ = set_.members().size();
-  ++revision_;
+  publish();
   return std::nullopt;
 }
 
@@ -127,18 +129,19 @@ SetStore::Access::Access(SetStore& store)
 
 std::optional<api::DeleteRefusal> SetStore::Access::check(std::uint64_t revision) const {
   if (error_) return error_;
-  if (revision == store_.revision_) return std::nullopt;
+  if (revision == store_.published_.revision) return std::nullopt;
   return api::DeleteRefusal{.error = api::DeleteError::stale_revision,
                             .message = "the marked items changed; reload them"};
 }
 
-std::optional<api::DeleteRefusal> SetStore::Access::reserve_delete() {
-  if (error_) return error_;
-  if (!store_.file_) return std::nullopt;
-  auto reservation = reserve_delete_set(*store_.file_, store_.root_, store_.saved_);
-  if (!reservation) return reservation.error();
-  store_.reservation_ = std::move(*reservation);
-  return std::nullopt;
+std::expected<Fd, api::DeleteRefusal> SetStore::Access::reserve_delete() const {
+  if (error_) return std::unexpected(*error_);
+  if (!store_.file_) return Fd{};
+  return reserve_delete_set(*store_.file_, store_.root_, store_.saved_);
+}
+
+void SetStore::Access::hold_delete(Fd reservation) noexcept {
+  store_.reservation_ = std::move(reservation);
 }
 
 void SetStore::release_delete() {
@@ -153,7 +156,14 @@ removal::DeleteSet& SetStore::Access::set() {
 
 SetStore::Written SetStore::Access::commit(bool remember) {
   if (remember) store_.undo_.push_back(store_.set_.members());
-  auto done = write();
+  Written done;
+  try {
+    done = write();
+  } catch (...) {
+    if (remember) store_.undo_.pop_back();
+    draft_.reset();
+    throw;
+  }
   if (!done) {
     draft_.reset();
     if (remember) store_.undo_.pop_back();
@@ -220,20 +230,26 @@ SetStore::Written SetStore::Access::write(bool restoring) {
   store_.set_ = std::move(set());
   draft_.reset();
   store_.warnings_.clear();
-  store_.places_ = store_.set_.members().size();
-  return ++store_.revision_;
+  return store_.publish();
+}
+
+std::uint64_t SetStore::publish() {
+  const std::lock_guard lock(summary_mutex_);
+  published_.places = set_.members().size();
+  return ++published_.revision;
 }
 
 std::expected<SetStore::Copy, api::DeleteRefusal> SetStore::copy() {
   const std::lock_guard lock(mutex_);
   if (auto error = refresh()) return std::unexpected(*error);
-  return Copy{.members = set_.members(), .revision = revision_.load(), .warnings = warnings_};
+  return Copy{.members = set_.members(), .revision = published_.revision, .warnings = warnings_};
 }
 
 api::SetSummary SetStore::summary() {
   const std::unique_lock lock(mutex_, std::try_to_lock);
   if (lock) (void)refresh();
-  return api::SetSummary{.revision = revision_.load(), .places = places_.load()};
+  const std::lock_guard read(summary_mutex_);
+  return published_;
 }
 
 void SetStore::forget(const std::vector<std::string>& paths) {

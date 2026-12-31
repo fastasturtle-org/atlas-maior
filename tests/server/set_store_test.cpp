@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <format>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -155,6 +156,25 @@ TEST_CASE("a drive review cannot be transferred, downgraded or restored stale", 
   REQUIRE(access.set().members().size() == 1);
   CHECK(access.set().members().front().path == "Q:/Work");
   CHECK(access.set().members().front().drive_review == kReview);
+}
+
+TEST_CASE("an exception while checking an edit preserves the previous Undo", "[windows]") {
+  SetStore store(std::nullopt, "Q:/",
+                 [](std::string_view, const auto&) -> std::optional<std::string> {
+                   throw std::runtime_error("owner lookup failed");
+                 });
+  auto access = store.lock();
+  access.set().add("Q:/Other");
+  REQUIRE(access.commit());
+  const auto before = access.revision();
+  access.set().add("Q:/Work", kReview);
+  CHECK_THROWS_AS(access.commit(), std::runtime_error);
+  CHECK(access.revision() == before);
+  CHECK(access.undo_steps() == 1);
+  REQUIRE(access.set().members().size() == 1);
+  CHECK(access.set().members().front().path == "Q:/Other");
+  REQUIRE(access.undo());
+  CHECK(access.set().empty());
 }
 
 TEST_CASE("a set change counts a revision and writes the file; a new store reads it") {

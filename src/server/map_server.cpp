@@ -1,6 +1,7 @@
 #include "server/map_server.h"
 
 #include <format>
+#include <system_error>
 #include <utility>
 
 namespace maior::server {
@@ -29,7 +30,8 @@ bool MapServer::idle_for(std::chrono::seconds duration) const {
   return std::chrono::steady_clock::now().time_since_epoch() - last >= duration;
 }
 
-std::expected<std::unique_ptr<MapServer>, std::string> MapServer::start(MapServerOptions options) {
+std::expected<std::unique_ptr<MapServer>, std::string> MapServer::start(
+    MapServerOptions options) try {
   const std::uint16_t wanted_port = options.port;
   const std::span<const api::Asset> assets = options.assets;
   std::optional<WebOrigin> public_origin = options.public_origin;
@@ -45,10 +47,12 @@ std::expected<std::unique_ptr<MapServer>, std::string> MapServer::start(MapServe
       api::AccessRules{
           .token = server->token_, .port = *port, .public_origin = std::move(public_origin)},
       assets, &server->sources_);
-  server->service_.start_rescan();
+  server->service_.start_initial_scan();
   server->thread_ = std::thread([raw = server.get()] { (void)raw->http_.run(); });
   server->http_.wait_until_ready();
   return server;
+} catch (const std::system_error& error) {
+  return std::unexpected(std::format("could not start the map server: {}", error.what()));
 }
 
 MapServer::~MapServer() { stop(); }

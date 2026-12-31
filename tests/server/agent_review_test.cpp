@@ -1,16 +1,21 @@
 #include "server/agent_review.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <chrono>
 #include <filesystem>
 #include <format>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "api/api.h"
 #include "query/node.h"
 #include "server/set_file.h"
+#include "server/state_file.h"
 #include "support/delete_fakes.h"
 #include "support/files.h"
 #include "support/json_body.h"
@@ -19,6 +24,24 @@
 #include "util/path_root.h"
 
 namespace maior::server {
+
+// Synchronize with the actual publication point without sleeping in production code.
+struct MarkCommitTest {
+  static bool publishing(Service& service) {
+    const std::unique_lock lock(service.publication_, std::try_to_lock);
+    return !lock.owns_lock();
+  }
+
+  static auto begin(Service& service, std::uint64_t revision, std::uint64_t scan,
+                    tree::NodeRef node) {
+    return service.begin_marks(revision, Service::MarkTarget{scan, node});
+  }
+
+  static auto commit(Service& service, Service::MarkEdit& draft) {
+    return service.commit_marks(draft);
+  }
+};
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -62,9 +85,9 @@ struct Env {
     return test::json_of(agent_review(*service, request));
   }
 
-  JsonValue propose(const std::vector<std::string>& paths,
-                    std::optional<std::uint64_t> expected = std::nullopt,
-                    std::optional<std::uint64_t> id = std::nullopt) {
+  std::string proposal(const std::vector<std::string>& paths,
+                       std::optional<std::uint64_t> expected = std::nullopt,
+                       std::optional<std::uint64_t> id = std::nullopt) {
     JsonWriter writer;
     writer.begin_object();
     writer.key("op");
@@ -78,7 +101,13 @@ struct Env {
     for (const auto& name : paths) writer.string(name);
     writer.end_array();
     writer.end_object();
-    return send(writer.text());
+    return writer.text();
+  }
+
+  JsonValue propose(const std::vector<std::string>& paths,
+                    std::optional<std::uint64_t> expected = std::nullopt,
+                    std::optional<std::uint64_t> id = std::nullopt) {
+    return send(proposal(paths, expected, id));
   }
 
   test::TempDir temp;
@@ -314,6 +343,161 @@ TEST_CASE("an agent cannot rebase a stale scan or overwrite another window's edi
   CHECK(code(while_scanning) == "scan_running");
   CHECK(code(env.propose({env.path("out")}, env.revision(), scan)) == "stale_scan");
   CHECK(service.delete_set(false)->members.size() == 1);
+}
+
+TEST_CASE("status stays responsive during a slow review write and a rescan waits",
+          "[publication]") {
+  using namespace std::chrono_literals;
+  const auto [operation, places, kept] =
+      GENERATE(Catch::Generators::table<std::string, unsigned, unsigned>({
+          {"add", 2, 0},
+          {"keep", 1, 1},
+          {"remove", 0, 0},
+          {"unkeep", 1, 0},
+          {"clear", 0, 0},
+          {"undo", 0, 0},
+          {"agent", 3, 0},
+      }));
+  CAPTURE(operation);
+  Env env;
+  auto& service = env.start(true, true);
+  REQUIRE(service.add_to_set(env.scan(), env.node("cache"), env.revision()));
+  if (operation == "unkeep")
+    REQUIRE(service.keep_in_set(env.scan(), env.node("cache/a/keep"), env.revision()));
+  const auto before = service.delete_set(false).value();
+  const api::Api api(service, {.token = "test", .port = 4321}, {});
+  api::Request request{.method = "POST",
+                       .path = "/api/v1/set/" + operation,
+                       .params = {{"revision", std::to_string(before.revision)}},
+                       .host = "localhost:4321",
+                       .token = "test"};
+  if (operation == "add" || operation == "keep") {
+    const auto node = env.node(operation == "add" ? "build" : "cache/a/keep");
+    request.params.emplace_back("id", std::to_string(node.value()));
+    request.params.emplace_back("scan", std::to_string(before.scan_id));
+  } else if (operation == "remove" || operation == "unkeep") {
+    const auto& member = before.members.front();
+    const auto entry = operation == "remove" ? member.entry : member.kept.front().entry;
+    request.params.emplace_back("entry", std::to_string(entry));
+  }
+  const auto batch = env.proposal({env.path("build"), env.path("out")});
+  const auto file = default_delete_set_file().value();
+  const auto bytes = test::read_text(file);
+  // Hold the real interprocess lock in this fixture until the concurrent reads finish.
+  auto blocked = lock_state_file(file).value();
+  auto writer = std::async(std::launch::async, [&] {
+    return operation == "agent" ? agent_review(service, batch) : api.handle(request).body;
+  });
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (!MarkCommitTest::publishing(service)) {
+    if (std::chrono::steady_clock::now() >= deadline ||
+        writer.wait_for(0s) == std::future_status::ready) {
+      blocked = Fd{};
+      FAIL("the edit did not reach publication");
+    }
+    std::this_thread::yield();
+  }
+  std::promise<void> entered;
+  auto starting = entered.get_future();
+  auto rescan = std::async(std::launch::async, [&] {
+    entered.set_value();
+    return service.start_rescan();
+  });
+  starting.wait();
+  // An old review must not start a removal when the writer releases the lock.
+  auto removal = std::async(std::launch::async, [&] {
+    return service.start_set_delete(before.scan_id, before.revision, 17);
+  });
+  auto reader = std::async(std::launch::async, [&] {
+    for (int i = 0; i < 100; ++i) {
+      const auto status = service.status();
+      if (!status.ready || status.ready->id != before.scan_id || status.scanning || !status.set ||
+          status.set->revision != before.revision || status.set->places != before.members.size())
+        return false;
+    }
+    return true;
+  });
+  const auto reads = reader.wait_for(2s);
+  const auto pending = rescan.wait_for(50ms);
+  const auto unchanged = test::read_text(file) == bytes;
+  blocked = Fd{};
+  const auto result = writer.get();
+  const auto started = rescan.get();
+  const auto refused = removal.get();
+  service.wait_until_idle();
+  CHECK(reads == std::future_status::ready);
+  CHECK(reader.get());
+  CHECK(pending == std::future_status::timeout);
+  CHECK(unchanged);
+  REQUIRE(started == api::RescanStart::started);
+  REQUIRE_FALSE(refused);
+  const auto why = refused.error().error;
+  CHECK((why == api::DeleteError::stale_revision || why == api::DeleteError::scan_running ||
+         why == api::DeleteError::stale_scan));
+  const auto reply = test::json_of(result);
+  REQUIRE(reply.find("revision"));
+  CHECK(reply.find("revision")->number()->count == before.revision + 1);
+  const auto after = service.delete_set(false).value();
+  CHECK(after.scan_id != before.scan_id);
+  CHECK(after.revision == before.revision + 1);
+  CHECK(after.present == places);
+  CHECK(after.kept == kept);
+  CHECK(env.confirm->asked().empty());
+  CHECK(env.confirm->asked_sets().empty());
+}
+
+TEST_CASE("a failed review write leaves the previous Undo and releases the scan", "[publication]") {
+  Env env;
+  auto& service = env.start();
+  REQUIRE(service.add_to_set(env.scan(), env.node("cache"), env.revision()));
+  const auto before = env.revision();
+  const auto file = default_delete_set_file().value();
+  const auto bytes = test::read_text(file);
+  auto writer = file;
+  writer += ".lock";
+  fs::rename(writer, env.home / "original-lock");
+  fs::create_directory(writer);
+  const auto failed = service.keep_in_set(env.scan(), env.node("cache/a/keep"), before);
+  REQUIRE_FALSE(failed);
+  CHECK(failed.error().error == api::DeleteError::set_unavailable);
+  CHECK(test::read_text(file) == bytes);
+  CHECK(env.revision() == before);
+  CHECK(service.delete_set(false)->kept == 0);
+  fs::rename(writer, env.home / "bad-lock");
+  REQUIRE(service.start_rescan() == api::RescanStart::started);
+  service.wait_until_idle();
+  REQUIRE(service.undo_set(before));
+  CHECK(service.delete_set(false)->members.empty());
+}
+
+TEST_CASE("a draft exclusion cannot cross a rescan or a replaced tree", "[publication]") {
+  const bool finish = GENERATE(false, true);
+  Env env;
+  auto& service = env.start();
+  REQUIRE(service.add_to_set(env.scan(), env.node("cache"), env.revision()));
+  const auto before = env.revision();
+  const auto bytes = test::read_text(default_delete_set_file().value());
+  {
+    const auto node = env.node("cache/a/keep");
+    auto draft = MarkCommitTest::begin(service, before, env.scan(), node);
+    REQUIRE(draft);
+    REQUIRE(draft->set().keep(draft->scan()->tree->path(node)));
+    if (!finish) env.scans.hold();
+    const auto started = service.start_rescan();
+    if (finish) service.wait_until_idle();
+    const auto committed = MarkCommitTest::commit(service, *draft);
+    env.scans.let_go();
+    service.wait_until_idle();
+    REQUIRE(started == api::RescanStart::started);
+    REQUIRE_FALSE(committed);
+    CHECK(committed.error().error ==
+          (finish ? api::DeleteError::stale_scan : api::DeleteError::scan_running));
+  }
+  CHECK(env.revision() == before);
+  CHECK(service.delete_set(false)->kept == 0);
+  CHECK(test::read_text(default_delete_set_file().value()) == bytes);
+  REQUIRE(service.undo_set(before));
+  CHECK(service.delete_set(false)->members.empty());
 }
 
 TEST_CASE("a hard link from the scan stays protected if its other name goes") {
