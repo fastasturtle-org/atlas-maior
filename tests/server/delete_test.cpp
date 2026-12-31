@@ -616,6 +616,36 @@ TEST_CASE("a log that cannot be written fails no delete; the result says so") {
   CHECK_THAT(*progress.log_error, ContainsSubstring("the delete log was not written"));
 }
 
+TEST_CASE("a skipped item stays in progress until the log result is known") {
+  Env env;
+  const auto scan = env.start().ready();
+  const auto node = env.node("t");
+  const auto parent = scan->tree->folder_identity(tree::kRoot);
+  REQUIRE(parent);
+  const removal::TreeItem item{.root = env.root.generic_string(),
+                               .names = {"t"},
+                               .dir = true,
+                               .folder = scan->tree->folder_identity(node),
+                               .parents = {*parent}};
+  auto target = removal::open_target(item, {});
+  REQUIRE(target);
+  DeleteJob job(scan, node, std::move(*target));
+  env.confirmation->before_answer([&] { fs::rename(env.root / "t", env.root / "t-old"); });
+  REQUIRE(job.run(*env.confirmation, {}) == JobEnd::failed);
+  const auto lines = job.take_log_lines({});
+  REQUIRE(lines.size() == 1);
+  CHECK_THAT(lines.front().result, ContainsSubstring("skipped: "));
+  CHECK(job.progress().state == DeleteState::confirming);
+  job.set_log_error("cannot write the log");
+  job.finish_failed(false);
+  const auto progress = job.progress();
+  CHECK(progress.state == DeleteState::failed);
+  CHECK(progress.removed_files == 0);
+  REQUIRE(progress.problem);
+  CHECK_THAT(*progress.problem, ContainsSubstring("nothing was removed"));
+  CHECK(progress.log_error == "cannot write the log");
+}
+
 TEST_CASE("readers keep working while a delete replaces the tree") {
   Env env;
   for (int i = 0; i < 200; ++i) test::write_file(env.root / "t/many" / std::to_string(i), 10);

@@ -34,11 +34,9 @@ JobEnd DeleteJob::run(removal::Confirmation& confirmation, std::stop_token stop)
     return JobEnd::cancelled;
   }
   if (const auto same = removal::still_same(*target_); !same) {
-    {
-      const std::lock_guard lock(mutex_);
-      progress_.problem = same.error().message + "; nothing was removed";
-    }
-    end(DeleteState::failed);
+    // The service publishes the terminal state after it logs the skipped item.
+    const std::lock_guard lock(mutex_);
+    progress_.problem = same.error().message + "; nothing was removed";
     return JobEnd::failed;
   }
   set_state(DeleteState::removing);
@@ -102,7 +100,7 @@ std::vector<DeleteLogLine> DeleteJob::take_log_lines(std::string_view ended_earl
                       ? "done"
                       : partial_result(ended_early, progress_.errors, line.files,
                                        progress_.total_files, causes_);
-  } else if (progress_.state == DeleteState::failed && progress_.problem) {
+  } else if (progress_.problem) {
     line.result = "skipped: " + *progress_.problem;
   } else {
     return {};

@@ -203,6 +203,8 @@ export interface AppState {
   sheetBreakdown: Breakdown | null;
   placeBreakdown: Breakdown | null;
   deletion: Deletion | null;
+  /** Outcome of a removal whose log write failed. Kept across sheet changes and rescans. */
+  unloggedDeletion: string | null;
   /** The delete set as the server last gave it; null while delete is off or not yet asked. */
   deleteSet: SetView | null;
   /** The open sheet; the map and the right column belong to it. */
@@ -270,6 +272,7 @@ export function initialState(scheme: Scheme, theme: ThemeChoice = "auto"): AppSt
     sheetBreakdown: null,
     placeBreakdown: null,
     deletion: null,
+    unloggedDeletion: null,
     deleteSet: null,
     sheet: "disk",
     homeOpen: false,

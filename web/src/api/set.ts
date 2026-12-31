@@ -95,6 +95,8 @@ export interface SetDeleteProgress {
   causes?: ErrorCounts | null;
   /** Why the job failed as a whole: the server failed before or after the removal started. */
   problem: string | null;
+  /** A separate failure to record the result. The diagnostic can contain private paths. */
+  logError?: string | null;
   /** After a delete without errors: the new tree. */
   result: { scanId: number } | null;
   rescan: boolean;
@@ -147,6 +149,7 @@ export interface WireSetDeleteProgress {
   errors: number;
   causes?: WireCauses | null;
   problem?: string | null;
+  log_error?: string | null;
   result: { scan_id: number } | null;
   rescan: boolean;
   elapsed_ms: number;
@@ -201,6 +204,7 @@ export function toSetDeleteProgress(w: WireSetDeleteProgress): SetDeleteProgress
     errors: w.errors,
     causes: toCauses(w.causes),
     problem: w.problem ?? null,
+    logError: w.log_error ?? null,
     result: w.result && { scanId: w.result.scan_id },
     rescan: w.rescan,
     elapsedMs: w.elapsed_ms,

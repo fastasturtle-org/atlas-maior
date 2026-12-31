@@ -10,7 +10,7 @@
 .sheet-switch [data-sheet="home"] { flex-shrink: 0; padding-inline: 8px; }
 
 /* Conceal the previous sheet without changing the map's measured viewport. */
-.app[data-home-open="true"] > :is(.body, .topbar, .status) { visibility: hidden; }
+.app[data-home-open="true"] > :is(.body, .topbar, .delete-log, .status) { visibility: hidden; }
 .home-page {
   position: absolute;
   inset: 0 0 0 var(--rail-w);

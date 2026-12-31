@@ -164,6 +164,8 @@ export interface DeleteProgress {
   messages: string[];
   /** Why nothing was removed, when the item changed during the dialog. */
   problem: string | null;
+  /** A separate failure to record the result. The diagnostic can contain private paths. */
+  logError?: string | null;
   /** After a delete without errors: the new tree and the folder that held the item in it. */
   result: { scanId: number; parentId: number } | null;
   /** The errors started a full rescan. */

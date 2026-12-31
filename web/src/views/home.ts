@@ -97,7 +97,7 @@ function browserList(state: AppState, controller: Controller): HTMLElement[] {
 export function mountHome(page: HTMLElement, store: Store<AppState>, controller: Controller, signal: AbortSignal): void {
   const app = byId(page, "app");
   const home = byId(app, "home-page");
-  const mapParts = [app.querySelector<HTMLElement>(".topbar")!, byId(app, "body"), byId(app, "status")];
+  const mapParts = app.querySelectorAll<HTMLElement>(".topbar, #delete-log, #body, #status");
   const brand = app.querySelector<HTMLElement>(".folio-brand")!.cloneNode(true) as HTMLElement;
   brand.className = "home-brand";
   brand.querySelector("clipPath")!.id = "maior-home-sail";

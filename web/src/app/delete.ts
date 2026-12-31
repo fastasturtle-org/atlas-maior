@@ -3,6 +3,7 @@ import { errorText, isForbidden, NotReadyError, StaleScanError } from "../api/er
 import type { DeleteProgress, NodeInfo } from "../api/types.ts";
 import { deleteRuns, displayedScan, type AppState, type Deletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
+import { unloggedDeletion } from "../views/deletelog.ts";
 import { deleteTarget } from "../views/placemodel.ts";
 import { WAIT_DELETE_TEXT } from "../views/setmodel.ts";
 import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
@@ -64,7 +65,7 @@ export class ItemDelete {
         !info.deletable || info.ancestors.length === 0 || !this.idle()) return;
     this.host.dropNotice();
     const base = { name: info.name, path: info.path, progress: null, message: null };
-    this.store.update({ deletion: { ...base, phase: "asking" } });
+    this.store.update({ deletion: { ...base, phase: "asking" }, unloggedDeletion: null });
     const attempt = newDeleteAttempt();
     const interrupted = (phase: "checking" | "unknown") => this.store.update({ deletion: { ...base, phase } });
     try {
@@ -107,7 +108,10 @@ export class ItemDelete {
         this.store.update({ deletion: { ...deletion, phase: "cancelled", progress, message: null } });
         return;
       case "failed":
-        this.store.update({ deletion: { ...deletion, phase: "failed", progress, message: progress.problem } });
+        this.store.update({
+          deletion: { ...deletion, phase: "failed", progress, message: progress.problem },
+          unloggedDeletion: unloggedDeletion(progress),
+        });
         if (progress.rescan) void this.host.poll();
         return;
       default:
@@ -128,7 +132,7 @@ export class ItemDelete {
       this.host.select(result.parentId);
     }
     if (this.stopped) return;
-    this.store.update({ deletion: { ...deletion, phase: "done", progress, message: null } });
+    this.store.update({ deletion: { ...deletion, phase: "done", progress, message: null }, unloggedDeletion: unloggedDeletion(progress) });
     span("delete:refresh", start);
     void this.host.poll();
   }

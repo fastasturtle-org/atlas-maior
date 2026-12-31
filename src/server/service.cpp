@@ -562,6 +562,7 @@ void Service::run_delete(const std::shared_ptr<DeleteJob>& job, std::stop_token 
   const JobEnd end = job->run(*deletion_->confirmation, stop);
   log_removal(*job, end == JobEnd::stopped ? "stopped" : "");
   if (end != JobEnd::removed) {
+    if (end == JobEnd::failed) job->finish_failed(false);
     end_delete(false);
     return;
   }

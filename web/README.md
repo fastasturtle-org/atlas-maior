@@ -41,6 +41,7 @@ these routes are development tools.
 | `partial-windows`, `partial-linux`, `partial-mac` | Read about skipped paths and retry the scan. |
 | `review-only`, `delete-off` | Compare the available actions when permissions differ. |
 | `delete-cancel`, `delete-partial` | Exercise a cancelled removal or a partial result. |
+| `delete-log-error` | Check the removal result and the warning when the deletion log cannot be written. |
 | `drive-marks`, `drive-review-only`, `drive-protected` | Check Windows ownership, explicit review and a protected item without a review offer. |
 | `named-places-dense`, `long-names`, `hostile-names` | Inspect overlapping labels, path length and unusual characters. |
 | `ssh-local`, `ssh-missing` | Open the simulated host picker and handle a missing remote helper. |
@@ -184,6 +185,11 @@ The server checks the displayed scan and list revision before accepting
 a removal request. A stale list must be reviewed again. On a
 removal-enabled map a native dialog asks for final confirmation. Use
 generated fixtures to test these paths. See [permissions and saved data](../docs/permissions.md).
+
+If Atlas Maior cannot write to the deletion log, the map shows a warning
+alongside the result of the removal. The warning stays through rescans
+until you dismiss it or start another removal. Dismissing it only closes
+the message.
 
 ## SSH hosts
 

@@ -7,6 +7,7 @@ import { safeText } from "../format/names.ts";
 import { currentDriveReview, driveReviewTarget, reviewableDriveFolder } from "../model/drivereview.ts";
 import { nativePath } from "../model/platform.ts";
 import { placeState, setMove } from "../model/setstate.ts";
+import { unloggedDeletion } from "../views/deletelog.ts";
 import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
 import { anyDeleteRuns, deleteRuns, displayedScan, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
@@ -327,14 +328,17 @@ export class SetActions {
     } catch {
       return;
     }
-    if (this.stopped || this.store.get().setDeletion) return;
+    if (this.stopped || this.store.get().setDeletion || this.store.get().deletion) return;
     if (progress.state === "confirming" || progress.state === "removing") {
       this.store.update({ setDeletion: { phase: progress.state, progress, message: null } });
       return this.follow(progress.attempt, progress.scanId);
     }
     if ((progress.state === "done" || progress.state === "failed") && !wasPutAway(outcomeKey(progress))) {
       const revision = this.store.get().deleteSet?.revision ?? null;
-      this.store.update({ setDeletion: { phase: progress.state, progress, message: null, revision } });
+      this.store.update({
+        setDeletion: { phase: progress.state, progress, message: null, revision },
+        unloggedDeletion: unloggedDeletion(progress),
+      });
     }
   }
 
@@ -355,7 +359,7 @@ export class SetActions {
     if (deleteRuns(setDeletion) || deleteRuns(deletion)) return;
     this.host.showSheet("set");
     this.host.dropNotice();
-    this.store.update({ setDeletion: { phase: "asking", progress: null, message: null } });
+    this.store.update({ setDeletion: { phase: "asking", progress: null, message: null }, unloggedDeletion: null });
     const attempt = newDeleteAttempt();
     try {
       if (deleteSet.scanId === null || deleteSet.scanId !== displayedScan(this.store.get()) || deleteSet.scanId !== this.api.scanId) {
@@ -407,7 +411,7 @@ export class SetActions {
             progress.members.every((m) => m.state === "removed")) this.host.showSheet("disk");
         if (progress.result && (this.api.scanId ?? 0) < progress.result.scanId) await this.host.openTree(progress.result.scanId);
         if (this.stopped) return;
-        next("done");
+        next("done", { unloggedDeletion: unloggedDeletion(progress) });
         this.tellResult();
         await this.refresh(true);
         void this.host.poll();
@@ -416,7 +420,7 @@ export class SetActions {
         next("cancelled");
         return;
       case "failed":
-        next("failed");
+        next("failed", { unloggedDeletion: unloggedDeletion(progress) });
         this.tellResult();
         void this.refresh(true);
         void this.host.poll();
@@ -428,12 +432,15 @@ export class SetActions {
 
   /** The result of the delete: on sheet II when it has something to read, else in the status line. */
   private tellResult(): void {
-    const { setDeletion, sheet, status } = this.store.get();
+    const { setDeletion, sheet, status, unloggedDeletion } = this.store.get();
     if (!setDeletion || sheet === "set") return;
     const p = setDeletion.progress;
     const result = reviewPhase(setDeletion, status?.rootPath ?? "");
     const read = result.tone === "error" || p?.state === "failed" || (p?.members ?? []).some((m) => m.state === "not_reached");
-    if (!read) return this.host.notify(result.text);
+    if (!read) {
+      if (!unloggedDeletion) this.host.notify(result.text);
+      return;
+    }
     this.host.showSheet("set");
     this.store.update({ setDeletion });
   }

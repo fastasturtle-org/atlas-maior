@@ -11,6 +11,7 @@ import { readThemeInputs, resolveScheme, themeFromUrl, type Scheme, type ThemeCh
 import { mountChildList } from "./views/childlist.ts";
 import { mountEdition } from "./views/edition.ts";
 import { mountCommands } from "./views/commands.ts";
+import { mountDeleteLog } from "./views/deletelog.ts";
 import { byId } from "./views/dom.ts";
 import { mountDriveReview } from "./views/drivereview.ts";
 import { fillIcons } from "./views/icons.ts";
@@ -233,6 +234,7 @@ function main(): void {
     mac,
   );
   mountPlace(byId(page, "place"), store, controller, mac);
+  mountDeleteLog(byId(page, "delete-log"), store);
   mountDriveReview(byId(page, "drive-review-root"), store, controller);
   mountWhatIs(byId(page, "whatis"), store, controller);
   const panelBody = page.querySelector<HTMLElement>(".panel-body");

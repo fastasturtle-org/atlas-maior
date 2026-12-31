@@ -18,6 +18,7 @@ const CHECKS = {
   "late-menu": "delayed file details do not override the next selection, Escape, Find or a second menu (mock only)",
   toprow: "the top row, the path line and the map keep their place while the pointer travels; no tooltip obscures the map",
   setreview: "two clients edit a review before deletion (mock only): refuse, refresh and wait for the owner",
+  deletelog: "deletion results and log warnings on desktop and phone (mock only)",
   exclusions: "excluded names, accessible review actions, counts and Undo at four widths (mock only)",
   setmap: "the maps of sheet II: no blank map, no box that moves, no band words that come and go on a switch; draw and hover times",
   scanframe: "the first scan in the map frame: nothing moves when the map comes, no part of the title block moves on a tick, no empty frame",
@@ -36,7 +37,7 @@ const CHECKS = {
   shots: "screenshots of the main states for review (not run by default)",
   styles: "computed styles of every element, to compare two builds with stylediff.mjs (not run by default)",
 };
-const DEFAULT = ["layout", "access", "expiry", "blink", "paneljump", "hovertab", "nav", "late-menu", "toprow", "setmap", "setreview", "exclusions", "scanframe", "livemap", "preview", "zoom", "climb", "named", "matches", "keys", "hosts", "home", "drive-marks", "drive-review"];
+const DEFAULT = ["layout", "access", "expiry", "blink", "paneljump", "hovertab", "nav", "late-menu", "toprow", "setmap", "setreview", "deletelog", "exclusions", "scanframe", "livemap", "preview", "zoom", "climb", "named", "matches", "keys", "hosts", "home", "drive-marks", "drive-review"];
 
 const args = process.argv.slice(2);
 const option = (name) => {

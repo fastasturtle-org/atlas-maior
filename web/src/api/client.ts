@@ -356,6 +356,7 @@ export class ApiClient {
       causes: toCauses(p.causes),
       messages: [...p.messages],
       problem: p.problem,
+      logError: p.log_error ?? null,
       result: p.result && { scanId: p.result.scan_id, parentId: p.result.parent_id },
       rescan: p.rescan,
       elapsedMs: p.elapsed_ms,
@@ -579,6 +580,7 @@ interface WireDeleteProgress {
   causes?: WireCauses | null;
   messages: string[];
   problem: string | null;
+  log_error?: string | null;
   result: { scan_id: number; parent_id: number } | null;
   rescan: boolean;
   elapsed_ms: number;
