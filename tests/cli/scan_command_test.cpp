@@ -193,11 +193,13 @@ TEST_CASE("file mode lists the largest files") {
   CHECK(small < json.find("\"error_count\""));
 }
 
-TEST_CASE("scan uses one spelling of the root in the summary and the file list", "[posix]") {
+TEST_CASE("scan uses one spelling of the root in the summary and the file list") {
   const test::TempDir t;
   const std::string root = (t.path() / "data").generic_string();
   test::write_file(t.path() / "data/file", 123);
-  const std::string input = t.path().generic_string() + "//data";
+  const std::string input = fs::path::preferred_separator == '/'
+                                ? t.path().generic_string() + "//data"
+                                : (t.path() / "data").string();
   for (const std::string_view flag : {"--json", ""}) {
     const auto run =
         test::run_command(std::format("{} scan {} --files 1 {}", test::quoted(MAIOR_BINARY),

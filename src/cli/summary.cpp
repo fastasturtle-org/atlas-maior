@@ -38,7 +38,7 @@ CpuUsage CpuUsage::between(const os::Usage& before, const os::Usage& after) {
 Summary make_summary(const ScanResult& result, std::string_view path, double elapsed_ms,
                      std::optional<std::size_t> files) {
   Summary summary{
-      .path = std::string(path),
+      .path = std::filesystem::path(path).generic_string(),
       .elapsed_ms = elapsed_ms,
       .shared_clones = result.shared_clones,
       .root = result.root().total,
