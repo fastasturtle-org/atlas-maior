@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <filesystem>
 #include <format>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -97,7 +99,7 @@ TEST_CASE("the file keeps the sets of 50 roots") {
 }
 
 TEST_CASE("simultaneous set writers in two processes preserve both roots or reject a stale edit",
-          "[threads]") {
+          "[threads][mark-lock]") {
   const test::TempDir t;
   const auto file = t.path() / "delete-set.json";
   std::array<std::string, 2> roots{"/r", "/s"};
@@ -126,7 +128,58 @@ TEST_CASE("simultaneous set writers in two processes preserve both roots or reje
   }
 }
 
-TEST_CASE("a process exits with the set file lock and an incomplete replacement") {
+TEST_CASE("a waiting edit checks the generation published by the other writer",
+          "[threads][mark-lock]") {
+  using namespace std::chrono_literals;
+  const test::TempDir temp;
+  const auto file = temp.path() / "delete-set.json";
+  const auto other = temp.path() / "next.json";
+  const auto newer = save_delete_set(other, "/r", kSet).value();
+  const auto bytes = test::read_text(other);
+  auto blocked = lock_state_file(file).value();
+  auto waiting = std::async(std::launch::async, [&] {
+    return save_delete_set(file, "/r", {{.path = "/r/local"}});
+  });
+  const auto pending = waiting.wait_for(50ms);
+  const auto published = write_state_file(file, bytes);
+  blocked = Fd{};
+  const auto result = waiting.get();
+  REQUIRE(published);
+  CHECK(pending == std::future_status::timeout);
+  REQUIRE_FALSE(result);
+  CHECK(result.error().error == api::DeleteError::stale_revision);
+  CHECK(load_delete_set(file, "/r").value() == newer);
+  REQUIRE(save_delete_set(file, "/r", {{.path = "/r/local"}}, newer));
+}
+
+TEST_CASE("a stalled file writer cannot hold a reservation indefinitely", "[threads][mark-lock]") {
+  using namespace std::chrono_literals;
+  const test::TempDir temp;
+  const auto file = temp.path() / "delete-set.json";
+  const auto before = save_delete_set(file, "/r", kSet).value();
+  auto blocked = lock_state_file(file).value();
+  auto pending = std::async(std::launch::async, [&] {
+    return reserve_delete_set(file, "/r", before);
+  });
+  const auto status = pending.wait_for(3s);
+  blocked = Fd{};
+  const auto reservation = pending.get();
+  CHECK(status == std::future_status::ready);
+  REQUIRE_FALSE(reservation);
+  CHECK(reservation.error().error == api::DeleteError::set_unavailable);
+  CHECK(load_delete_set(file, "/r").value() == before);
+
+  // Another window saved the same members. Even this generation change matters on retry.
+  const auto newer = save_delete_set(file, "/r", kSet, before).value();
+  REQUIRE(newer.generation > before.generation);
+  const auto stale = save_delete_set(file, "/r", {}, before);
+  REQUIRE_FALSE(stale);
+  CHECK(stale.error().error == api::DeleteError::stale_revision);
+  CHECK(load_delete_set(file, "/r").value() == newer);
+  REQUIRE(reserve_delete_set(file, "/r", newer));
+}
+
+TEST_CASE("a process exits with the set file lock and an incomplete replacement", "[mark-lock]") {
   const test::TempDir t;
   const auto file = t.path() / "delete-set.json";
   REQUIRE(save_delete_set(file, "/r", kSet));

@@ -1,6 +1,7 @@
 #include "server/set_file.h"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 
 #include "scan/os.h"
@@ -159,7 +160,9 @@ std::unexpected<api::DeleteRefusal> stale() {
 }
 
 std::expected<Fd, api::DeleteRefusal> lock_file(const fs::path& file) {
-  auto lock = lock_state_file(file);
+  // An edit pins the scan here. Allow short writes by other windows to finish, but
+  // release the scan if the writer stalls. A retry must check the saved generation again.
+  auto lock = lock_state_file(file, std::chrono::steady_clock::now() + std::chrono::seconds(1));
   if (!lock) return unavailable();
   return std::move(*lock);
 }

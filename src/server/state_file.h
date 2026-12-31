@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <expected>
 #include <filesystem>
 #include <optional>
@@ -26,7 +27,10 @@ namespace maior::server {
 [[nodiscard]] std::expected<void, std::string> make_private_dirs(const std::filesystem::path& dir);
 
 // Hold the sibling lock from before reading the current contents until after replacement.
-[[nodiscard]] std::expected<Fd, std::string> lock_state_file(const std::filesystem::path& file);
+// The optional deadline limits how long to wait for another writer to release the lock.
+[[nodiscard]] std::expected<Fd, std::string> lock_state_file(
+    const std::filesystem::path& file,
+    std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt);
 
 // The directory with make_private_dirs, then the text in a new 0600 file renamed over the path.
 [[nodiscard]] std::expected<void, std::string> write_state_file(const std::filesystem::path& file,

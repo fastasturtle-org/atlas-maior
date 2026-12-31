@@ -345,6 +345,19 @@ TEST_CASE("an agent cannot rebase a stale scan or overwrite another window's edi
   CHECK(service.delete_set(false)->members.size() == 1);
 }
 
+void await_publication(Service& service, const auto& writer, Fd& blocked) {
+  using namespace std::chrono_literals;
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (!MarkCommitTest::publishing(service)) {
+    if (std::chrono::steady_clock::now() >= deadline ||
+        writer.wait_for(0s) == std::future_status::ready) {
+      blocked = Fd{};
+      FAIL("the edit did not reach publication");
+    }
+    std::this_thread::yield();
+  }
+}
+
 TEST_CASE("status stays responsive during a slow review write and a rescan waits",
           "[publication]") {
   using namespace std::chrono_literals;
@@ -388,15 +401,7 @@ TEST_CASE("status stays responsive during a slow review write and a rescan waits
   auto writer = std::async(std::launch::async, [&] {
     return operation == "agent" ? agent_review(service, batch) : api.handle(request).body;
   });
-  const auto deadline = std::chrono::steady_clock::now() + 5s;
-  while (!MarkCommitTest::publishing(service)) {
-    if (std::chrono::steady_clock::now() >= deadline ||
-        writer.wait_for(0s) == std::future_status::ready) {
-      blocked = Fd{};
-      FAIL("the edit did not reach publication");
-    }
-    std::this_thread::yield();
-  }
+  await_publication(service, writer, blocked);
   std::promise<void> entered;
   auto starting = entered.get_future();
   auto rescan = std::async(std::launch::async, [&] {
@@ -444,6 +449,50 @@ TEST_CASE("status stays responsive during a slow review write and a rescan waits
   CHECK(after.kept == kept);
   CHECK(env.confirm->asked().empty());
   CHECK(env.confirm->asked_sets().empty());
+}
+
+TEST_CASE("a stuck review writer cannot hold a rescan or consume Undo", "[publication][mark-lock]") {
+  using namespace std::chrono_literals;
+  Env env;
+  const auto file = default_delete_set_file().value();
+  REQUIRE(save_delete_set(file, env.root.generic_string(),
+                          {{.path = env.path("cache"), .kind = removal::MarkKind::folder}}));
+  auto& service = env.start();
+  REQUIRE(service.keep_in_set(env.scan(), env.node("cache/a/keep"), env.revision()));
+  const auto before = service.delete_set(false).value();
+  const auto bytes = test::read_text(file);
+  const auto kept = before.members.at(0).kept.at(0).entry;
+  const api::Api api(service, {.token = "test", .port = 4321}, {});
+  const api::Request request{.method = "POST",
+                             .path = "/api/v1/set/unkeep",
+                             .params = {{"revision", std::to_string(before.revision)},
+                                        {"entry", std::to_string(kept)}},
+                             .host = "localhost:4321",
+                             .token = "test"};
+  auto blocked = lock_state_file(file).value();
+  auto writer = std::async(std::launch::async, [&] { return api.handle(request); });
+  await_publication(service, writer, blocked);
+  auto rescan = std::async(std::launch::async, [&] { return service.start_rescan(); });
+  const auto limit = std::chrono::steady_clock::now() + 3s;
+  const auto wrote = writer.wait_until(limit);
+  const auto scanned = rescan.wait_until(limit);
+  // Release even on regression, before joining either future.
+  blocked = Fd{};
+  const auto result = writer.get();
+  const auto started = rescan.get();
+  service.wait_until_idle();
+  CHECK(wrote == std::future_status::ready);
+  CHECK(scanned == std::future_status::ready);
+  REQUIRE(result.status == 503);
+  CHECK(test::error_code(result) == "set_unavailable");
+  CHECK(started == api::RescanStart::started);
+  CHECK(env.scan() != before.scan_id);
+  CHECK(test::read_text(file) == bytes);
+  const auto after = service.delete_set(false).value();
+  CHECK(after.revision == before.revision);
+  CHECK(after.kept == 1);
+  REQUIRE(service.undo_set(before.revision));
+  CHECK(service.delete_set(false)->kept == 0);
 }
 
 TEST_CASE("a failed review write leaves the previous Undo and releases the scan", "[publication]") {
