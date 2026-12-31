@@ -1,6 +1,7 @@
 import type { MemberProgress, SetDeleteProgress } from "../api/set.ts";
 import { canReview, Kind, type ErrorCounts, type NodeInfo, type ScanStatus } from "../api/types.ts";
 import { scannerSystem } from "../model/platform.ts";
+import { belowRoot } from "../model/rules.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { capital, moveWords, placeState, setMove, stateWords, type PlaceState, type SetMove, type SetSign } from "../model/setstate.ts";
@@ -8,12 +9,9 @@ import { removalPending, type AppState, type SetDeletion } from "../state/app-st
 import { confirmText } from "../model/hosts.ts";
 import { shownPlace } from "./placemodel.ts";
 
-export const REVIEW_ONLY_TEXT = "Review only. File deletion is off for this session.";
-export const PAUSED_MARKS_TEXT = "Review or unmark paused items before deleting.";
-export const DELETE_OFF_TEXT = "Delete is off. Start the server with --allow-delete to mark and delete.";
-
 export function reviewUnavailable(status: ScanStatus | null): string {
-  return status?.remote ? "View only. Marking and deletion are off for this host." : DELETE_OFF_TEXT;
+  return status?.remote ? "View only. Marking and deletion are off for this host." :
+    "Delete is off. Start the server with --allow-delete to mark and delete.";
 }
 
 /** The one notice of every try to change the marks while a delete runs. */
@@ -22,13 +20,6 @@ export const WAIT_TEXT = "Wait for the delete to finish to mark items.";
 export const WAIT_DELETE_TEXT = "Wait for the delete to finish.";
 /** The second column of a command that waits for a running delete. */
 export const AFTER_DELETE = "after the delete";
-export const EMPTY_SET_TEXT = "Nothing is marked to delete. Press M on a file or folder, or Shift-click it on the map.";
-
-/** A place this large, or with this many files, gets a warning in the review. */
-export const LARGE_BYTES = 10e9;
-export const MANY_FILES = 100_000;
-
-export type { SetSign };
 
 /** Nodes have a reason. A refused mark can include the server's full sentence. */
 export function markReason(message: string): string {
@@ -45,7 +36,7 @@ export function markRefusal(path: string, reason: string): string {
 }
 
 /** The toggle "In the delete set" of the place block. */
-export interface SetToggle {
+interface SetToggle {
   /** The place may be marked, or is marked already. */
   show: boolean;
   sign: SetSign;
@@ -61,7 +52,7 @@ export interface SetToggle {
 }
 
 /** The state of a node in the delete set, from its path. */
-export function nodeState(state: AppState, info: NodeInfo | null): PlaceState {
+function nodeState(state: AppState, info: NodeInfo | null): PlaceState {
   return placeState(canReview(state.status) ? state.deleteSet : null, info?.path ?? "");
 }
 
@@ -99,16 +90,9 @@ export interface ReviewPhase {
   text: string;
 }
 
-/** The server already supplies the affected name, reason and next action. */
-export function changeWarning(reason: string): string {
-  const text = safeText(reason).trimEnd();
-  return /[.!?]$/.test(text) ? text : text + ".";
-}
-
 /** Below the scan root, as the rows of the review name places. */
-function belowRoot(path: string, root: string): string {
-  const prefix = root.endsWith("/") ? root : `${root}/`;
-  return safeText(root && path.startsWith(prefix) ? path.slice(prefix.length) : path);
+function displayPath(path: string, root: string): string {
+  return safeText(root ? belowRoot(path, root) : path);
 }
 
 export function reviewPhase(d: SetDeletion, root = "", host: string | null = null): ReviewPhase {
@@ -130,7 +114,7 @@ export function reviewPhase(d: SetDeletion, root = "", host: string | null = nul
         `Deleting item ${Math.min(done + 1, p.total.places)} of ${p.total.places}: ` +
           `${formatCount(p.removed.files)} of ${plural(p.total.files, "file", "files")}, ` +
           `${formatFigure(p.removed.bytes)} of ${formatFigure(p.total.bytes)}` +
-          (now ? ` · now ${belowRoot(now, root)}` : ""),
+          (now ? ` · now ${displayPath(now, root)}` : ""),
       );
     }
     case "cancelled":
@@ -164,7 +148,7 @@ export function causeLine(c: ErrorCause, sampled: number, errors: number, only: 
 }
 
 /** One cause of the errors of a delete, in plain words, from the messages of the server. */
-export interface ErrorCause {
+interface ErrorCause {
   /** "read-only folders or files" */
   words: string;
   /** The words of the system, as in the messages: "Permission denied". */
@@ -243,7 +227,7 @@ export function errorCauses(messages: readonly string[], root = ""): ErrorCause[
       by.set(key, c);
     }
     c.count++;
-    if (path && c.examples.length < 3) c.examples.push(belowRoot(path, root));
+    if (path && c.examples.length < 3) c.examples.push(displayPath(path, root));
   }
   return [...by.values()].sort((a, b) => b.count - a.count);
 }

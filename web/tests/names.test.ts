@@ -26,7 +26,8 @@ import { emptyModel } from "../src/views/mapview.ts";
 import { mountLocator } from "../src/views/locator.ts";
 import { deleteLine } from "../src/views/placemodel.ts";
 import { titleBlockModel } from "../src/views/titleblock.ts";
-import { mountSetList, setListModel } from "../src/views/setlist.ts";
+import { mountSetList } from "../src/views/setlist.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
 import { tooltipModel } from "../src/views/tooltip.ts";
 import { sampleLayout } from "./helpers.ts";
 

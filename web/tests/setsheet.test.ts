@@ -10,8 +10,7 @@ import { canDeleteSet, initialState, type AppState } from "../src/state/app-stat
 import { createStore } from "../src/state/store.ts";
 import { bytesPerPixel, hiddenPlacesNote } from "../src/views/legend.ts";
 import { highlightFor } from "../src/views/mapview.ts";
-import { setListModel, setSheetNote } from "../src/views/setlist.ts";
-import { DELETE_OFF_TEXT, EMPTY_SET_TEXT } from "../src/views/setmodel.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
 import { gridCell, mapReference, NO_REFERENCE, sheetGrid } from "../src/views/sheetframe.ts";
 import { makeServer, sampleLayout } from "./helpers.ts";
 
@@ -388,10 +387,11 @@ describe("model of sheet II", () => {
   it("says why sheet II has no place, in the column of the list", () => {
     const base = { ...initialState("light"), phase: "ready" as const, sheet: "set" as const };
     const status = (deleteEnabled: boolean, places: number) => ({ deleteEnabled, set: deleteEnabled ? { revision: 1, places } : null }) as AppState["status"];
-    expect(setSheetNote({ ...base, status: status(false, 0) })).toBe(DELETE_OFF_TEXT);
-    expect(setSheetNote({ ...base, status: status(true, 0) })).toBe(EMPTY_SET_TEXT);
-    expect(setSheetNote({ ...base, status: status(true, 3) })).toBeNull();
-    expect(setSheetNote({ ...base, sheet: "disk", status: status(true, 0) })).toBeNull();
+    const note = (state: AppState) => setListModel(state, "place").note;
+    expect(note({ ...base, status: status(false, 0) })).toBe("Delete is off. Start the server with --allow-delete to mark and delete.");
+    expect(note({ ...base, status: status(true, 0) })).toBe("Nothing is marked to delete. Press M on a file or folder, or Shift-click it on the map.");
+    expect(note({ ...base, status: status(true, 3) })).toBeNull();
+    expect(note({ ...base, sheet: "disk", status: status(true, 0) })).toBeNull();
   });
 
   it("counts the places too small to draw under the map of only the set", () => {

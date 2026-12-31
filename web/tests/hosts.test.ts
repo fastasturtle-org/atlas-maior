@@ -15,7 +15,7 @@ import { runAction } from "../src/views/keys.ts";
 import { moreItems } from "../src/views/menu.ts";
 import { deleteLine } from "../src/views/placemodel.ts";
 import { reviewPhase } from "../src/views/setmodel.ts";
-import { setSheetNote } from "../src/views/setlist.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
 import { toolbarModel } from "../src/views/toolbar.ts";
 import { manualClock, ROOT, TOKEN } from "./helpers.ts";
 
@@ -317,7 +317,7 @@ describe("the page of a host tree", () => {
     t.clock.advance(500);
     await vi.advanceTimersByTimeAsync(DEFAULT_TIMING.pollWaitingMs);
     expect(t.store.get().status).toMatchObject({ deleteEnabled: false, reviewEnabled: false });
-    expect(setSheetNote({ ...t.store.get(), sheet: "set" })).toContain("View only");
+    expect(setListModel({ ...t.store.get(), sheet: "set" }, "place").note).toContain("View only");
     expect(t.urls.some((url) => url.includes("/set"))).toBe(false);
     t.controller.stop();
   });

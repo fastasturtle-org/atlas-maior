@@ -8,7 +8,8 @@ import { setIds } from "../src/model/setmarks.ts";
 import { placeState } from "../src/model/setstate.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
-import { mountSetList, setListModel } from "../src/views/setlist.ts";
+import { mountSetList } from "../src/views/setlist.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
 import { holderSlot, NO_REFERENCE } from "../src/views/sheetframe.ts";
 import { sampleLayout } from "./helpers.ts";
 

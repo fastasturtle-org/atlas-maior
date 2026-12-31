@@ -15,7 +15,7 @@ import { mountDriveReview } from "../src/views/drivereview.ts";
 import { bindKeys } from "../src/views/keys.ts";
 import { mountMenu } from "../src/views/menu.ts";
 import { mountPlace } from "../src/views/place.ts";
-import { setListModel } from "../src/views/setlist.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
 import { markRefusal, WAIT_TEXT } from "../src/views/setmodel.ts";
 import { TOKEN } from "./helpers.ts";
 

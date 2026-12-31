@@ -11,7 +11,7 @@ import type { ChainRow } from "../src/model/chain.ts";
 import { commandList } from "../src/views/commands.ts";
 import { diskModel, diskSplit } from "../src/views/placemodel.ts";
 import { runAction } from "../src/views/keys.ts";
-import { setListModel } from "../src/views/setlist.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
 import { causeLine, errorCauses, reviewPhase, setTarget, setToggleModel, WAIT_TEXT } from "../src/views/setmodel.ts";
 import { sampleLayout } from "./helpers.ts";
 
