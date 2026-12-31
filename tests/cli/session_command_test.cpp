@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "cli/review_command.h"
 #include "cli/session.h"
 #include "scan/os.h"
 #include "support/files.h"
@@ -110,6 +111,54 @@ struct Helper {
     return name;
   }
 };
+
+TEST_CASE("set add accepts 1000 paths and rejects 1001 before session lookup",
+          "[proposal-limits]") {
+  const Fixture f;
+  std::vector<std::string> args{"set", "add", "--json", "--"};
+  args.insert(args.end(), 1000, "x");
+  const auto accepted = command(args, 3);
+  CHECK(JsonFields(&accepted).text("error") == "no_session");
+  args.emplace_back("y");
+  const auto rejected = command(args, 2);
+  CHECK(JsonFields(&rejected).text("error") == "usage");
+}
+
+TEST_CASE("the CLI limits set add JSON before adding the session prefix", "[proposal-limits]") {
+  const Fixture f;
+  const Session session{.tree = session_tree(f.root),
+                        .root = f.root,
+                        .state = "ready",
+                        .scan = 7,
+                        .revision = 5,
+                        .review = true,
+                        .pid = os::process_id(),
+                        .started = os::local_start_time(),
+                        .instance = std::string(32, 'a')};
+  auto port = os::bind_local(session_space(), session.tree);
+  REQUIRE(port);
+  std::vector<std::size_t> received;
+  {
+    std::jthread listener([&](std::stop_token stop) {
+      os::listen_local(*port, stop, [&](std::string_view request) {
+        if (request.ends_with(R"({"op":"set.list"})"))
+          return std::string(R"({"scan_id":7,"revision":5})");
+        received.push_back(request.size());
+        return std::string(R"({"scan_id":7,"revision":6,"results":[]})");
+      });
+    });
+    constexpr std::string_view empty = R"({"op":"set.add","scan_id":7,"revision":5,"paths":[""]})";
+    std::vector<std::string> paths{session.root + "/"};
+    paths.front().resize(1'000'000 - empty.size(), 'x');
+    REQUIRE(review_command(session, paths, true));
+    paths.front() += 'y';
+    const auto rejected = review_command(session, paths, true);
+    REQUIRE_FALSE(rejected);
+    CHECK(rejected.error().error == "bad_request");
+  }
+  os::close_local(*port);
+  CHECK(received == std::vector<std::size_t>{1'000'000 + 32 + 1});
+}
 
 TEST_CASE("session status never scans and command errors are one JSON object") {
   const Fixture f;

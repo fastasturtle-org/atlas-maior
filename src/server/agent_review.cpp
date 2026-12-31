@@ -9,15 +9,13 @@
 #include "api/json_body.h"
 #include "query/node.h"
 #include "removal/target.h"
+#include "scan/session_io.h"
 #include "server/service.h"
 #include "util/json_value.h"
 #include "util/path_root.h"
 
 namespace maior::server {
 namespace {
-
-constexpr std::size_t kMaxPaths = 1000;
-constexpr std::size_t kMaxRequest = 1024 * 1024;
 
 std::string problem(std::string_view code, std::string_view message, std::string_view path = {}) {
   JsonWriter writer(api::kCompact);
@@ -172,7 +170,8 @@ std::string agent_review(Service& service, std::string_view request) {
   const auto invalid = [] {
     return problem("bad_request", "Expected set.list or a set.add batch.");
   };
-  if (request.size() > kMaxRequest) return invalid();
+  // Keep the parser independently bounded even when called without the local transport.
+  if (request.size() > os::kMaxLocalRequest) return invalid();
   const auto data = parse_json(request);
   if (!data || !data->object()) return invalid();
   JsonFields fields(&*data);
@@ -199,7 +198,7 @@ std::string agent_review(Service& service, std::string_view request) {
   const auto revision = fields.count("revision");
   const auto* paths = fields.get("paths");
   if (!fields.ok() || !paths->array() || paths->array()->empty() ||
-      paths->array()->size() > kMaxPaths)
+      paths->array()->size() > kMaxProposalPaths)
     return invalid();
 
   auto draft = service.begin_marks(revision, Service::MarkTarget{scan_id, tree::kRoot});

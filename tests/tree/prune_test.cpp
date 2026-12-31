@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "support/sample_tree.h"
@@ -182,6 +183,49 @@ TEST_CASE("a cut with a kept file keeps the folder and the file") {
   CHECK(after.dirs(new_a) == 0);
   CHECK(after.files(kRoot) == 2);
   check_same(after, rebuilt_without_parts(tree, cuts));
+}
+
+TEST_CASE("kept nodes retain the first occurrence of each outermost descendant", "[kept]") {
+  TreeBuilder builder("/r");
+  const auto folder = builder.add_dir(kRoot, "folder");
+  const auto nested = builder.add_dir(folder, "nested");
+  builder.add_file(nested, "child", 100, 100);
+  builder.add_file(folder, "sibling", 40, 40);
+  builder.add_file(folder, "remove", 20, 20);
+  builder.add_file(kRoot, "outside", 10, 10);
+  const Tree tree = std::move(builder).build();
+  const auto node = find_child(tree, kRoot, "folder");
+  const auto parent = find_child(tree, node, "nested");
+  const auto child = find_child(tree, parent, "child");
+  const auto sibling = find_child(tree, node, "sibling");
+  const auto outside = find_child(tree, kRoot, "outside");
+  std::vector<NodeRef> kept{node, kRoot, kNoNode, NodeRef(999), outside};
+  SECTION("child first") {
+    kept.insert(kept.end(), {child, sibling, child, parent, sibling, parent});
+    normalize_kept(tree, node, kept);
+    CHECK(kept == std::vector<NodeRef>{sibling, parent});
+  }
+  SECTION("parent first") {
+    kept.insert(kept.end(), {parent, child, parent, sibling, child, sibling});
+    normalize_kept(tree, node, kept);
+    CHECK(kept == std::vector<NodeRef>{parent, sibling});
+  }
+  CHECK(removed_by(tree, {.node = node, .kept = kept}).allocated == 20);
+}
+
+TEST_CASE("thousands of kept siblings stay in request order", "[kept]") {
+  TreeBuilder builder("/r");
+  const auto folder = builder.add_dir(kRoot, "folder");
+  for (int i = 0; i < 10'000; ++i) builder.add_file(folder, std::to_string(i), 1, 1);
+  const Tree tree = std::move(builder).build();
+  const auto node = find_child(tree, kRoot, "folder");
+  std::vector<NodeRef> expected;
+  for (const auto child : tree.children(node)) expected.push_back(child);
+  std::ranges::reverse(expected);
+  auto kept = expected;
+  kept.insert(kept.end(), expected.begin(), expected.end());
+  normalize_kept(tree, node, kept);
+  CHECK(kept == expected);
 }
 
 TEST_CASE("random trees without several parts equal trees built without them") {

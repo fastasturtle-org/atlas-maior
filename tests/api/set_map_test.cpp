@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "api/api.h"
+#include "api/set_parts.h"
 #include "rules/rule_trees.h"
 #include "support/json_body.h"
 #include "util/json_value.h"
@@ -226,6 +227,29 @@ TEST_CASE("kept items can change the order of the blocks") {
   CHECK(first("t/b") < first("t/a"));
   CHECK(value_of(body, env.at("t/a")) == 40);
   CHECK(value_of(body, env.at("t")) == 90);
+}
+
+TEST_CASE("the map normalizes exclusions after resolving them in the displayed scan", "[kept]") {
+  Env env({"m/inner/f=100", "m/sibling=40", "m/remove=20", "outside=10"});
+  env.backend.add("m", {"m/inner/f", "m/sibling", "outside", "m", "m/inner", "m/sibling"});
+  auto& member = env.backend.set.members.front();
+  member.dir = true;
+  SECTION("current ids take precedence over a stale path") {
+    member.kept.push_back({.path = "/r/m/remove", .node = NodeRef(999)});
+  }
+  SECTION("an older view must resolve paths and ignore stale ids") {
+    env.backend.set.scan_id = 3;
+    member.node = env.at("outside");
+    for (auto& item : member.kept) item.node = env.at("m/remove");
+    member.kept.push_back({.path = "/r/m/gone", .node = env.at("m/remove")});
+  }
+  const auto cuts = set_cuts(env.backend.set, *env.backend.scan);
+  REQUIRE(cuts.size() == 1);
+  CHECK(cuts.front().node == env.at("m"));
+  CHECK(cuts.front().kept == std::vector<NodeRef>{env.at("m/sibling"), env.at("m/inner")});
+  const auto body = json(env.map({{"set", "1"}}));
+  CHECK(value_of(body, tree::kRoot) == 20);
+  CHECK(rect_ids(body).contains(env.at("m/remove").value()));
 }
 
 TEST_CASE("a view of an older scan: the paths are looked up in this tree") {

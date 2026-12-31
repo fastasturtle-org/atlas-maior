@@ -12,6 +12,7 @@
 #include "cli/review_command.h"
 #include "cli/session.h"
 #include "removal/dialog.h"
+#include "server/agent_review.h"
 #include "ssh/checks.h"
 #include "util/arg_reader.h"
 #include "util/json.h"
@@ -104,8 +105,9 @@ SessionResult<Options> parse(std::span<const std::string_view> args) {
   if (options.command == "status" && !options.paths.empty()) return usage("Status takes no paths.");
   if (options.command == "set.list" && !options.paths.empty())
     return usage("Set list takes no paths.");
-  if (options.command == "set.add" && (options.paths.empty() || options.paths.size() > 1000))
-    return usage("Set add takes between 1 and 1000 paths.");
+  if (options.command == "set.add" &&
+      (options.paths.empty() || options.paths.size() > server::kMaxProposalPaths))
+    return usage(std::format("Set add takes between 1 and {} paths.", server::kMaxProposalPaths));
   return options;
 }
 

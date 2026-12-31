@@ -89,8 +89,9 @@ is false. Neither starts a server or a scan. Without `--tree`, a list needs
 exactly one live root. An add needs one root containing the whole batch.
 If two roots match, select one explicitly.
 
-The caller supplies 1 to 1,000 exact paths, up to 1 MB per request. Use
-`--` before names beginning with a dash. Relative paths start at the CLI
+The caller supplies 1 to 1,000 exact paths. The CLI limits the encoded JSON
+request to 1 MB (1,000,000 bytes), before the local session adds its header.
+Use `--` before names beginning with a dash. Relative paths start at the CLI
 working directory. Use the spelling of the current scan. A parent component
 (`..`) is refused. Links are never expanded into the target of a proposal.
 An invalid item rejects the entire batch.

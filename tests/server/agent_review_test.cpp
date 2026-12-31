@@ -205,6 +205,23 @@ TEST_CASE("even an authorized agent cannot dispatch another operation or change 
   CHECK(listing.find("token") == nullptr);
 }
 
+TEST_CASE("the proposal parser enforces both batch size limits", "[proposal-limits]") {
+  Env env;
+  env.start();
+  // An old scan distinguishes a well-formed request from a parsing error without editing marks.
+  const auto stale = env.scan() + 1;
+  const auto revision = env.revision();
+  std::vector<std::string> paths(1000, env.path("build"));
+  auto request = env.proposal(paths, revision, stale);
+  request.resize(1024 * 1024, ' ');
+  CHECK(code(env.send(request)) == "stale_scan");
+  request += ' ';
+  CHECK(code(env.send(request)) == "bad_request");
+  paths.push_back(env.path("out"));
+  CHECK(code(env.propose(paths, revision, stale)) == "bad_request");
+  CHECK(env.revision() == revision);
+}
+
 TEST_CASE("local review is independent of delete and grants no delete endpoint") {
   Env env;
   Service& service = env.start();
