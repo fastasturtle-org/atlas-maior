@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <format>
-#include <thread>
 
 #include "api/json_body.h"
 #include "http/unix_client.h"
@@ -218,11 +217,9 @@ void SshSources::close_all() {
     closed_ = true;
     tunnels.swap(tunnels_);
   }
-  // Each may wait up to times.stop for its ssh: all at once.
-  std::vector<std::jthread> closing;
-  for (auto& entry : tunnels) {
-    closing.emplace_back([tunnel = entry.second] { tunnel->close(); });
-  }
+  // Shutdown must also work if no new thread can be created.
+  for (auto& entry : tunnels) entry.second->request_close();
+  for (auto& entry : tunnels) entry.second->close();
 }
 
 std::expected<void, api::SourceRefusal> SshSources::reconnect(std::string_view id) {

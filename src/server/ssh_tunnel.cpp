@@ -97,21 +97,28 @@ struct TunnelAttempt {
       relay.reset();
     }
     input.close();
-    {
+    if (waiter.joinable()) {
       std::unique_lock lock(mutex);
       const auto grace = now ? std::chrono::milliseconds::zero() : options.times.stop;
       ssh::stop_child(pid, grace, options.times.kill, [&](auto timeout) {
         return changed.wait_for(lock, timeout, [this] { return exited; });
       });
+      lock.unlock();
+      waiter.join();
+    } else {
+      // Starting a reader or the waiter failed after spawn. We still own this child.
+      ssh::stop_child(pid, std::chrono::milliseconds::zero(), options.times.kill,
+                      [&](auto timeout) { return os::child_exited(pid, timeout); });
+      (void)os::wait_child(pid);
     }
-    if (waiter.joinable()) waiter.join();
-    {
+    if (reader.joinable()) {
       // A process that ssh left behind may hold the output open.
       std::unique_lock lock(mutex);
       changed.wait_for(lock, options.times.kill, [this] { return output_done; });
+      lock.unlock();
+      reader_stop.request_stop();
+      reader.join();
     }
-    reader_stop.request_stop();
-    if (reader.joinable()) reader.join();
   }
 
   void wait() {
@@ -286,7 +293,20 @@ void Tunnel::start() {
     status_ = TunnelStatus{};
     endpoint_.reset();
   }
-  monitor_ = std::jthread([this](std::stop_token stop) { run(std::move(stop)); });
+  try {
+    monitor_ = std::jthread([this](std::stop_token stop) {
+      try {
+        run(stop);
+      } catch (...) {
+        // A failed worker or installer must not unwind through the monitor thread.
+        if (!stop.stop_requested())
+          set(TunnelState::failed, TunnelProblem::unreachable,
+              "The SSH session ended unexpectedly.");
+      }
+    });
+  } catch (const std::system_error&) {
+    set(TunnelState::failed, TunnelProblem::unreachable, "The SSH session could not start.");
+  }
 }
 
 TunnelStatus Tunnel::status() const {
@@ -302,9 +322,9 @@ std::optional<TunnelEndpoint> Tunnel::endpoint() const {
 
 bool Tunnel::reconnect() {
   const std::lock_guard control(control_);
+  if (closed_) return false;
   {
     const std::lock_guard lock(mutex_);
-    if (closed_) return false;
     if (waiting_) {
       retry_now_ = true;
       wake_.notify_all();
@@ -318,15 +338,17 @@ bool Tunnel::reconnect() {
   return true;
 }
 
-void Tunnel::close() {
+void Tunnel::request_close() {
   const std::lock_guard control(control_);
-  {
-    const std::lock_guard lock(mutex_);
-    if (closed_) return;
-    closed_ = true;
-  }
+  closed_ = true;
   monitor_.request_stop();
-  if (monitor_.joinable()) monitor_.join();
+}
+
+void Tunnel::close() {
+  request_close();
+  const std::lock_guard control(control_);
+  if (!monitor_.joinable()) return;
+  monitor_.join();
   {
     const std::lock_guard lock(mutex_);
     endpoint_.reset();
@@ -386,6 +408,7 @@ void Tunnel::set(TunnelState state, TunnelProblem problem, std::string_view deta
       break;
   }
   const std::lock_guard lock(mutex_);
+  if (state == TunnelState::failed) endpoint_.reset();
   status_ = std::move(next);
 }
 

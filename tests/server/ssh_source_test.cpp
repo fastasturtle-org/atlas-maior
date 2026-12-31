@@ -12,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -494,6 +495,23 @@ TEST_CASE("a missing Linux helper is installed before retrying the original conn
   const std::string id = local.open("kind=ssh&host=box&path=/example");
   REQUIRE(local.reaches(id, "ready"));
   CHECK(installs == 1);
+}
+
+TEST_CASE("an SSH setup exception ends that connection and leaves the server usable", "[posix]") {
+  const Host host;
+  std::atomic<int> calls = 0;
+  SshSourceOptions ssh;
+  ssh.install = [&](const auto&, const auto&, std::stop_token) -> std::expected<void, std::string> {
+    ++calls;
+    throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again),
+                            "private detail");
+  };
+  Local local(std::move(ssh));
+  const std::string id = local.open("kind=ssh&host=box");
+  REQUIRE(local.reaches(id, "failed"));
+  CHECK(calls == 1);
+  CHECK_FALSE(local.remote(id).find("message")->string()->contains("private detail"));
+  CHECK(local.get("/api/v1/status")->status == 200);
 }
 
 TEST_CASE("the problems of a host before its server runs", "[posix]") {

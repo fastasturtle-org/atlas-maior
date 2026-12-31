@@ -10,6 +10,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <thread>
 
 #include "scan/os.h"
@@ -261,6 +262,54 @@ TEST_CASE("closing a host during setup stops the installer and does not reconnec
   REQUIRE(sources.close(id));
   CHECK(cancelled);
   CHECK_FALSE(sources.remote(id));
+}
+
+TEST_CASE("stopping all hosts signals every monitor before waiting for any of them") {
+  Fixture fixture;
+  std::atomic<int> waiting = 0;
+  std::atomic<int> stopped = 0;
+  std::atomic<bool> timed_out = false;
+  fixture.options.install = [&](const auto&, const auto&,
+                                std::stop_token stop) -> std::expected<void, std::string> {
+    ++waiting;
+    if (!test::wait_until([&] { return stop.stop_requested(); }, 4s)) timed_out = true;
+    ++stopped;
+    if (!test::wait_until([&] { return stopped == 2; }, 2s)) timed_out = true;
+    return std::unexpected("Stopped");
+  };
+  SshSources sources(fixture.options);
+  REQUIRE(sources.open("missing", "/one"));
+  REQUIRE(sources.open("version", "/two"));
+  REQUIRE(test::wait_until([&] { return waiting == 2; }, 3s));
+  sources.close_all();
+  CHECK(stopped == 2);
+  CHECK_FALSE(timed_out);
+  CHECK(sources.list().empty());
+  CHECK_FALSE(sources.open("fresh", "/three"));
+  sources.close_all();
+}
+
+TEST_CASE("an SSH monitor failure unwinds the open pipes, then allows a manual reconnect") {
+  Fixture fixture;
+  std::atomic<bool> fail = true;
+  fixture.options.log = [&](std::string_view message) {
+    if (message.ends_with(": connected") && fail.exchange(false))
+      throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again),
+                              "private detail");
+  };
+  SshSources sources(fixture.options);
+  const auto opened = sources.open("sample", "/remote");
+  REQUIRE(opened);
+  const auto& id = opened->id;
+  REQUIRE(test::wait_until([&] { return sources.remote(id)->state == "failed"; }, 3s));
+  const auto pid = fixture.pid("sample/pid");
+  CHECK_FALSE(sources.remote(id)->message.value_or("").contains("private detail"));
+  REQUIRE(test::wait_until([&] { return !os::process_alive(pid); }, 2s));
+  CHECK(sources.pass(id, "node", {.method = "GET"}).status == 502);
+  REQUIRE(sources.reconnect(id));
+  REQUIRE(test::wait_until([&] { return sources.remote(id)->state == "ready"; }, 3s));
+  CHECK(sources.pass(id, "status", {.method = "GET"}).status == 200);
+  REQUIRE(sources.close(id));
 }
 
 TEST_CASE("missing Windows OpenSSH Client is distinct from a missing host helper") {

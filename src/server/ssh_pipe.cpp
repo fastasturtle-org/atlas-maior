@@ -273,17 +273,27 @@ TunnelEnd Tunnel::connect_stream(std::stop_token stop) {
 
   const auto connection = std::make_shared<Connection>(options_.allow_delete);
   const std::stop_callback stopped(stop, [&] { connection->close(); });
-  std::jthread writer(
-      [&, input = std::move(child->input)]() mutable { connection->write(std::move(input)); });
-  std::jthread reader(
-      [&](std::stop_token ending) { connection->read(child->output, ending, options_); });
   std::promise<TunnelProblem> diagnostic;
   auto result = diagnostic.get_future();
-  std::jthread errors([&](std::stop_token ending) {
+  std::jthread writer, reader, errors, waiter;
+  // Partial construction must wake the writer and release blocked pipe I/O before joining.
+  struct Shutdown {
+    Connection& connection;
+    Fd& job;
+    ~Shutdown() {
+      connection.close();
+      job = Fd{};
+    }
+  } shutdown{*connection, child->job};
+  writer = std::jthread(
+      [&, input = std::move(child->input)]() mutable { connection->write(std::move(input)); });
+  reader = std::jthread(
+      [&](std::stop_token ending) { connection->read(child->output, ending, options_); });
+  errors = std::jthread([&](std::stop_token ending) {
     diagnostic.set_value(diagnostics(child->diagnostics, ending));
   });
   // A proxy can keep pipes open after the SSH process has exited.
-  std::jthread waiter([&](std::stop_token ending) {
+  waiter = std::jthread([&](std::stop_token ending) {
     while (!ending.stop_requested()) {
       if (os::ssh_exit(child->process, 25ms)) {
         connection->close();

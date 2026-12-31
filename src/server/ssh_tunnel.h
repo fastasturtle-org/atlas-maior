@@ -117,6 +117,8 @@ class Tunnel {
   // Starts again after a failure, or at once during a wait to try again; false while connecting
   // or connected.
   bool reconnect();
+  // Signal all monitors before joining any one of them during server shutdown.
+  void request_close();
   // Closes the input of ssh, waits for it up to times.stop, then SIGTERM, up to times.kill, then
   // SIGKILL; removes the socket.
   void close();
@@ -137,10 +139,10 @@ class Tunnel {
 
   TunnelOptions options_;
   std::mutex control_;  // reconnect and close, one at a time
+  bool closed_ = false;
   mutable std::mutex mutex_;
   TunnelStatus status_;
   std::optional<TunnelEndpoint> endpoint_;
-  bool closed_ = false;
   bool waiting_ = false;  // to try again after a drop
   bool retry_now_ = false;
   std::condition_variable_any wake_;
