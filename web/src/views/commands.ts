@@ -17,7 +17,7 @@ import { foundCommands } from "./found.ts";
 import { icon, type IconName } from "./icons.ts";
 import { mapFocusTarget, runAction, shortcutLabel, type Action } from "./keys.ts";
 import { hostMoves, hostWaiting, type HostMove } from "../model/hosts.ts";
-import { deleteTarget, shownPlace } from "./placemodel.ts";
+import { deleteCandidate, shownPlace } from "./placemodel.ts";
 import { AFTER_DELETE, setMoveWords, WAIT_DELETE_TEXT, WAIT_TEXT } from "./setmodel.ts";
 
 export interface Command {
@@ -29,6 +29,8 @@ export interface Command {
   shortcut: Action | null;
   section: "Actions" | "Go to" | "On this map" | "On this disk";
   disabled?: boolean;
+  /** Pressing a waiting command only explains why it cannot run yet. */
+  waiting?: boolean;
   run: () => void;
   /** The cells of the row, when it is not icon, label, detail and key. */
   cells?: () => Node[];
@@ -188,9 +190,10 @@ function setCommands(
   const runs = removalPending(state);
   const stale = staleSetMap(state);
   // While a delete runs the commands stay in the list, off: the second column says so and a run only says why.
-  const later = (c: Command | null, text = WAIT_TEXT): Command | null => (c && runs ? { ...c, detail: AFTER_DELETE, run: () => controller.notify(text) } : c);
+  const later = (c: Command | null, text = WAIT_TEXT): Command | null =>
+    c && runs ? { ...c, waiting: true, shortcut: null, detail: AFTER_DELETE, run: () => controller.notify(text) } : c;
   const action = (id: string, label: string, run: () => void, iconName: IconName = "set"): Command => ({ id, label, detail: "", icon: iconName, shortcut: null, section: "Actions", run });
-  const target = deleteTarget(runs ? { ...state, deletion: null, setDeletion: null } : state);
+  const target = deleteCandidate(state);
   return [
     later(act("set", words ?? "", "set", words !== null && !stale)),
     later(act("delete", target ? `Delete ${safeText(target.name)} now…` : "", "delete", target !== null && !stale), WAIT_DELETE_TEXT),
@@ -370,7 +373,7 @@ export function mountCommands(
         el("span", { class: "commands-detail", text: command.detail }),
         el("kbd", { class: "menu-key", text: command.shortcut ? shortcutLabel(command.shortcut, mac) : "" }),
       );
-      if (command.disabled) option.setAttribute("aria-disabled", "true");
+      if (command.disabled || command.waiting) option.setAttribute("aria-disabled", "true");
       if (command.cells) {
         option.classList.add("commands-found");
         option.replaceChildren(...command.cells());

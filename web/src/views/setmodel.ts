@@ -1,6 +1,7 @@
 import type { MemberProgress, SetDeleteProgress } from "../api/set.ts";
 import { canReview, Kind, type ErrorCounts, type NodeInfo, type ScanStatus } from "../api/types.ts";
 import { scannerSystem } from "../model/platform.ts";
+import { setDeleteStep } from "../model/removal.ts";
 import { belowRoot } from "../model/rules.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
@@ -108,10 +109,9 @@ export function reviewPhase(d: SetDeletion, root = "", host: string | null = nul
       return { tone: "error", text: "Deletion status unknown. Rescan and review the list before trying again." };
     case "removing": {
       if (!p) return quiet("Deleting…");
-      const done = p.members.filter((m) => m.state === "removed" || m.state === "skipped" || m.state === "failed").length;
       const now = p.current !== null ? p.members[p.current]?.path : undefined;
       return quiet(
-        `Deleting item ${Math.min(done + 1, p.total.places)} of ${p.total.places}: ` +
+        `Deleting item ${setDeleteStep(p)} of ${p.total.places}: ` +
           `${formatCount(p.removed.files)} of ${plural(p.total.files, "file", "files")}, ` +
           `${formatFigure(p.removed.bytes)} of ${formatFigure(p.total.bytes)}` +
           (now ? ` · now ${displayPath(now, root)}` : ""),

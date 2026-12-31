@@ -5,7 +5,7 @@ import { nativePath } from "../model/platform.ts";
 import type { AppState, DriveReview } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
-import { createModal } from "./modal.ts";
+import { bindDismiss, createModal } from "./modal.ts";
 
 export function mountDriveReview(root: HTMLElement, store: Store<AppState>, controller: Controller): void {
   const path = el("bdi", { class: "drive-path", attrs: { id: "drive-path", dir: "ltr" } });
@@ -26,19 +26,11 @@ export function mountDriveReview(root: HTMLElement, store: Store<AppState>, cont
   const modal = createModal(root, dialog, () => document.querySelector<HTMLElement>(".map-surface"));
   let shown: DriveReview | null = null;
   const dismiss = () => controller.set.dismissDriveReview();
-  cancel.addEventListener("click", dismiss);
+  bindDismiss(root, cancel, dismiss, "dialog");
   mark.addEventListener("click", () => {
     if (shown && !root.hidden) void controller.set.markDriveFolder(shown);
   });
-  root.addEventListener("click", (event) => {
-    if (event.target === root) dismiss();
-  });
   root.addEventListener("keydown", (event) => {
-    event.stopPropagation();
-    if (event.key === "Escape") {
-      event.preventDefault();
-      dismiss();
-    }
     if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
   });
 

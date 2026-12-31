@@ -1,8 +1,9 @@
 import { canReview } from "../api/types.ts";
 import type { Controller } from "../app/controller.ts";
 import { capital, moveWords, placeState, setMove, stateWords, type PlaceState } from "../model/setstate.ts";
-import type { AppState } from "../state/app-state.ts";
+import { removalPending, type AppState } from "../state/app-state.ts";
 import { el } from "./dom.ts";
+import { WAIT_TEXT } from "./setmodel.ts";
 
 /** The sign of a set state: dense hatch, light hatch, dashed square, an empty box; a hatched corner for set places inside. */
 export function signClass(state: { sign: PlaceState["sign"]; inside: unknown }): string {
@@ -22,6 +23,15 @@ export function paintSign(sign: HTMLElement, state: AppState): void {
   sign.className = `${signClass(place)}${sign.dataset.name !== undefined ? " is-toggle" : ""}`;
   const words = capital(stateWords(place));
   const name = sign.dataset.name;
+  if (name !== undefined) {
+    const waiting = removalPending(state);
+    sign.setAttribute("aria-disabled", String(waiting));
+    if (waiting) {
+      sign.title = WAIT_TEXT;
+      sign.setAttribute("aria-label", words + ". " + WAIT_TEXT);
+      return;
+    }
+  }
   const does = name !== undefined ? moveWords(setMove(place), name) : null;
   // A sign inside a control of its own (the square of a menu row) leaves the hint to that control.
   sign.title = sign.dataset.bare !== undefined ? "" : does ? `${words}. Click: ${does} (M)` : words;
@@ -39,6 +49,7 @@ export function placeSign(state: AppState, path: string, toggle?: { controller: 
     sign.addEventListener("click", (event) => {
       event.stopPropagation();
       event.preventDefault();
+      if (sign.getAttribute("aria-disabled") === "true") return toggle.controller.notify(WAIT_TEXT);
       void toggle.controller.set.toggle(toggle.id, toggle.scanId);
     });
     sign.addEventListener("dblclick", (event) => event.stopPropagation());

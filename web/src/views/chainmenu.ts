@@ -111,8 +111,10 @@ export function mountChainMenu(box: HTMLElement, store: Store<AppState>, control
       else if (acts.set) itemActs.markLabel.textContent = acts.set.label;
       itemActs.remove.hidden = acts.remove === null;
       // Off while a delete runs: in view, and a press says why.
-      itemActs.mark.setAttribute("aria-disabled", String(!!acts.set?.off));
-      itemActs.remove.setAttribute("aria-disabled", String(!!acts.remove?.off));
+      for (const [button, action] of [[itemActs.mark, acts.set], [itemActs.remove, acts.remove]] as const) {
+        button.setAttribute("aria-disabled", String(!!action?.off));
+        button.title = action?.off ? action.hint : "";
+      }
       itemActs.rule.hidden = itemActs.mark.hidden && itemActs.remove.hidden;
     }
     hints.refresh();
@@ -175,7 +177,9 @@ export function mountChainMenu(box: HTMLElement, store: Store<AppState>, control
         el("kbd", { class: "menu-key", text: key }),
       );
       b.addEventListener("click", () => {
-        if (box.contains(b) && !b.closest("[hidden], [inert]")) run();
+        if (!box.contains(b) || b.closest("[hidden], [inert]")) return;
+        if (b.getAttribute("aria-disabled") === "true") controller.notify(b.title);
+        else run();
       });
       return { b, text };
     };
@@ -237,7 +241,8 @@ export function mountChainMenu(box: HTMLElement, store: Store<AppState>, control
     if (!chainOpen()) return;
     const i = rowOf(event.target);
     if (i < 0) return;
-    const act = signAct(event.target);
+    const act = signAct(event.target, controller);
+    if (act === "waiting") return;
     if (act === "delete") void controller.deleteChainRow(i);
     else if (act === "set") void controller.toggleChainRowSet(i);
     else if (event.detail <= 1) controller.selectChainRow(i);
@@ -277,7 +282,7 @@ export function mountChainMenu(box: HTMLElement, store: Store<AppState>, control
       if (button && button === event.target) {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat && liveSign(button)) button.click();
+        if (!event.repeat) button.click();
         return;
       }
     }

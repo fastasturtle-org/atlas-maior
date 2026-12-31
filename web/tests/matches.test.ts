@@ -45,6 +45,19 @@ afterEach(() => {
 });
 
 describe("recognized items", () => {
+  it("leaves Escape to the page and dismisses only a click outside the dialog", () => {
+    const { button, root, opener } = mount();
+    const key = vi.fn();
+    document.body.addEventListener("keydown", key, { once: true });
+    button(".review-close").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(key).toHaveBeenCalledOnce();
+    root.querySelector<HTMLElement>(".review-title")!.click();
+    expect(root.hidden).toBe(false);
+    root.click();
+    expect(root.hidden).toBe(true);
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("uses the current scope, measured size and a real path with a semantic caption", () => {
     const { button, root, actions } = mount();
     expect(root.querySelector(".match-scope")?.textContent).toBe("C:\\work");

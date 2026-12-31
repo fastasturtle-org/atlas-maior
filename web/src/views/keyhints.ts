@@ -2,7 +2,7 @@ import { formatFigure } from "../format/format.ts";
 import { cutHash } from "../format/names.ts";
 import { keyTarget } from "../model/keytarget.ts";
 import { widenTarget } from "../model/trail.ts";
-import { anyDeleteRuns, type AppState } from "../state/app-state.ts";
+import { removalPending, type AppState } from "../state/app-state.ts";
 import { shortcutLabel } from "./keys.ts";
 import { setToggleModel } from "./setmodel.ts";
 import type { KeyHint } from "./tooltip.ts";
@@ -20,8 +20,7 @@ export function hoverKeyHints(state: AppState, mac: boolean, sizeOf: (id: number
   const target = keyTarget(state);
   const info = target?.from === "pointer" ? target.info : null;
   const out: KeyHint[] = [];
-  const runs = anyDeleteRuns(state);
-  if (info && !runs) {
+  if (info && !removalPending(state)) {
     const toggle = setToggleModel(state, info);
     const word = toggle.show ? MARK_WORDS[toggle.move] : null;
     if (word) out.push({ key: shortcutLabel("set", mac), word, fig: "" });

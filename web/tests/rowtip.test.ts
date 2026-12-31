@@ -141,6 +141,17 @@ describe("tooltip of a row", () => {
     expect(tip.hidden).toBe(true);
   });
 
+  it("updates the keys of a stationary hover during a removal in another tab", () => {
+    const { store, tip } = page();
+    store.update({ hover: row(20), hoverInfo: node(20, "app") });
+    vi.advanceTimersByTime(300);
+    expect(parts(tip)).toContain("tip-hint");
+    store.update({ status: { ...status, setDeleteState: "removing" } });
+    expect(parts(tip)).not.toContain("tip-hint");
+    store.update({ status: { ...status, setDeleteState: "done" } });
+    expect(parts(tip)).toContain("tip-hint");
+  });
+
   it("shows no empty label for an untitled rule", () => {
     const layout = entityLayout();
     const { store, tip } = page({ layout: { ...layout, placeRules: layout.placeRules.map((r) => ({ ...r, untitled: true })) } });

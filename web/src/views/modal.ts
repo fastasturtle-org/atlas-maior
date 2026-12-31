@@ -34,6 +34,22 @@ export function modalOpen(): boolean {
   return opened.length > 0;
 }
 
+/** A dialog can own its keys or leave Escape to the page's overlay order. */
+export function bindDismiss(root: HTMLElement, close: HTMLElement, dismiss: () => void, keys: "dialog" | "page"): void {
+  close.addEventListener("click", dismiss);
+  root.addEventListener("click", (event) => {
+    if (event.target === root) dismiss();
+  });
+  if (keys === "page") return;
+  root.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      dismiss();
+    }
+  });
+}
+
 /**
  * The modal behaviour of an overlay: `root` is its backdrop, `box` the dialog.
  * Tab and Shift+Tab cycle inside the box, the other children of the parent of

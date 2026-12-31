@@ -28,12 +28,12 @@ import { LABEL_MIN_H, LABEL_MIN_W } from "../render/labels.ts";
 import type { DrawStats } from "../render/renderer.ts";
 import {
   actionScan,
-  anyDeleteRuns,
   colourModes,
   deleteRuns,
   displayedScan,
   initialState,
   mapActionScan,
+  removalPending,
   selectedSlot,
   type AppState,
   type Pointer,
@@ -254,7 +254,7 @@ export class Controller {
       return this.actionScan() === scan && (!exclusion ||
         (scan === exclusion.scanId && state.phase === "ready" && state.status?.state === "ready" &&
          state.status.scanId === scan && state.deleteSet?.scanId === scan &&
-         state.deleteSet.revision === exclusion.revision && canReview(state.status) && !anyDeleteRuns(state)));
+         state.deleteSet.revision === exclusion.revision && canReview(state.status) && !removalPending(state)));
     };
     if (!current()) return;
     try {
@@ -1128,7 +1128,7 @@ export class Controller {
     const state = this.store.get();
     const target = keyTarget(state);
     if (!target || state.status?.deleteEnabled !== true) return;
-    if (anyDeleteRuns(state)) return this.notify(WAIT_DELETE_TEXT);
+    if (removalPending(state)) return this.notify(WAIT_DELETE_TEXT);
     await this.itemDelete.start(target.id, target.from === "pointer");
   }
 
@@ -1283,9 +1283,10 @@ export class Controller {
   }
 
   /** "Delete…" of a row: the row is selected and the same delete starts as from the place block. */
-  deleteChainRow(row: number): Promise<void> {
+  async deleteChainRow(row: number): Promise<void> {
     const r = this.chainRow(row);
-    if (!r) return Promise.resolve();
+    if (!r) return;
+    if (removalPending(this.store.get())) return this.notify(WAIT_DELETE_TEXT);
     this.closeMenu();
     this.select(r.current ? null : r.id);
     return this.itemDelete.start(r.id);
@@ -1298,6 +1299,7 @@ export class Controller {
    */
   async deleteListRow(id: number): Promise<void> {
     if (this.store.get().homeOpen || this.actionScan() === null) return;
+    if (removalPending(this.store.get())) return this.notify(WAIT_DELETE_TEXT);
     this.select(id);
     return this.itemDelete.start(id, true);
   }

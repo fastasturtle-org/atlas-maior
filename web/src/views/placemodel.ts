@@ -7,7 +7,7 @@ import { nodeName, safeText } from "../format/names.ts";
 import { crossOption, folderReadProblem, linuxServer, NOT_SCANNED, systemMount } from "../model/cross.ts";
 import { entityName, needsCaption, placesById } from "../model/entity.ts";
 import { nativePath } from "../model/platform.ts";
-import { deleteRuns, hostName, type AppState, type Deletion } from "../state/app-state.ts";
+import { hostName, removalPending, type AppState, type Deletion } from "../state/app-state.ts";
 import { confirmText } from "../model/hosts.ts";
 
 /** A date under the facts: "Created" and "3 Dec 2026"; a time that is not known gives no row. */
@@ -161,21 +161,28 @@ export interface DeleteLine {
 export interface DeleteModel {
   /** "Delete now…": delete is on, the place of the block may be deleted, no delete runs. */
   canDelete: boolean;
+  waiting: boolean;
   line: DeleteLine | null;
 }
 
 /**
  * What "Delete now…" deletes: the place of the block (the selection, else the
- * shown folder), as the set toggle; never the scan root. Null when nothing may be deleted now.
+ * shown folder), as the set toggle; never the scan root. Keep it visible during another removal.
  */
-export function deleteTarget(state: AppState): NodeInfo | null {
+export function deleteCandidate(state: AppState): NodeInfo | null {
   const info = shownPlace(state);
   if (state.status?.deleteEnabled !== true || !info || !info.deletable || info.ancestors.length === 0) return null;
-  return deleteRuns(state.deletion) || deleteRuns(state.setDeletion) ? null : info;
+  return info;
+}
+
+export function deleteTarget(state: AppState): NodeInfo | null {
+  return removalPending(state) ? null : deleteCandidate(state);
 }
 
 export function deleteModel(state: AppState): DeleteModel {
-  return { canDelete: deleteTarget(state) !== null, line: state.deletion ? deleteLine(state.deletion, hostName(state)) : null };
+  const visible = deleteCandidate(state) !== null;
+  const waiting = visible && removalPending(state);
+  return { canDelete: visible && !waiting, waiting, line: state.deletion ? deleteLine(state.deletion, hostName(state)) : null };
 }
 
 export function deleteLine(d: Deletion, host: string | null = null): DeleteLine {

@@ -7,6 +7,7 @@ import { bytesOf, guessWidth, plainLine, plateFit, plateLines, plateParts, remov
 import { SetMark } from "../src/model/setmarks.ts";
 import { erasedBoxes, inRemoved, nextTweens, paintGonePicture, paintRemoval, removalAt, slotBox, tweenAt, WIPE_MS, wipeParts, type RemovalContext } from "../src/render/removal.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
+import { reviewPhase } from "../src/views/setmodel.ts";
 import { sampleLayout } from "./helpers.ts";
 
 // sampleLayout: root 0 (slot 0) with dir 1 (slot 1: files 3, 4 and an "other" block) and file 2 (slot 2); 200 x 100.
@@ -46,12 +47,13 @@ const member = (path: string, id: number | null, kept: { id: number }[] = []) =>
 
 function setState(states: [string, string, number][], kept = 0): AppState {
   const set = { scanId: 1, revision: 1, places: 3, present: 3, allocated: 0, files: 0, kept, members: [member("/r/dir", 1, kept ? [{ id: 3 }] : []), member("/r/file", 2), member("/r/far", 77)], warnings: [] } as unknown as SetView;
+  const current = states.findIndex(([, state]) => state === "removing");
   const progress: SetDeleteProgress = {
     state: "removing",
     scanId: 1,
     total: { places: states.length, files: 6, bytes: 3000 },
     removed: files(1, 500),
-    current: 1,
+    current: current < 0 ? null : current,
     members: states.map(([path, state, removed]) => ({ path, state: state as never, reason: null, estimate: files(2, 1000), removed: files(1, removed), errors: 0, messages: [] })),
     errors: 0,
     problem: null,
@@ -124,6 +126,20 @@ describe("removalView, single delete", () => {
 });
 
 describe("removalView, set delete", () => {
+  it("uses the current item's position even when the last item was skipped before confirmation", () => {
+    const state = setState([["/r/dir", "removing", 500], ["/r/file", "waiting", 0], ["/r/far", "skipped", 0]]);
+    const review = state.setDeletion!;
+    expect(review.progress!.current).toBe(0);
+    expect(reviewPhase(review).text).toContain("Deleting item 1 of 3:");
+    expect(removalView(state, null)!.plate!.step).toEqual({ at: 1, of: 3 });
+    const narrow = { ...state, viewport: { width: 200, height: 100, pixelRatio: 1 } };
+    expect(removalView(narrow, null)!.line).toContain("item 1 of 3");
+    // The first update can precede assignment of the current member.
+    review.progress!.current = null;
+    review.progress!.members[0]!.state = "waiting";
+    expect(reviewPhase(review).text).toContain("Deleting item 1 of 3:");
+  });
+
   it("gives each place on the map its stage; skipped, failed and not reached places keep their look", () => {
     const v = removalView(setState([["/r/dir", "removed", 1000], ["/r/file", "removing", 400], ["/r/far", "waiting", 0]]), null)!;
     expect(v.places.map((p) => [p.slot, p.stage, p.share])).toEqual([

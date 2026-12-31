@@ -2,7 +2,7 @@ import { canReview } from "../api/types.ts";
 import type { Controller } from "../app/controller.ts";
 import { nativePath } from "../model/platform.ts";
 import { capital, moveLabel, placeState, setMove, stateWords, type SetMove } from "../model/setstate.ts";
-import { anyDeleteRuns, type AppState } from "../state/app-state.ts";
+import { removalPending, type AppState } from "../state/app-state.ts";
 import { el } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { ariaShortcut, keyAction, shortcutLabel } from "./keys.ts";
@@ -40,7 +40,7 @@ export function rowActions(state: AppState, path: string | null, deletable: bool
   const move = setMove(place);
   // Under an excluded folder a click changes nothing and says which folder decides, as M does.
   const words = moveLabel(move) ?? "Excluded with its folder";
-  const idle = !anyDeleteRuns(state);
+  const idle = !removalPending(state);
   const reviewOnly = !state.status?.deleteEnabled && !reason && path !== state.status?.rootPath;
   const canSet = on && !!state.deleteSet && path !== null && (deletable === true || reviewOnly || place.sign !== "none");
   // The hint of a square that is not empty says its state first: "Excluded. Mark to delete · M".
@@ -91,10 +91,10 @@ export function rowSigns(state: AppState, path: string | null): RowSigns {
 
 function paintAct(button: HTMLButtonElement, action: RowAction | null): void {
   button.dataset.hint = action?.hint ?? "";
-  if (action) {
-    button.setAttribute("aria-label", action.label);
-    button.setAttribute("aria-keyshortcuts", action.keys);
-  } else button.removeAttribute("aria-keyshortcuts");
+  button.toggleAttribute("data-waiting", !!action?.off);
+  if (action) button.setAttribute("aria-label", action.label);
+  if (action?.keys) button.setAttribute("aria-keyshortcuts", action.keys);
+  else button.removeAttribute("aria-keyshortcuts");
 }
 
 /** A sign without an action: the mark square shows the state only, Delete now keeps its room empty. */
@@ -131,7 +131,8 @@ export function rowShortcut(
   if (action === "set") {
     if (liveSign(signs.mark)) mark();
     else if (signs.blocked) controller.notify(signs.blocked);
-  } else if (liveSign(signs.remove)) remove();
+  } else if (signs.remove.hasAttribute("data-waiting")) controller.notify(WAIT_DELETE_TEXT);
+  else if (liveSign(signs.remove)) remove();
   return true;
 }
 
@@ -139,9 +140,13 @@ export function signOf(target: EventTarget | null): HTMLElement | null {
   return (target as Element | null)?.closest?.<HTMLElement>(".sign-act") ?? null;
 }
 
-/** The action of a live sign under the target; a square without an action and the lock are part of the row. */
-export function signAct(target: EventTarget | null): "set" | "delete" | null {
+/** A waiting sign consumes the click. A square with no action and the lock belong to the row. */
+export function signAct(target: EventTarget | null, controller?: Controller): "set" | "delete" | "waiting" | null {
   const b = signOf(target);
+  if (b?.hasAttribute("data-waiting") && !b.closest("[hidden], [inert]")) {
+    controller?.notify(b.dataset.hint!);
+    return "waiting";
+  }
   const act = liveSign(b) ? b.dataset.act : null;
   return act === "set" || act === "delete" ? act : null;
 }

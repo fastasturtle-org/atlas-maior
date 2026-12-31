@@ -1,6 +1,58 @@
 import { join } from "node:path";
 import { CTRL, META, launch, sleep, until } from "../cdp.mjs";
 
+async function otherTab(ctx, page) {
+  page.step = "a second page starts deleting while the first page keeps a row focused";
+  const second = await launch({ w: 1280, h: 800, headed: ctx.headed });
+  try {
+    const url = await ctx.scenario("delete-long");
+    await Promise.all([page.nav(url), second.nav(url)]);
+    if (!(await page.waitReady()) || !(await second.waitReady())) throw new Error("Missing shared mock map");
+    const wait = (exp) => until(() => page.js(exp), { timeout: 10000 });
+    const modifiers = process.platform === "darwin" ? META : CTRL;
+    await page.key("k", { modifiers });
+    await page.js('Array.from(document.querySelectorAll(".commands-item")).find(e => e.innerText.includes("Browse all items"))?.click()');
+    if (await page.js('!document.querySelector("#commands-root").hidden')) await page.key("Escape");
+    if (!(await wait('!!document.querySelector("#list .row .sign-delete:not([hidden])")'))) throw new Error("Missing folder signs");
+    await page.js('document.querySelector("#list .row").click()');
+    if (!(await wait('document.querySelector(".delete-now")?.offsetWidth > 0'))) throw new Error("Missing selected place");
+    await page.js('(' + (() => {
+      const request = window.fetch;
+      window.posts = 0;
+      window.fetch = (url, options) => {
+        if (options?.method === "POST") ++window.posts;
+        return request(url, options);
+      };
+      window.sign = document.querySelector("#list .row .sign-delete");
+      window.sign.focus();
+    }).toString() + ')()');
+    await second.key("2");
+    if (!(await until(() => second.js('!!document.querySelector(".set-list-delete:enabled")')))) throw new Error("Missing second review");
+    await second.js('document.querySelector(".set-list-delete").click()');
+    // Let the first page discover the change through its normal poll. No focus or pointer event.
+    if (!(await wait('document.activeElement === window.sign && window.sign.ariaDisabled === "true" && ' +
+      '[".delete-now", ".set-toggle", "#list .row .sign-mark"].every(s => document.querySelector(s)?.ariaDisabled === "true") && ' +
+      'document.querySelector("#sign-hint")?.innerText.includes("Wait for the delete")'))) {
+      const trace = await page.js('({ focused:document.activeElement?.className, attached:window.sign?.isConnected,' +
+        ' hint:document.querySelector("#sign-hint")?.innerText,off:[".delete-now",".set-toggle","#list .row .sign-mark","#list .row .sign-delete"].map(s=>document.querySelector(s)?.ariaDisabled) })');
+      throw new Error("Stale focused actions " + JSON.stringify(trace));
+    }
+    await page.key("Backspace", { modifiers });
+    await page.key("m");
+    await page.key("k", { modifiers });
+    if (!(await wait('Array.from(document.querySelectorAll(".commands-item[aria-disabled=true] .commands-detail"))' +
+      '.filter(e => e.textContent === "after the delete").length >= 5'))) throw new Error("Commands still offer edits");
+    await page.key("Escape");
+    await page.js('document.querySelector(".delete-now").click()');
+    if (!(await wait('document.body.innerText.includes("Wait for the delete to finish.")'))) throw new Error("Missing wait notice");
+    await page.shot(join(ctx.out, "another-page.png"));
+    if (await page.js("window.posts !== 0")) throw new Error("Observer submitted a request");
+    if (second.takeErrors().length || page.takeErrors().length) throw new Error("Errors during shared review");
+  } finally {
+    await second.close();
+  }
+}
+
 // Hold the lookup that decides what M changes. The command can stay open as the list catches up.
 async function pendingExclusion(ctx, page) {
   page.step = "open the review while an exclusion is being saved";
@@ -83,6 +135,7 @@ export default async function setreview(ctx) {
   if (!ctx.mock || process.env.MAIOR_API) return { failures, notes: ["mock only"] };
   const page = await launch({ w: 1280, h: 800, headed: ctx.headed });
   try {
+    await otherTab(ctx, page);
     await pendingExclusion(ctx, page);
     await unknownWhileAway(ctx, page);
     for (const [w, h, theme] of [[1280, 800, "light"], [390, 844, "dark"]]) {

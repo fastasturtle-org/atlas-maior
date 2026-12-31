@@ -519,8 +519,11 @@ describe("the delete set in the page", () => {
     await settle();
     const scan = t.api.scanId;
     await t.controller.set.deleteAll();
+    await t.controller.poll();
+    expect(t.store.get().status?.setDeleteState).toBe("confirming");
     await t.step(1000);
     expect(t.store.get().setDeletion!.phase).toBe("cancelled");
+    expect(canDeleteSet(t.store.get())).toBe(true);
     expect(t.api.scanId).toBe(scan);
     expect(t.server.set.members).toHaveLength(1);
   });

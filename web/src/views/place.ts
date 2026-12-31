@@ -1,6 +1,6 @@
 import type { Controller } from "../app/controller.ts";
 import { canReview, Kind } from "../api/types.ts";
-import { anyDeleteRuns, displayedScan, hostName, removalPending, type AppState } from "../state/app-state.ts";
+import { displayedScan, hostName, removalPending, type AppState } from "../state/app-state.ts";
 import { deleteNowHint } from "../model/hosts.ts";
 import { changed, type Store } from "../state/store.ts";
 import { cutHash, safeText } from "../format/names.ts";
@@ -53,7 +53,7 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
   const setLabel = el("span", { class: "label", text: "Mark to delete" });
   const setToggle = el(
     "button",
-    { class: "button set-toggle is-text", attrs: { type: "button", "aria-pressed": "false", "aria-keyshortcuts": "M" } },
+    { class: "button set-toggle is-text", attrs: { type: "button", "aria-pressed": "false" } },
     signBox,
     setLabel,
     el("kbd", { text: shortcutLabel("set", mac) }),
@@ -67,7 +67,7 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
   );
   const remove = el(
     "button",
-    { class: "link-button delete-now", attrs: { type: "button", "aria-keyshortcuts": ariaShortcut("delete", mac) } },
+    { class: "link-button delete-now", attrs: { type: "button" } },
     icon("delete"),
     el("span", { class: "label", text: "Delete now…" }),
   );
@@ -109,6 +109,12 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     if (shown?.cross) void controller.copyText(shown.cross, "Option copied. Start maior again with it to scan this folder.");
   });
 
+  const actionState = (button: HTMLButtonElement, key: "set" | "delete", waits: boolean) => {
+    const off = button.disabled || waits;
+    button.setAttribute("aria-disabled", String(off));
+    if (off) button.removeAttribute("aria-keyshortcuts");
+    else button.setAttribute("aria-keyshortcuts", ariaShortcut(key, mac));
+  };
   const renderSet = (state: AppState) => {
     if (selectionPending(state)) {
       lock.hidden = true;
@@ -129,7 +135,7 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     setToggle.title = model.title;
     setToggle.setAttribute("aria-pressed", String(model.pressed));
     // Off while a delete runs: it stays in view, and a press gives the notice why.
-    setToggle.setAttribute("aria-disabled", String(setToggle.disabled || model.off));
+    actionState(setToggle, "set", model.off);
     setText(setLabel, model.label);
     signBox.className = signClass(model);
   };
@@ -138,9 +144,9 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
   const renderDelete = (state: AppState) => {
     const model = deleteModel(state);
     if (!selectionPending(state)) {
-      const waits = !model.canDelete && anyDeleteRuns(state) && deleteTarget({ ...state, deletion: null, setDeletion: null }) !== null;
+      const waits = model.waiting;
       remove.hidden = !model.canDelete && !waits;
-      remove.setAttribute("aria-disabled", String(remove.disabled || waits));
+      actionState(remove, "delete", waits);
       remove.title = waits ? WAIT_DELETE_TEXT : shown ? deleteNowHint(shown.name, hostName(state), shortcutLabel("delete", mac)) : "";
     }
     const line = model.line;
@@ -259,7 +265,9 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     const waiting = !!state.current && !!state.status && displayedScan(state) === null;
     if (setToggle.disabled === waiting) return;
     setToggle.disabled = remove.disabled = reveal.disabled = review.disabled = crossCopy.disabled = waiting;
-    for (const button of [setToggle, remove]) button.setAttribute("aria-disabled", String(waiting || anyDeleteRuns(state)));
+    const pending = removalPending(state);
+    actionState(setToggle, "set", pending);
+    actionState(remove, "delete", pending);
   };
   store.subscribe((state, prev) => {
     if (state.current !== prev.current || state.status?.scanId !== prev.status?.scanId || displayedScan(state) !== displayedScan(prev)) guard(state);
@@ -283,19 +291,17 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
       render(state);
       painted = true;
     }
+    const actionsChanged = changed(state, prev, "selection", "selectionInfo", "aggregate", "current") ||
+      state.status?.deleteEnabled !== prev.status?.deleteEnabled || removalPending(state) !== removalPending(prev);
     if (
-      changed(state, prev, "deleteSet", "setDeletion", "deletion", "selection", "selectionInfo", "aggregate", "current") ||
-      state.status?.deleteEnabled !== prev.status?.deleteEnabled || removalPending(state) !== removalPending(prev) ||
+      actionsChanged || state.deleteSet !== prev.deleteSet ||
       (state.selectionInfo?.canReviewOwner && changed(state, prev, "status", "tree", "remote", "phase", "error", "sheet",
         "panelOpen", "homeOpen", "switchingRoot", "menu", "hostDialog", "commandsOpen", "matchesOpen", "pendingMarks"))
     ) {
       renderSet(state);
       painted = true;
     }
-    if (
-      changed(state, prev, "deletion", "setDeletion", "selection", "selectionInfo", "aggregate", "current") ||
-      state.status?.deleteEnabled !== prev.status?.deleteEnabled
-    ) {
+    if (actionsChanged || state.deletion !== prev.deletion) {
       renderDelete(state);
       painted = true;
     }

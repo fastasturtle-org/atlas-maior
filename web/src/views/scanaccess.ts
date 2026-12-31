@@ -5,11 +5,11 @@ import { safeText } from "../format/names.ts";
 import { systemMount } from "../model/cross.ts";
 import { hostWaiting } from "../model/hosts.ts";
 import { nativePath, scannerSystem } from "../model/platform.ts";
-import { anyDeleteRuns, hostName, type AppState } from "../state/app-state.ts";
+import { hostName, removalPending, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { createModal } from "./modal.ts";
+import { bindDismiss, createModal } from "./modal.ts";
 
 interface Access {
   title: string;
@@ -178,26 +178,16 @@ export function mountScanAccess(
     close.focus();
   };
   button.addEventListener("click", open);
-  close.addEventListener("click", dismiss);
+  bindDismiss(root, close, dismiss, "dialog");
   rescan.addEventListener("click", () => {
     dismiss();
     void controller.rescan();
-  });
-  root.addEventListener("click", (event) => {
-    if (event.target === root) dismiss();
-  });
-  root.addEventListener("keydown", (event) => {
-    event.stopPropagation();
-    if (event.key === "Escape") {
-      event.preventDefault();
-      dismiss();
-    }
   });
   const render = (state: AppState, prev?: AppState) => {
     const report = scanAccess(state);
     if (!root.hidden && (!report || state.status?.scanId !== prev?.status?.scanId || report.title !== title.textContent ||
         state.status?.rootPath !== prev?.status?.rootPath || state.tree !== prev?.tree)) dismiss();
-    rescan.disabled = anyDeleteRuns(state);
+    rescan.disabled = removalPending(state);
     button.hidden = !report || !state.status?.ready;
     if (!report || button.hidden) return;
     const summary = report.error ? "" : [

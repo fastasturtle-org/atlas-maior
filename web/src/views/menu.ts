@@ -1,5 +1,5 @@
 import type { Controller } from "../app/controller.ts";
-import type { AppState, ContextMenu } from "../state/app-state.ts";
+import { removalPending, type AppState, type ContextMenu } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { mountChainMenu } from "./chainmenu.ts";
 import { el } from "./dom.ts";
@@ -168,7 +168,7 @@ export function mountMenu(
       (state.deleteSet !== prev.deleteSet ||
         state.status?.deleteEnabled !== prev.status?.deleteEnabled ||
         state.selection !== prev.selection ||
-        state.deletion !== prev.deletion)
+        removalPending(state) !== removalPending(prev))
     ) {
       chain.repaint(state);
     }

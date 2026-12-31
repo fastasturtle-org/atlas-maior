@@ -1,5 +1,5 @@
 import type { Controller } from "../app/controller.ts";
-import { hasTree, type AppState } from "../state/app-state.ts";
+import { hasTree, removalPending, type AppState } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { modalOpen } from "./modal.ts";
 import { safeText } from "../format/names.ts";
@@ -7,8 +7,8 @@ import { hostWaiting } from "../model/hosts.ts";
 import { keyTarget } from "../model/keytarget.ts";
 import { driveReviewTarget } from "../model/drivereview.ts";
 import { shortcutKey } from "./layoutkey.ts";
-import { deleteTarget } from "./placemodel.ts";
-import { setTarget } from "./setmodel.ts";
+import { deleteCandidate } from "./placemodel.ts";
+import { setTarget, WAIT_DELETE_TEXT } from "./setmodel.ts";
 
 export type Action =
   | "commands"
@@ -164,7 +164,8 @@ export function runAction(action: Action, store: Store<AppState>, controller: Co
       controller.showSheet("set");
       break;
     case "delete": {
-      const target = deleteTarget(store.get());
+      const target = deleteCandidate(store.get());
+      if (target && removalPending(store.get())) return controller.notify(WAIT_DELETE_TEXT);
       if (target) void controller.itemDelete.start(target.id);
       break;
     }
@@ -179,7 +180,8 @@ export function runAction(action: Action, store: Store<AppState>, controller: Co
 export function deleteHint(state: AppState, key: string, mac: boolean): string | null {
   if (key !== "Backspace" && key !== "Delete") return null;
   if (key === "Backspace" && state.selection === null) return null;
-  const target = deleteTarget(state);
+  const target = deleteCandidate(state);
+  if (target && removalPending(state)) return WAIT_DELETE_TEXT;
   return target ? `To delete ${safeText(target.name)}, press ${shortcutLabel("delete", mac)}` : null;
 }
 
