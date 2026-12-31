@@ -335,6 +335,33 @@ TEST_CASE("session review refuses overlapping roots until the caller picks one")
   first.close();
 }
 
+TEST_CASE("session review lists share the map's hard link and recognition details") {
+  const Fixture f;
+  const auto modules = f.data.path() / "project/node_modules";
+  test::write_file(f.data.path() / "project/package.json", 10);
+  test::write_file(modules / "package/index.js", 16384);
+  fs::create_hard_link(modules / "package/index.js", f.data.path() / "survivor.js");
+  Helper helper(f.root);
+  REQUIRE(helper.event() == "ready");
+  (void)command({"open", f.root, "--no-open", "--wait", "--json"});
+  const auto empty = command({"set", "list", "--json"});
+  CHECK_FALSE(empty.find("hard_links"));
+  (void)command({"set", "add", "--json", "--", modules.generic_string()});
+  REQUIRE(test::wait_until([&] {
+    const auto view = command({"set", "list", "--json"});
+    JsonFields fields(&view);
+    REQUIRE(fields.boolean("hard_links"));
+    const auto* members = fields.get("members")->array();
+    REQUIRE(members);
+    REQUIRE(members->size() == 1);
+    const auto* rule = JsonFields(&members->front()).optional("rule");
+    if (!rule) return false;
+    CHECK(JsonFields(rule).text("id") == "developer-tools/node-modules");
+    return true;
+  }));
+  helper.close();
+}
+
 TEST_CASE("session review marks a batch without delete rights or changes to the scanned files") {
   const Fixture f;
   const auto build = f.root + "/a folder";

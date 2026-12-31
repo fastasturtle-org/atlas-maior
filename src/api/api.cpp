@@ -149,8 +149,7 @@ struct RuleView {
 std::optional<RuleView> rule_view(const Backend& backend, const ReadyScan& scan) {
   auto state = backend.rules_state();
   if (!state) return std::nullopt;
-  const rules::Index* index =
-      state->index && state->index_scan == scan.id ? state->index.get() : nullptr;
+  const rules::Index* index = state->index_for(scan.id);
   const RulesStamp stamp{.ready = state->matched(scan.id), .revision = state->revision};
   const rules::Entities* entities = index != nullptr ? state->entities.get() : nullptr;
   return RuleView{.state = std::move(state), .index = index, .entities = entities, .stamp = stamp};
@@ -438,11 +437,8 @@ Response Api::set_view(const Request& request) const {
   if (!params.ok()) return bad_parameter(params);
   const auto view = backend_.delete_set(check);
   if (!view) return delete_refused(view.error());
-  // The last result of the same tree, also while a new match runs.
   const auto rules = backend_.rules_state();
-  const rules::Index* index =
-      rules && rules->index && rules->index_scan == view->scan_id ? rules->index.get() : nullptr;
-  return json_response(200, set_body(*view, index));
+  return json_response(200, set_body(*view, rules ? rules->index_for(view->scan_id) : nullptr));
 }
 
 Response Api::set_add(const Request& request) const {

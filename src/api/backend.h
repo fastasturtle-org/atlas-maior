@@ -256,10 +256,15 @@ struct RulesState {
   std::uint64_t match_ms = 0;
   std::uint64_t naming_ms = 0;  // naming and probes of the named places, after the match
 
+  // The last result for this tree remains useful while a new match is running.
+  [[nodiscard]] const rules::Index* index_for(std::uint64_t scan_id) const {
+    return index_scan == scan_id ? index.get() : nullptr;
+  }
+
   // The index is a match of this scan with the current rules and settings; after any change it
   // is not until the next match ends.
   [[nodiscard]] bool matched(std::uint64_t scan_id) const {
-    return index && index_scan == scan_id && index->rule_set() == rules;
+    return index_for(scan_id) && index->rule_set() == rules;
   }
 };
 

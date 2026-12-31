@@ -146,7 +146,7 @@ std::string as_json(const Session& session, const JsonValue& value, bool add) {
   }
   for (const auto key :
        {"scan_id", "revision", "review_enabled", "delete_enabled", "places", "present", "allocated",
-        "files", "kept", "members", "warnings", "results"}) {
+        "files", "kept", "hard_links", "members", "warnings", "results"}) {
     if (const auto* field = value.find(key)) {
       writer.key(key);
       write_json(writer, *field);
