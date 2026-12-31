@@ -44,27 +44,8 @@ struct SshOutput {
   bool old_url = false;
 };
 
-// The input of ssh: the answers of the dialog go there, and closing it stops the server on the
-// host. The dialog thread and the main thread both use it.
-class SshInput {
- public:
-  explicit SshInput(Fd fd) : fd_(std::move(fd)) {}
-  void write_line(std::string_view line) {
-    const std::lock_guard lock(mutex_);
-    if (fd_.get() != -1) (void)os::write_all(fd_, std::string(line) + '\n');
-  }
-  void close() {
-    const std::lock_guard lock(mutex_);
-    fd_ = Fd();
-  }
-
- private:
-  std::mutex mutex_;
-  Fd fd_;
-};
-
 void handle_line(std::string_view line, const SshArgs& args, std::string_view origin,
-                 SshOutput& found, removal::ConfirmRelay& relay, SshInput& input,
+                 SshOutput& found, removal::ConfirmRelay& relay, ssh::InputPipe& input,
                  std::stop_token stop) {
   if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
   bool server_runs = false;
@@ -103,37 +84,13 @@ void handle_line(std::string_view line, const SshArgs& args, std::string_view or
 
 int attempt(const SshArgs& args, const std::string& ssh, std::uint16_t local_port,
             std::uint16_t remote_port, const std::string& origin) {
-  const std::vector<std::string> argv{
-      ssh,
-      "-T",
-      "-o",
-      "ExitOnForwardFailure=yes",
-      "-o",
-      "StrictHostKeyChecking=yes",
-      "-o",
-      "UpdateHostKeys=no",
-      "-o",
-      "PermitLocalCommand=no",
-      "-o",
-      "ConnectTimeout=10",
-      "-o",
-      "ServerAliveInterval=15",
-      "-o",
-      "ServerAliveCountMax=3",
-      // A shared master connection could outlive this command and keep its output open.
-      "-o",
-      "ControlPath=none",
-      // The session may run for hours: the host must not get the use of the local keys meanwhile.
-      "-o",
-      "ForwardAgent=no",
-      "-o",
-      "ForwardX11=no",
-      "-L",
-      std::format("127.0.0.1:{}:127.0.0.1:{}", local_port, remote_port),
-      "--",
-      args.host,
-      ssh_remote_command(args, remote_port, origin, version_text()),
-  };
+  std::vector<std::string> argv{ssh};
+  ssh::append_options(argv, ssh::Connection::terminal);
+  argv.emplace_back("-L");
+  argv.push_back(std::format("127.0.0.1:{}:127.0.0.1:{}", local_port, remote_port));
+  argv.emplace_back("--");
+  argv.push_back(args.host);
+  argv.push_back(ssh_remote_command(args, remote_port, origin, version_text()));
   auto child = os::spawn(argv, os::Output::capture, os::Output::capture, os::Input::pipe);
   if (!child) {
     std::print(stderr, "maior: cannot start {}: {}\n", ssh, error_message(child.error()));
@@ -142,7 +99,7 @@ int attempt(const SshArgs& args, const std::string& ssh, std::uint16_t local_por
   const std::array pids{child->pid};
   os::StopWatch watch(pids);
   SshOutput found;
-  SshInput input(std::move(child->input));
+  ssh::InputPipe input(std::move(child->input));
   // Without --allow-delete a question of the host gets no answer: its server has no delete.
   removal::ConfirmRelay relay(args.host, args.allow_delete ? removal::system_dialog() : nullptr,
                               [&input](std::string_view line) { input.write_line(line); });

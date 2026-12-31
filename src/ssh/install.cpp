@@ -20,6 +20,7 @@
 
 #include "scan/os.h"
 #include "ssh/checks.h"
+#include "ssh/child.h"
 #include "ssh/install_internal.h"
 #include "ssh/remote_command.h"
 
@@ -91,15 +92,8 @@ const LinuxImage* image_for(std::span<const LinuxImage> images, std::string_view
 
 std::vector<std::string> arguments(const std::string& ssh, const std::string& host,
                                    std::span<const LinuxImage> images) {
-  std::vector<std::string> args{ssh, "-T"};
-  for (const auto* setting :
-       {"BatchMode=yes", "StrictHostKeyChecking=yes", "ConnectTimeout=10", "ServerAliveInterval=15",
-        "ServerAliveCountMax=3", "ControlPath=none", "ControlMaster=no", "ControlPersist=no",
-        "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes", "PermitLocalCommand=no",
-        "UpdateHostKeys=no", "AddKeysToAgent=no"}) {
-    args.emplace_back("-o");
-    args.emplace_back(setting);
-  }
+  std::vector<std::string> args{ssh};
+  append_options(args, Connection::install);
   std::string script(kInstall);
   std::ranges::replace(script, '\n', ' ');
   std::string command =

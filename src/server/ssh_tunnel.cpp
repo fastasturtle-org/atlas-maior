@@ -22,28 +22,6 @@ constexpr int kAttempts = 5;
 constexpr std::chrono::milliseconds kCheckTimeout{2'000};
 constexpr std::size_t kMaxMessage = 300;
 
-// The input of ssh: the answers of the dialog go there, and closing it stops the server on the
-// host.
-class InputPipe {
- public:
-  void set(Fd fd) {
-    const std::lock_guard lock(mutex_);
-    fd_ = std::move(fd);
-  }
-  void write_line(std::string_view line) {
-    const std::lock_guard lock(mutex_);
-    if (fd_.get() != -1) (void)os::write_all(fd_, std::string(line) + '\n');
-  }
-  void close() {
-    const std::lock_guard lock(mutex_);
-    fd_ = Fd();
-  }
-
- private:
-  std::mutex mutex_;
-  Fd fd_;
-};
-
 bool named(TunnelProblem problem) {
   return problem == TunnelProblem::client_missing || problem == TunnelProblem::missing ||
          problem == TunnelProblem::version || problem == TunnelProblem::auth ||
@@ -180,7 +158,7 @@ struct TunnelAttempt {
   const std::string origin;
   int pid = 0;
   bool shut = false;
-  InputPipe input;
+  ssh::InputPipe input;
 
   std::mutex mutex;
   std::condition_variable_any changed;
@@ -242,32 +220,10 @@ std::optional<std::string_view> tunnel_problem_name(TunnelProblem problem) {
 }
 
 std::vector<std::string> ssh_arguments(const TunnelOptions& options, std::uint16_t remote_port) {
-  std::vector<std::string> args{"-T"};
-  for (const char* option : {
-           // Keys and an agent only: a prompt for a password or a new host key has nobody to
-           // answer it.
-           "BatchMode=yes",
-           "StrictHostKeyChecking=yes",
-           "ConnectTimeout=10",
-           "ServerAliveInterval=15",
-           "ServerAliveCountMax=3",
-           "ExitOnForwardFailure=yes",
-           // A shared master connection could outlive the source and keep its output open.
-           "ControlPath=none",
-           "ForwardAgent=no",
-           "ForwardX11=no",
-           "PermitLocalCommand=no",
-       }) {
-    args.emplace_back("-o");
-    args.emplace_back(option);
-  }
-  if constexpr (os::kFeatures.ssh_stream) {
-    for (const char* option : {"ClearAllForwardings=yes", "ControlMaster=no", "ControlPersist=no",
-                               "UpdateHostKeys=no", "AddKeysToAgent=no"}) {
-      args.emplace_back("-o");
-      args.emplace_back(option);
-    }
-  } else {
+  std::vector<std::string> args;
+  ssh::append_options(args,
+                      os::kFeatures.ssh_stream ? ssh::Connection::stream : ssh::Connection::tunnel);
+  if constexpr (!os::kFeatures.ssh_stream) {
     args.emplace_back("-o");
     args.emplace_back("StreamLocalBindUnlink=yes");
     args.emplace_back("-L");
