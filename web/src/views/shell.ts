@@ -162,7 +162,9 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
     app.dataset.layout = state.shell;
     app.dataset.panel = state.panelOpen ? "open" : "closed";
     syncPanelFocus(state.shell, state.panelOpen);
-    if (state.shell === "dock" && state.shell === prev.shell) storage.setItem(OPEN_KEY, state.panelOpen ? "1" : "0");
+    // Clearing an expired or replaced session isn't a user preference.
+    if (state.phase !== "no-token" && state.shell === "dock" && state.shell === prev.shell)
+      storage.setItem(OPEN_KEY, state.panelOpen ? "1" : "0");
     if (state.shell === "sheet") {
       if (state.panelOpen && stop === "peek") stop = "half";
       if (!state.panelOpen) stop = "peek";

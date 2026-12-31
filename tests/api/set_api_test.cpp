@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "api/api.h"
+#include "api/delete_body.h"
 #include "support/json_body.h"
 #include "support/sample_tree.h"
 #include "util/json_value.h"
@@ -298,6 +299,25 @@ TEST_CASE("set/delete takes exactly one scan id and one reviewed revision") {
   REQUIRE(progress.find("attempt"));
   CHECK(progress.find("attempt")->number()->count == 83);
   CHECK_FALSE(progress.find("busy"));
+}
+
+TEST_CASE("only public review fields cross the local session boundary") {
+  SetBackend backend;
+  SetView review{.scan_id = 7, .revision = 3, .hard_links = true, .warnings = {"fixture warning"}};
+  const auto public_body = set_body(backend, review);
+  const auto envelope = parse_json(R"({"instance":"private","results":[],"token":"private",)" +
+                                   public_body.substr(1));
+  REQUIRE(envelope);
+  JsonWriter writer(JsonWriter::Style::compact);
+  writer.begin_object();
+  REQUIRE(copy_set_fields(writer, *envelope));
+  writer.end_object();
+  CHECK(writer.text() == public_body);
+  const auto incomplete = parse_json(R"({"members":[],"revision":3})");
+  REQUIRE(incomplete);
+  JsonWriter rejected;
+  rejected.begin_object();
+  CHECK_FALSE(copy_set_fields(rejected, *incomplete));
 }
 
 TEST_CASE("set/remove takes 1 to 1000 entries as one call") {

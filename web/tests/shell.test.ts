@@ -129,6 +129,14 @@ describe("edgeKeyWidth", () => {
   });
 });
 
+it("keeps the dock preference when the current session is cleared", () => {
+  const rig = mountRig(1440);
+  rig.store.update({ panelOpen: false });
+  rig.store.update({ panelOpen: true });
+  rig.store.finish({ ...rig.store.get(), phase: "no-token", panelOpen: false });
+  expect(rig.storage.map.get("maior.panel.open")).toBe("1");
+});
+
 describe("review height", () => {
   it("skips the half stop if the header and review controls would fill it", () => {
     expect(sheetStops(418, 134, true)).toEqual({ peek: 134, half: 410, full: 410 });

@@ -17,6 +17,73 @@ function recordingFetch(status: number, body: unknown) {
 }
 
 describe("ApiClient requests", () => {
+  it("binds a map to one instance, including through SSH, without tagging local host management", async () => {
+    const calls: string[] = [];
+    let instance = "first";
+    const api = new ApiClient({ token: "t", tree: "h-0123456789", fetch: async (url) => {
+      calls.push(url);
+      return Response.json(url.endsWith("/status")
+        ? { root_path: "/r", state: "ready", map_instance: instance, scan_id: 1 }
+        : { sources: [], revision: 3 });
+    } });
+    await api.status();
+    api.pinScan(1);
+    await api.removeFromSet([31], 2);
+    expect(calls.at(-1)).toBe("/api/v1/trees/h-0123456789/set/remove?entry=31&revision=2&map_instance=first");
+    await api.sources();
+    expect(calls.at(-1)).toBe("/api/v1/sources");
+    instance = "second";
+    await expect(api.status()).rejects.toMatchObject({ code: "map_replaced" });
+    expect(api.replaced).toBe(true);
+    expect(api.scanId).toBeNull();
+    await expect(api.removeFromSet([31], 2)).rejects.toMatchObject({ code: "map_replaced" });
+    expect(calls.filter((s) => s.includes("remove"))).toHaveLength(1);
+  });
+
+  it("stops a map on a replacement response to an edit, without retrying it", async () => {
+    const fetch = vi.fn(async () => Response.json({ error: "map_replaced", message: "Restarted" }, { status: 409 }));
+    const api = new ApiClient({ token: "t", fetch });
+    api.pinScan(4);
+    await expect(api.deleteItem(7, 42)).rejects.toMatchObject({ code: "map_replaced" });
+    expect(api.replaced).toBe(true);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("bounds status and list reads without expiring the session", async () => {
+    const clock = new AbortController();
+    const timer = vi.spyOn(AbortSignal, "timeout").mockReturnValue(clock.signal);
+    try {
+      const api = new ApiClient({ token: "t", fetch: (_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+      }) });
+      const status = api.status();
+      const review = api.deleteSet(true);
+      clock.abort(new DOMException("Slow read", "TimeoutError"));
+      await expect(status).rejects.toMatchObject({ name: "TimeoutError" });
+      await expect(review).rejects.toMatchObject({ name: "TimeoutError" });
+      expect(api.session.aborted).toBe(false);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
+  it("retires an old read even if a transport ignores cancellation and reuses an ID", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((ready) => { release = ready; });
+    const api = new ApiClient({ token: "t", fetch: async () => {
+      await gate;
+      return Response.json({ scan_id: 7, id: 4, offset: 0, items: [], total: 0 });
+    } });
+    api.pinScan(7);
+    const old = api.children(4, 0, 10);
+    api.pinScan(3);
+    api.pinScan(7);
+    release();
+    await expect(old).rejects.toMatchObject({ name: "AbortError" });
+    expect(api.session.aborted).toBe(false);
+    await expect(api.children(4, 0, 10)).resolves.toMatchObject({ scanId: 7, id: 4 });
+  });
+
   it("uses one bounded request in entry order for a large group on a host", async () => {
     const { calls, fetch } = recordingFetch(200, { revision: 12 });
     const api = new ApiClient({ token: "secret", tree: "h-0123456789", fetch });

@@ -114,7 +114,7 @@ struct ApiEnv {
       : api(backend,
             AccessRules{
                 .token = std::string(kToken), .port = kPort, .public_origin = public_origin},
-            kAssets) {}
+            kAssets, nullptr, "local-map") {}
 
   [[nodiscard]] Response call(std::string method, std::string path,
                               std::vector<std::pair<std::string, std::string>> params = {}) const {
@@ -239,6 +239,28 @@ TEST_CASE("a token from outside must be long and plain") {
   CHECK_THAT(*token_problem(std::string(31, 'a') + "&"), ContainsSubstring("only have"));
 }
 
+TEST_CASE("the instance guard rejects an action from a previous server with the same scan id") {
+  ApiEnv env;
+  env.backend.make_ready(1, test::sample_tree());
+  env.backend.current.delete_enabled = true;
+  const auto status = json(env.get("/api/v1/status"));
+  CHECK(*status.find("map_instance")->string() == "local-map");
+  const auto submit = [&](std::string instance) {
+    return env.call("POST", "/api/v1/delete",
+                    {{"id", "2"}, {"scan", "1"}, {"map_instance", std::move(instance)}});
+  };
+  const auto stale = submit("previous-map");
+  CHECK(stale.status == 409);
+  CHECK(error_code(stale) == "map_replaced");
+  CHECK(env.backend.deletes.empty());
+  CHECK(env.get("/api/v1/node", {{"id", "2"}, {"map_instance", "previous-map"}}).status == 409);
+  CHECK(env.get("/api/v1/node",
+                {{"id", "2"}, {"map_instance", "local-map"}, {"map_instance", "previous-map"}})
+            .status == 400);
+  CHECK(submit("local-map").status == 202);
+  CHECK(env.backend.deletes.size() == 1);
+}
+
 TEST_CASE("the status has the build id of the page files") {
   const ApiEnv env;
   const std::string build = *json(env.get("/api/v1/status")).find("build")->string();
@@ -359,7 +381,7 @@ TEST_CASE("status of the first scan") {
       R"("expected":null,"map":null},)"
       R"("ready":null,"error":null,"cancelled":false,"volume":null,"build":")" +
           build_id(kAssets) +
-          R"(","reveal_enabled":true,"delete_enabled":false,"review_enabled":false,"delete_state":"idle","set":null,"set_delete_state":"idle",)"
+          R"(","map_instance":"local-map","reveal_enabled":true,"delete_enabled":false,"review_enabled":false,"delete_state":"idle","set":null,"set_delete_state":"idle",)"
           R"("rules":null,"shape":null,"last_scan_saved":false,"ssh_sources":false})");
 }
 
@@ -418,7 +440,7 @@ TEST_CASE("status of a ready scan and of a failed rescan") {
       R"("error":null,"cancelled":false,)"
       R"("volume":{"total":994000000000,"free":112000000000},"build":")" +
           build_id(kAssets) +
-          R"(","reveal_enabled":true,"delete_enabled":false,"review_enabled":false,"delete_state":"idle","set":null,"set_delete_state":"idle",)"
+          R"(","map_instance":"local-map","reveal_enabled":true,"delete_enabled":false,"review_enabled":false,"delete_state":"idle","set":null,"set_delete_state":"idle",)"
           R"("rules":null,"shape":null,"last_scan_saved":false,"ssh_sources":false})");
   env.backend.current.state = ScanState::failed;
   env.backend.current.error = "cannot scan /r: gone";

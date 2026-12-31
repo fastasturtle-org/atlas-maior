@@ -1,11 +1,13 @@
 #pragma once
 
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <vector>
 
 #include "scan/os.h"
+#include "scan/windows_desktop_process.h"
 #include "scan/windows_util.h"
 
 namespace maior::os::win {
@@ -41,25 +43,31 @@ enum class WindowLaunch { command, picker };
 
 class WindowHelper {
  public:
+  using Spawn = std::function<decltype(start_window_helper)>;
   explicit WindowHelper(UINT_PTR id = 0) : id_(id) {}
   WindowHelper(const WindowHelper&) = delete;
   WindowHelper& operator=(const WindowHelper&) = delete;
   ~WindowHelper();
 
-  [[nodiscard]] bool start(HWND parent, const std::string& root, WindowLaunch launch);
+  [[nodiscard]] bool start(HWND parent, const std::string& root, WindowLaunch launch,
+                           const Spawn& spawn = start_window_helper);
   [[nodiscard]] std::optional<WindowEvent> next();
   [[nodiscard]] bool running() const;
+  void request_close();
+  [[nodiscard]] bool finished();
   bool close();
 
  private:
   void read(std::stop_token stop, HWND parent, std::string_view root, const Fd& output);
   void post(HWND parent, WindowEvent event);
+  [[nodiscard]] bool wait_for_exit() const;
 
   const UINT_PTR id_;
   Fd process_;
   Fd input_;
   std::mutex mutex_;
   std::deque<WindowEvent> events_;
+  bool clean_ = false;  // Written by the reader, inspected only after joining it.
   std::jthread reader_;
 };
 

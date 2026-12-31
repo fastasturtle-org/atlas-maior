@@ -444,6 +444,25 @@ describe("going to a search result", () => {
     expect(s.selectionInfo?.id).toBe(file.id);
   });
 
+  it("never applies a delayed search choice to a different navigation", async () => {
+    const t = await ready();
+    stops.push(() => t.controller.stop());
+    const file = deepFile(t.tree().root);
+    const found = (await t.api.search(file.name, 200)).items.find((i) => i.id === file.id)!;
+    const info = await t.api.node(file.id);
+    let release!: () => void;
+    const gate = new Promise<void>((ready) => { release = ready; });
+    vi.spyOn(t.api, "node").mockImplementationOnce(async () => { await gate; return info; });
+    const opening = t.controller.goToFound(found, 1);
+    await flush();
+    const other = t.tree().root.children.find((n) => n.kind === Kind.Dir && n.id !== file.parent!.id)!;
+    await t.controller.navigateTo(other.id);
+    release();
+    await opening;
+    expect(t.store.get().current?.id).toBe(other.id);
+    expect(t.store.get().selection).toBeNull();
+  });
+
   it("finds a result of an older tree again by its path", async () => {
     const t = await ready();
     stops.push(() => t.controller.stop());

@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "api/delete_body.h"
 #include "query/node.h"
 #include "removal/dialog.h"
 #include "util/json.h"
@@ -131,7 +132,7 @@ SessionResult<JsonValue> proposed(const Session& session, const std::vector<std:
   return request(session, writer.text());
 }
 
-std::string as_json(const Session& session, const JsonValue& value, bool add) {
+SessionResult<std::string> as_json(const Session& session, const JsonValue& value, bool add) {
   JsonWriter writer(JsonWriter::Style::compact);
   writer.begin_object();
   writer.key("schema");
@@ -143,14 +144,19 @@ std::string as_json(const Session& session, const JsonValue& value, bool add) {
   if (add) {
     writer.key("review_required");
     writer.boolean(true);
-  }
-  for (const auto key :
-       {"scan_id", "revision", "review_enabled", "delete_enabled", "places", "present", "allocated",
-        "files", "kept", "hard_links", "members", "warnings", "results"}) {
-    if (const auto* field = value.find(key)) {
+    for (const auto key : {"scan_id", "revision", "results"}) {
+      const auto* field = value.find(key);
+      if (!field) return invalid_response();
       writer.key(key);
       write_json(writer, *field);
     }
+  } else {
+    JsonFields fields(&value);
+    writer.key("review_enabled");
+    writer.boolean(fields.boolean("review_enabled"));
+    writer.key("delete_enabled");
+    writer.boolean(fields.boolean("delete_enabled"));
+    if (!fields.ok() || !api::copy_set_fields(writer, value)) return invalid_response();
   }
   writer.end_object();
   return writer.text();

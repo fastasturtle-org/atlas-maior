@@ -372,7 +372,20 @@ std::span<const Api::Route> Api::routes() {
 }
 
 Response Api::handle_api(const Request& request) const {
+  // For a host map the remote API owns the instance. Forward its guard unchanged.
   if (request.path.starts_with(kTreesPrefix)) return handle_tree(request);
+  if (const auto instance = request.param("map_instance")) {
+    if (*instance != instance_) return error(409, "map_replaced", "The map session changed.");
+    Request local = request;
+    if (std::erase_if(local.params,
+                      [](const auto& pair) { return pair.first == "map_instance"; }) != 1)
+      return error(400, "bad_parameter", "supply map_instance only once");
+    return dispatch(local);
+  }
+  return dispatch(request);
+}
+
+Response Api::dispatch(const Request& request) const {
   std::string_view allowed;
   for (const Route& route : routes()) {
     if (route.path != request.path) continue;
@@ -469,8 +482,7 @@ Response Api::set_view(const Request& request) const {
   if (!params.ok()) return bad_parameter(params);
   const auto view = backend_.delete_set(check);
   if (!view) return delete_refused(view.error());
-  const auto rules = backend_.rules_state();
-  return json_response(200, set_body(*view, rules ? rules->index_for(view->scan_id) : nullptr));
+  return json_response(200, set_body(backend_, *view));
 }
 
 Response Api::set_add(const Request& request) const {
@@ -631,7 +643,7 @@ Response Api::rules_rule(const Request& request) const {
 
 Response Api::status(const Request&) const {
   return json_response(200, status_body(backend_.status(), build_, sources_ && sources_->enabled(),
-                                        sources_ && sources_->bundle_missing()));
+                                        sources_ && sources_->bundle_missing(), instance_));
 }
 
 Response Api::rescan(const Request&) const {

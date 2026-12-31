@@ -278,7 +278,7 @@ void MapView::resume() {
 }
 
 void MapView::check_ready() {
-  check(LR"(!!document.querySelector('#app[data-home-ready="true"]'))", kMapReady, id_);
+  check(LR"(document.querySelector('#app')?.dataset.homeState)", kMapReady, id_);
 }
 
 void MapView::check_switch(UINT_PTR candidate) { check(kMayLeave, kMaySwitch, candidate); }
@@ -290,19 +290,30 @@ void MapView::check(const wchar_t* code, UINT message, UINT_PTR candidate) {
       [weak = weak_from_this(), message, candidate](HRESULT result, LPCWSTR value) -> HRESULT {
         const auto self = weak.lock();
         if (self && self->window_ && self->checked_id_ == candidate) {
-          self->checked_ =
-              self->loaded_ && SUCCEEDED(result) && value && std::wstring_view(value) == L"true";
+          const std::wstring_view answer =
+              self->loaded_ && SUCCEEDED(result) && value ? value : L"";
+          if (message == kMapReady) {
+            // WebView2 returns JSON. An absent value while the page starts is not a scan failure.
+            if (answer == L"\"ready\"")
+              self->checked_ = Check::ready;
+            else if (answer == L"\"failed\"")
+              self->checked_ = Check::failed;
+            else
+              self->checked_ = Check::waiting;
+          } else {
+            self->checked_ = answer == L"true" ? Check::ready : Check::failed;
+          }
           ::PostMessageW(self->window_, message, candidate, 0);
         }
         return S_OK;
       });
   if (!loaded_ || !trusted() || FAILED(view_->ExecuteScript(code, callback.Get()))) {
-    checked_ = false;
+    checked_ = message == kMapReady ? Check::waiting : Check::failed;
     ::PostMessageW(window_, message, candidate, 0);
   }
 }
 
-std::optional<bool> MapView::take_check(UINT_PTR candidate) {
+std::optional<MapView::Check> MapView::take_check(UINT_PTR candidate) {
   if (checked_id_ != candidate) return std::nullopt;
   return std::exchange(checked_, std::nullopt);
 }

@@ -107,6 +107,7 @@ export function marksPending(state: AppState): boolean {
 }
 
 export function canDeleteSet(state: AppState): boolean {
+  if (state.switchingRoot || (state.current && displayedScan(state) !== state.deleteSet?.scanId)) return false;
   return !!state.status?.deleteEnabled && (state.deleteSet?.present ?? 0) > 0 &&
     !isScanning(state) && !removalPending(state) && !marksPending(state) && !hasPausedMarks(state.deleteSet);
 }
@@ -329,6 +330,16 @@ export function displayedScan(state: AppState): number | null {
       (state.selectionInfo && state.selectionInfo.scanId !== scan) ||
       (state.hoverInfo && state.hoverInfo.scanId !== scan)) return null;
   return scan;
+}
+
+/** A visible ID can be used only by the client still pinned to the same tree. */
+export function actionScan(state: AppState, pinned: number | null): number | null {
+  return state.phase === "ready" && !state.switchingRoot && displayedScan(state) === pinned ? pinned : null;
+}
+
+/** The list can be current before the rectangles of Only the marked are ready. */
+export function mapActionScan(state: AppState, pinned: number | null): number | null {
+  return staleSetMap(state) ? null : actionScan(state, pinned);
 }
 
 /** "Open SSH host…" is offered: this computer's server can open hosts (a host tree is one of them). */

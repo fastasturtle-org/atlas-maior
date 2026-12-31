@@ -195,38 +195,15 @@ std::string progress_body(const DeleteProgress& progress) {
   return w.text();
 }
 
-std::string set_body(const SetView& view, const rules::Index* index) {
-  JsonWriter w(kCompact);
-  w.begin_object();
-  write_set_fields(w, view, index);
-  w.end_object();
-  return w.text();
-}
+namespace {
 
-void write_set_fields(JsonWriter& w, const SetView& view, const rules::Index* index) {
-  w.key("scan_id");
-  if (view.scan_id == 0) {
-    w.null();
-  } else {
-    w.integer(view.scan_id);
-  }
-  w.key("revision");
-  w.integer(view.revision);
-  w.key("places");
-  w.integer(view.members.size());
-  w.key("present");
-  w.integer(view.present);
-  w.key("allocated");
-  w.integer(view.allocated);
-  w.key("files");
-  w.integer(view.files);
-  w.key("kept");
-  w.integer(view.kept);
-  if (view.hard_links) {
-    w.key("hard_links");
-    w.boolean(true);
-  }
-  w.key("members");
+struct Review {
+  const SetView& view;
+  const rules::Index* index;
+};
+
+void write_members(JsonWriter& w, const Review& review) {
+  const auto& [view, index] = review;
   w.begin_array();
   for (const SetMember& member : view.members) {
     w.begin_object();
@@ -287,10 +264,72 @@ void write_set_fields(JsonWriter& w, const SetView& view, const rules::Index* in
     w.end_object();
   }
   w.end_array();
-  w.key("warnings");
+}
+
+void write_warnings(JsonWriter& w, const Review& review) {
   w.begin_array();
-  for (const std::string& warning : view.warnings) w.string(warning);
+  for (const std::string& warning : review.view.warnings) w.string(warning);
   w.end_array();
+}
+
+// This table is both the encoding and the allowlist. Adding a public property
+// here exposes it to both clients without forwarding unrelated envelope keys.
+struct ReviewField {
+  std::string_view key;
+  void (*write)(JsonWriter&, const Review&);
+  bool SetView::* present_if = nullptr;
+};
+
+constexpr ReviewField kReviewFields[] = {
+    {"scan_id",
+     [](JsonWriter& w, const Review& r) {
+       if (r.view.scan_id == 0)
+         w.null();
+       else
+         w.integer(r.view.scan_id);
+     }},
+    {"revision", [](JsonWriter& w, const Review& r) { w.integer(r.view.revision); }},
+    {"places", [](JsonWriter& w, const Review& r) { w.integer(r.view.members.size()); }},
+    {"present", [](JsonWriter& w, const Review& r) { w.integer(r.view.present); }},
+    {"allocated", [](JsonWriter& w, const Review& r) { w.integer(r.view.allocated); }},
+    {"files", [](JsonWriter& w, const Review& r) { w.integer(r.view.files); }},
+    {"kept", [](JsonWriter& w, const Review& r) { w.integer(r.view.kept); }},
+    {"hard_links", [](JsonWriter& w, const Review&) { w.boolean(true); }, &SetView::hard_links},
+    {"members", write_members},
+    {"warnings", write_warnings},
+};
+
+}  // namespace
+
+void write_set_fields(JsonWriter& writer, const Backend& backend, const SetView& view) {
+  const auto rules = backend.rules_state();
+  const Review review{view, rules ? rules->index_for(view.scan_id) : nullptr};
+  for (const auto& field : kReviewFields) {
+    if (field.present_if && !(view.*field.present_if)) continue;
+    writer.key(field.key);
+    field.write(writer, review);
+  }
+}
+
+std::string set_body(const Backend& backend, const SetView& view) {
+  JsonWriter writer(kCompact);
+  writer.begin_object();
+  write_set_fields(writer, backend, view);
+  writer.end_object();
+  return writer.text();
+}
+
+bool copy_set_fields(JsonWriter& writer, const JsonValue& reply) {
+  for (const auto& field : kReviewFields) {
+    const auto* value = reply.find(field.key);
+    if (!value) {
+      if (field.present_if) continue;
+      return false;
+    }
+    writer.key(field.key);
+    write_json(writer, *value);
+  }
+  return true;
 }
 
 Response edit_body(const SetEditDone& done) {

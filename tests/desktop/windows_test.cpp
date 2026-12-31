@@ -1,10 +1,14 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <format>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "scan/windows_map.h"
@@ -214,6 +218,14 @@ class TestHost {
             fail_next_load = false;
             message.message = kViewFailed;
           }
+          if (message.message == kViewReady && fail_next_scan) {
+            // Present the shell with a terminal first status. The real page
+            // keeps polling its fixture, so isolate the status element it updates.
+            fail_next_scan = false;
+            auto* candidate = map->pending_page();
+            REQUIRE(candidate);
+            REQUIRE(report_failed_scan(candidate));
+          }
           const auto result = map->event(message.message, message.wParam);
           if (fail_next_load && message.message == kPlaceChosen)
             REQUIRE(map->event(kOpenPlaces, message.wParam) == MapWindow::Result::handled);
@@ -244,6 +256,17 @@ class TestHost {
         });
     if (FAILED(page->ExecuteScript(code, callback.Get()))) return false;
     return wait([&] { return answer->has_value(); }) && **answer;
+  }
+
+  bool report_failed_scan(ICoreWebView2* page) {
+    return evaluate(page,
+                    LR"((() => {
+      const current = document.getElementById("app");
+      const failure = current.cloneNode(false);
+      failure.dataset.homeState = "failed";
+      current.replaceWith(failure);
+      return true;
+    })())");
   }
 
   // Input is confined to this hidden renderer. The system pointer and keyboard never move.
@@ -286,6 +309,7 @@ class TestHost {
   HWND window = nullptr;
   MapWindow* map = nullptr;
   bool fail_next_load = false;
+  bool fail_next_scan = false;
   bool close_during_switch = false;
   unsigned navigations = 0;
 
@@ -336,6 +360,97 @@ void check_closed(const fs::path& root) {
   CHECK(result->status.code == 3);
 }
 
+TEST_CASE("Windows Home stays responsive while the old helper stops") {
+  const test::TempDir h;
+  const test::TempHome home(h.path());
+  test::require_test_home();
+  const auto base = fs::canonical(h.path());
+  const auto first = base / "first";
+  const auto second = base / "second";
+  for (const auto& folder : {first, second}) test::write_file(folder / "work/item", 1024);
+  TestHost host;
+  REQUIRE(host.window);
+  REQUIRE_FALSE(::IsWindowVisible(host.window));
+  if (!runtime_available()) SKIP("WebView2 runtime unavailable");
+
+  const bool reject = GENERATE(false, true);
+  CAPTURE(reject);
+  const auto slow = (reject ? second : first).generic_string();
+  Fd writer, process;
+  const auto duplicate = [](const Fd& file) {
+    HANDLE copy = nullptr;
+    const auto self = ::GetCurrentProcess();
+    REQUIRE(::DuplicateHandle(self, handle_of(file), self, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS));
+    return own(copy);
+  };
+  MapWindow map(base / "App", test_places, TestPicker::pick,
+                [&](std::span<const std::string> argv, wchar_t* env, Fd& child) {
+                  auto result = start_window_helper(argv, env, child);
+                  if (result && argv.back() == slow) {
+                    writer = duplicate(result->input);
+                    process = duplicate(child);
+                  }
+                  return result;
+                });
+  host.map = &map;
+  REQUIRE(map.start(host.window, {first, WindowLaunch::command}));
+  const auto ready = [&] {
+    return map.page() &&
+           host.evaluate(map.page(), LR"(!!document.querySelector('#app[data-tree="shown"]'))");
+  };
+  REQUIRE(host.wait(ready));
+  const auto original = map.page();
+  host.click(original, LR"(.rail-tab[data-sheet="home"])");
+  REQUIRE(host.wait(
+      [&] { return host.evaluate(original, L"!!document.querySelector('[data-place-action]')"); }));
+
+  // Keep the real helper alive via an extra pipe writer. Release the writer only
+  // after the active renderer has responded, with a fallback for a broken handover.
+  std::jthread delay;
+  const auto hold = [&] {
+    REQUIRE(writer.get() != -1);
+    delay = std::jthread([copy = std::move(writer)](std::stop_token stop) mutable {
+      std::mutex mutex;
+      std::unique_lock lock(mutex);
+      std::condition_variable_any wake;
+      wake.wait_for(lock, stop, 8s, [] { return false; });
+      copy = Fd();
+    });
+  };
+  if (!reject) hold();
+  host.fail_next_load = reject;
+  host.click(original, LR"(a[data-place-action="place/1"])");
+  if (reject) {
+    REQUIRE(host.wait([&] { return writer.get() != -1; }));
+    hold();
+    REQUIRE(host.wait([&] {
+      return !host.fail_next_load &&
+             host.evaluate(
+                 original,
+                 L"document.querySelector('.home-message').classList.contains('is-error')");
+    }));
+    CHECK(map.page() == original);
+    host.click(map.page(), L"#home-current");
+    REQUIRE(host.wait(
+        [&] { return host.evaluate(original, L"document.querySelector('#home-page').hidden"); }));
+  } else {
+    REQUIRE(host.wait([&] { return map.page() != original && ready(); }));
+  }
+  REQUIRE(map.draining());
+  REQUIRE(::PostMessageW(host.window, kOpenPlaces, reject ? 1 : 2, 0));
+  REQUIRE(host.wait([&] {
+    return host.evaluate(map.page(), L"document.querySelector('#app').dataset.homeOpen === 'true'");
+  }));
+  CHECK(::WaitForSingleObject(handle_of(process), 0) == WAIT_TIMEOUT);
+  REQUIRE_FALSE(::IsWindowVisible(host.window));
+  delay.request_stop();
+  REQUIRE(host.wait([&] { return !map.draining(); }));
+  CHECK(::WaitForSingleObject(handle_of(process), 0) == WAIT_OBJECT_0);
+  CHECK(map.close());
+  check_closed(first);
+  check_closed(second);
+}
+
 TEST_CASE("Windows Home switches roots in one hidden window and restores each review list") {
   const test::TempDir h;
   const test::TempHome home(h.path());
@@ -357,7 +472,7 @@ TEST_CASE("Windows Home switches roots in one hidden window and restores each re
     return map.page() &&
            host.evaluate(
                map.page(),
-               LR"(!!document.querySelector('#app[data-tree="shown"][data-home-ready="true"]'))");
+               LR"(!!document.querySelector('#app[data-tree="shown"][data-home-state="ready"]'))");
   };
   REQUIRE(host.wait(ready));
   REQUIRE(recent_folders(data).empty());
@@ -468,11 +583,30 @@ TEST_CASE("Windows Home switches roots in one hidden window and restores each re
   REQUIRE(map.page() == original);
   CHECK(host.evaluate(
       original, L"performance.timeOrigin === window.firstLoad && blocked && homeRequests === 2"));
+  REQUIRE(host.wait([&] { return !map.draining(); }));
+  check_closed(second);
+  check_marks(first, 1, false);
+  host.fail_next_scan = true;
+  const auto before_failure = host.navigations;
+  REQUIRE(host.evaluate(original, L"window.previousSnapshot = snapshot.generation; true"));
+  choose(L"place/1");
+  REQUIRE(host.wait(
+      [&] {
+        return !host.fail_next_scan && host.navigations > before_failure && !map.pending_page() &&
+               map.page() == original &&
+               host.evaluate(original,
+                             L"snapshot.generation > previousSnapshot && "
+                             L"snapshot.error === 'open' && !snapshot.busy && "
+                             L"performance.timeOrigin === window.firstLoad");
+      },
+      5s));
+  REQUIRE(host.wait([&] { return !map.draining(); }));
   check_closed(second);
   check_marks(first, 1, false);
   browse(second);
   REQUIRE(host.wait([&] { return map.page() != original && ready(); }));
   REQUIRE_FALSE(::IsWindowVisible(host.window));
+  REQUIRE(host.wait([&] { return !map.draining(); }));
   check_closed(first);
   check_marks(second, 0, true);
   auto* replacement = map.page();
@@ -483,6 +617,7 @@ TEST_CASE("Windows Home switches roots in one hidden window and restores each re
   REQUIRE(found != paths.end());
   choose(std::format(L"recent/{}", found - paths.begin()).c_str());
   REQUIRE(host.wait([&] { return map.page() != replacement && ready(); }));
+  REQUIRE(host.wait([&] { return !map.draining(); }));
   check_closed(second);
   check_marks(first, 1, true);
   host.click(map.page(), LR"(.rail-tab[data-sheet="home"])");
@@ -520,7 +655,7 @@ TEST_CASE("Windows Home cancels lookalike and scripted links in a hidden WebView
   auto* page = map->page();
   REQUIRE(host.wait([&] {
     return host.evaluate(
-        page, LR"(!!document.querySelector('#app[data-tree="shown"][data-home-ready="true"]'))");
+        page, LR"(!!document.querySelector('#app[data-tree="shown"][data-home-state="ready"]'))");
   }));
   map->home();
   REQUIRE(host.evaluate(page,
@@ -556,16 +691,16 @@ TEST_CASE("Windows Home cancels lookalike and scripted links in a hidden WebView
   host.click(page, L"#test-link");
   REQUIRE(host.evaluate(page, L"document.querySelector('#app').dataset.switchSafe === 'false'"));
   map->check_switch(7);
-  std::optional<bool> safe;
+  std::optional<MapView::Check> safe;
   REQUIRE(host.wait([&] { return (safe = map->take_check(7)).has_value(); }));
-  CHECK_FALSE(*safe);
+  CHECK(*safe == MapView::Check::failed);
   CHECK_FALSE(map->take_check(7));
   set_link(L"/.maior/places/5/browse");
   map->home();
   REQUIRE(host.evaluate(page, L"document.querySelector('#app').dataset.switchSafe === 'true'"));
   map->check_switch(8);
   REQUIRE(host.wait([&] { return (safe = map->take_check(8)).has_value(); }));
-  CHECK(*safe);
+  CHECK(*safe == MapView::Check::ready);
   CHECK_FALSE(map->take_action());
   host.click(page, L"#test-link");
   std::optional<HomeAction> command;

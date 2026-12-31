@@ -11,7 +11,8 @@ import type { ChainRow } from "../src/model/chain.ts";
 import { commandList } from "../src/views/commands.ts";
 import { diskModel, diskSplit } from "../src/views/placemodel.ts";
 import { runAction } from "../src/views/keys.ts";
-import { causeLine, errorCauses, reviewModel, reviewPhase, setTarget, setToggleModel, WAIT_TEXT } from "../src/views/setmodel.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
+import { causeLine, errorCauses, reviewPhase, setTarget, setToggleModel, WAIT_TEXT } from "../src/views/setmodel.ts";
 import { sampleLayout } from "./helpers.ts";
 
 function member(partial: Partial<SetMember> & { id: number | null }): SetMember {
@@ -184,7 +185,7 @@ describe("the set toggle and its words", () => {
     expect(setToggleModel(s).title).toMatch(new RegExp(`${WAIT_TEXT.replace(/\./g, "\\.")}$`));
     expect(setToggleModel(state({ deleteSet: set, selection: 4, selectionInfo: node({ id: 4, path: "/r/a/y" }) })).off).toBe(false);
     const single: Deletion = { phase: "confirming", name: "x", path: "/r/x", progress: null, message: null };
-    const review = reviewModel(state({ deleteSet: set, deletion: single }));
+    const review = setListModel(state({ deleteSet: set, deletion: single }), "place");
     expect(review.canEdit).toBe(false);
     expect(review.canDelete).toBe(false);
   });
@@ -354,19 +355,19 @@ describe("the review", () => {
       member({ entry: 2, id: 2, path: "/r/a.txt", isDir: false, changed: "a.txt changed since the scan; rescan first" }),
       member({ entry: 4, id: null, path: "/r/gone" }),
     ]);
-    const model = reviewModel(state({ deleteSet: set }));
-    expect(model.heading).toBe("To delete in /r");
-    expect(model.rows.map((r) => [r.folder, r.name, r.gone])).toEqual([
+    const model = setListModel(state({ deleteSet: set }), "size");
+    const { rows, size } = model.groups[0]!;
+    expect(rows.map((r) => [r.folder, r.name, r.gone])).toEqual([
       ["", "big/", false],
       ["", "a.txt", false],
       ["", "gone/", true],
     ]);
-    expect(model.rows[0]!.warnings).toEqual(["Very large.", "Many files: 200,000."]);
-    expect(model.rows[0]!.kept).toEqual([{ entry: 3, path: "keep", size: "5 B", gone: false, warning: null }]);
-    expect(model.rows[1]!.warnings[0]).toBe("a.txt changed since the scan; rescan first.");
-    expect(model.rows[2]!.warnings).toEqual(["Gone: not in the last scan, so it is skipped."]);
-    expect(model.rows.map((r) => r.files)).toEqual(["200,000 files", "10 files", ""]);
-    expect(model.summary).toMatch(/^Deletes 60\.0 GB, 200,010 files, in 2 items\. 1 excluded item stays\.$/);
+    expect(rows[0]!.warnings).toEqual(["Over 10 GB.", "Over 100,000 files: 200,000."]);
+    expect(rows[0]!.kept).toEqual([{ entry: 3, id: 7, path: "/r/big/keep", folder: "", name: "keep", size: "5 B", gone: false, warning: null }]);
+    expect(rows[1]!.warnings).toEqual(["a.txt changed since the scan; rescan first."]);
+    expect(rows[2]).toMatchObject({ size: "gone", bytes: 0 });
+    expect(size).toBe("60.0 GB");
+    expect(model.deleteText).toBe("Delete 2 items · 60.0 GB…");
     expect(model.canDelete).toBe(true);
   });
 
@@ -381,16 +382,17 @@ describe("the review", () => {
       ],
     });
     const left = member({ entry: 2, id: 2, path: "/r/c", kept: [{ entry: 5, path: "/r/c/k", id: null, allocated: 0, files: 0, changed: null, unsure: null }] });
-    const model = reviewModel(state({ deleteSet: view([renamed, left]) }));
-    expect(model.rows[0]!.warnings).toEqual(["An excluded item below changed on disk, so this folder is skipped. Use Mark to delete on that item, or rescan."]);
-    expect(model.rows[0]!.kept.map((k) => k.warning)).toEqual(["The excluded item b/k is gone or renamed.", null]);
-    expect(model.rows[1]!.warnings).toEqual(["An excluded item is not in the last scan: all the rest of this folder will be deleted."]);
-    expect(model.rows[1]!.kept[0]!.warning).toBe("Not in the last scan: nothing to exclude.");
-    expect(model.summary).toMatch(/ 2 excluded items stay\.$/);
+    const { rows } = setListModel(state({ deleteSet: view([renamed, left]) }), "size").groups[0]!;
+    expect(rows[0]!.warnings).toEqual(["An excluded item changed on disk, so this folder is skipped."]);
+    expect(rows[0]!.kept.map((k) => k.warning)).toEqual(["the excluded item b/k is gone or renamed.", null]);
+    expect(rows[0]!.kept[0]).toMatchObject({ folder: "b/", name: "k" });
+    expect(rows[1]!.warnings).toEqual(["An excluded item is not in the last scan: all the rest of this folder will be deleted."]);
+    expect(rows[1]!.kept[0]).toMatchObject({ gone: true, size: "gone" });
+    expect(rows.flatMap((r) => r.kept).filter((k) => !k.gone)).toHaveLength(2);
   });
 
   it("warns on the place and the kept row when the delete cannot hold a kept item by its path", () => {
-    const unsure = "the excluded item has another path in the tree";
+    const unsure = "The excluded item has another path in the tree.";
     const odd = member({
       id: 1,
       path: "/r/a",
@@ -400,21 +402,23 @@ describe("the review", () => {
         { entry: 4, path: "/r/a/ok", id: 8, allocated: 5, files: 1, changed: null, unsure: null },
       ],
     });
-    const model = reviewModel(state({ deleteSet: view([odd]) }));
-    expect(model.rows[0]!.warnings).toEqual(["An excluded item here cannot be checked safely, so this folder is skipped. To delete it whole, use Mark to delete on that item."]);
-    expect(model.rows[0]!.kept.map((k) => k.warning)).toEqual(["The excluded item has another path in the tree.", null]);
+    const row = setListModel(state({ deleteSet: view([odd]) }), "size").groups[0]!.rows[0]!;
+    expect(row.warnings).toEqual(["An excluded item here cannot be checked safely, so this folder is skipped."]);
+    expect(row.kept.map((k) => k.warning)).toEqual([unsure, null]);
   });
 
   it("passes on the places that the server left out of the saved set", () => {
     const left = "/r/a was not marked to delete: its excluded item /r/a//b is not a plain path";
-    expect(reviewModel(state({ deleteSet: { ...view([]), warnings: [left] } })).warnings).toEqual([left]);
-    expect(reviewModel(state({ deleteSet: view([]) })).warnings).toEqual([]);
+    expect(setListModel(state({ deleteSet: { ...view([]), warnings: [left] } }), "place").warnings).toEqual([left]);
+    expect(setListModel(state({ deleteSet: view([]) }), "place").warnings).toEqual([]);
   });
 
   it("cannot delete an empty set, a set of gone places, or during a scan", () => {
-    expect(reviewModel(state({ deleteSet: view([]) })).canDelete).toBe(false);
-    expect(reviewModel(state({ deleteSet: view([member({ id: null })]) })).summary).toBe("No marked item is in the last scan.");
-    expect(reviewModel(state({ deleteSet: view([member({ id: 1 })]), status: status({ state: "scanning" }) })).canDelete).toBe(false);
+    expect(setListModel(state({ deleteSet: view([]) }), "place").canDelete).toBe(false);
+    const gone = setListModel(state({ deleteSet: view([member({ id: null })]) }), "place");
+    expect(gone.canDelete).toBe(false);
+    expect(gone.groups[0]!.rows[0]!.gone).toBe(true);
+    expect(setListModel(state({ deleteSet: view([member({ id: 1 })]), status: status({ state: "scanning" }) }), "place").canDelete).toBe(false);
   });
 
   const progress = (partial: Partial<SetDeleteProgress>): SetDeleteProgress => ({

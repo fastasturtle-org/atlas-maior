@@ -10,7 +10,8 @@ class MapWindow {
   enum class Result { handled, raise, close, helper_error, runtime_error };
 
   explicit MapWindow(std::filesystem::path data, Places places = local_places,
-                     PlacesWindow::Picker picker = browse_folder);
+                     PlacesWindow::Picker picker = browse_folder,
+                     WindowHelper::Spawn spawn = start_window_helper);
   ~MapWindow();
   [[nodiscard]] bool start(HWND window, const FolderChoice& choice);
   [[nodiscard]] Result event(UINT message, WPARAM id);
@@ -19,6 +20,8 @@ class MapWindow {
   void focus();
   bool close();
   [[nodiscard]] ICoreWebView2* page() const;
+  [[nodiscard]] ICoreWebView2* pending_page() const;
+  [[nodiscard]] bool draining() const { return !retiring_.empty(); }
 
  private:
   struct Session;
@@ -27,7 +30,8 @@ class MapWindow {
   Result fail(Result problem);
   Result commit();
   void choose(HomeAction action);
-  bool discard();
+  void retire(std::unique_ptr<Session> session);
+  void collect();
   void publish(HomeSnapshot::State state = HomeSnapshot::State::idle);
   void show_root();
 
@@ -35,12 +39,14 @@ class MapWindow {
   std::filesystem::path data_;
   Places places_;
   PlacesWindow::Picker picker_;
+  WindowHelper::Spawn spawn_;
   UINT_PTR last_id_ = 0;
   std::uint64_t generation_ = 0;
   bool busy_ = false;
   bool clean_ = true;
   std::unique_ptr<Session> current_;
   std::unique_ptr<Session> pending_;
+  std::vector<std::unique_ptr<Session>> retiring_;
 };
 
 }  // namespace maior::os::win

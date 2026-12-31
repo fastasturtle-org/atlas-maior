@@ -182,7 +182,8 @@ struct Golden {
 
 TEST_CASE("each route gives the same bytes as before") {
   GoldenBackend backend;
-  const Api api(backend, AccessRules{.token = std::string(kToken), .port = kPort}, kAssets);
+  const Api api(backend, AccessRules{.token = std::string(kToken), .port = kPort}, kAssets, nullptr,
+                "map-1");
   const std::vector<Golden>
       cases{
           {"GET",
@@ -190,7 +191,8 @@ TEST_CASE("each route gives the same bytes as before") {
            {},
            200,
            R"json({"state":"scanning","root_path":"/r","scan_id":7,)json"
-           R"json("scanning":{"files":10,"dirs":2,"allocated":4096,"elapsed_ms":33,"expected":{"items":99,"source":"volume"},"map":null},"ready":{"files":4,"dirs":4,"allocated":1450,"logical":391,"errors":1,"elapsed_ms":120,"finished_unix_ms":1000000000,"not_entered":{"count":1,"items":[{"id":7,"path":"/r/a/empty"}]}},"error":null,"cancelled":false,"volume":{"total":1000,"free":400},"build":"3753e59b7023eeef","reveal_enabled":true,"delete_enabled":true,"review_enabled":true,"delete_state":"done","set":{"revision":5,"places":2},"set_delete_state":"removing","rules":{"revision":3,"state":"matching","errors":1},"shape":null,"last_scan_saved":false,"ssh_sources":false})json"},
+           R"json("scanning":{"files":10,"dirs":2,"allocated":4096,"elapsed_ms":33,"expected":{"items":99,"source":"volume"},"map":null},"ready":{"files":4,"dirs":4,"allocated":1450,"logical":391,"errors":1,"elapsed_ms":120,"finished_unix_ms":1000000000,"not_entered":{"count":1,"items":[{"id":7,"path":"/r/a/empty"}]}},"error":null,"cancelled":false,"volume":{"total":1000,"free":400},"build":"3753e59b7023eeef","map_instance":"map-1",)json"
+           R"json("reveal_enabled":true,"delete_enabled":true,"review_enabled":true,"delete_state":"done","set":{"revision":5,"places":2},"set_delete_state":"removing","rules":{"revision":3,"state":"matching","errors":1},"shape":null,"last_scan_saved":false,"ssh_sources":false})json"},
           {"GET",
            "/api/v1/groups",
            {},
@@ -219,12 +221,12 @@ TEST_CASE("each route gives the same bytes as before") {
            {{"id", "0"}},
            200,
            R"json({"scan_id":7,"id":0,"name":"/r","path":"/r","kind":1,"allocated":1450,"logical":391,"files":4,"dirs":3,"created":1,"modified":300,"deletable":false,"protected":"the scanned folder","ancestors":[],"rules_state":"matching","rule":null,"inside":null,"places":[]})json"},
-          {"GET", "/api/v1/node", {{"id", "7"}}, 200, R"json({"scan_id":7,"id":7,"name":"empty","path":"/r/a/empty","kind":1,"allocated":0,"logical":0,"files":0,"dirs":0,"created":40,"modified":700,"not_entered":true,"deletable":false,"protected":"a mount point of another file system","ancestors":[{"id":0,"name":"/r"},{"id":2,"name":"a"}],"rules_state":"matching","rule":null,"inside":null,"places":[]})json"},
           {"GET",
-           "/api/v1/children",
-           {{"id", "2"}},
+           "/api/v1/node",
+           {{"id", "7"}},
            200,
-           R"json({"scan_id":7,"id":2,"total":3,"offset":0,"items":[{"id":5,"name":"y","kind":0,"allocated":300,"logical":250,"files":1,"created":30,"modified":300,"group":0,"deletable":true},{"id":6,"name":"x","kind":0,"allocated":100,"logical":90,"files":1,"created":20,"modified":100,"group":0,"deletable":true},{"id":7,"name":"empty","kind":1,"allocated":0,"logical":0,"files":0,"created":40,"modified":700,"group":-1,"not_entered":true,"deletable":false,"protected":"a mount point of another file system"}]})json"},
+           R"json({"scan_id":7,"id":7,"name":"empty","path":"/r/a/empty","kind":1,"allocated":0,"logical":0,"files":0,"dirs":0,"created":40,"modified":700,"not_entered":true,"deletable":false,"protected":"a mount point of another file system","ancestors":[{"id":0,"name":"/r"},{"id":2,"name":"a"}],"rules_state":"matching","rule":null,"inside":null,"places":[]})json"},
+          {"GET", "/api/v1/children", {{"id", "2"}}, 200, R"json({"scan_id":7,"id":2,"total":3,"offset":0,"items":[{"id":5,"name":"y","kind":0,"allocated":300,"logical":250,"files":1,"created":30,"modified":300,"group":0,"deletable":true},{"id":6,"name":"x","kind":0,"allocated":100,"logical":90,"files":1,"created":20,"modified":100,"group":0,"deletable":true},{"id":7,"name":"empty","kind":1,"allocated":0,"logical":0,"files":0,"created":40,"modified":700,"group":-1,"not_entered":true,"deletable":false,"protected":"a mount point of another file system"}]})json"},
           {"GET",
            "/api/v1/node",
            {{"id", "99"}},
@@ -276,11 +278,7 @@ TEST_CASE("each route gives the same bytes as before") {
            {{"path", "/r/a/y"}},
            200,
            R"json({"scan_id":7,"id":5,"name":"y","path":"/r/a/y","kind":0,"allocated":300,"logical":250,"files":1,"dirs":0,"created":30,"modified":300,"deletable":true,"protected":null,"ancestors":[{"id":0,"name":"/r"},{"id":2,"name":"a"}],"rules_state":"matching","rule":null,"inside":null,"places":[]})json"},
-          {"GET",
-           "/api/v1/breakdown",
-           {{"id", "0"}},
-           200,
-           R"json({"scan_id":7,"id":0,"groups":[{"group":0,"allocated":1450,"logical":391,"files":4},{"group":1,"allocated":0,"logical":0,"files":0},{"group":2,"allocated":0,"logical":0,"files":0},{"group":3,"allocated":0,"logical":0,"files":0},{"group":4,"allocated":0,"logical":0,"files":0},{"group":5,"allocated":0,"logical":0,"files":0},{"group":6,"allocated":0,"logical":0,"files":0},{"group":7,"allocated":0,"logical":0,"files":0},{"group":8,"allocated":0,"logical":0,"files":0},{"group":9,"allocated":0,"logical":0,"files":0},{"group":10,"allocated":0,"logical":0,"files":0},{"group":11,"allocated":0,"logical":0,"files":0}],"ages":[{"age":0,"allocated":0,"logical":0,"files":0},{"age":1,"allocated":1400,"logical":341,"files":3},{"age":2,"allocated":0,"logical":0,"files":0},{"age":3,"allocated":0,"logical":0,"files":0},{"age":4,"allocated":0,"logical":0,"files":0},{"age":5,"allocated":0,"logical":0,"files":0},{"age":-1,"allocated":50,"logical":50,"files":1}]})json"},
+          {"GET", "/api/v1/breakdown", {{"id", "0"}}, 200, R"json({"scan_id":7,"id":0,"groups":[{"group":0,"allocated":1450,"logical":391,"files":4},{"group":1,"allocated":0,"logical":0,"files":0},{"group":2,"allocated":0,"logical":0,"files":0},{"group":3,"allocated":0,"logical":0,"files":0},{"group":4,"allocated":0,"logical":0,"files":0},{"group":5,"allocated":0,"logical":0,"files":0},{"group":6,"allocated":0,"logical":0,"files":0},{"group":7,"allocated":0,"logical":0,"files":0},{"group":8,"allocated":0,"logical":0,"files":0},{"group":9,"allocated":0,"logical":0,"files":0},{"group":10,"allocated":0,"logical":0,"files":0},{"group":11,"allocated":0,"logical":0,"files":0}],"ages":[{"age":0,"allocated":0,"logical":0,"files":0},{"age":1,"allocated":1400,"logical":341,"files":3},{"age":2,"allocated":0,"logical":0,"files":0},{"age":3,"allocated":0,"logical":0,"files":0},{"age":4,"allocated":0,"logical":0,"files":0},{"age":5,"allocated":0,"logical":0,"files":0},{"age":-1,"allocated":50,"logical":50,"files":1}]})json"},
           {"GET",
            "/api/v1/search",
            {{"q", "em"}},
@@ -301,7 +299,11 @@ TEST_CASE("each route gives the same bytes as before") {
            {},
            200,
            R"json({"state":"done","id":1,"scan_id":7,"path":"/r/a","total":{"files":2,"bytes":400},"removed":{"files":1,"bytes":100},"current":null,"errors":1,"causes":{"permission_denied":0,"locked":1,"other":0},"messages":["y: busy"],"problem":null,"log_error":"disk full","result":{"scan_id":8,"parent_id":0},"rescan":true,"elapsed_ms":12})json"},
-          {"GET", "/api/v1/set", {}, 200, R"json({"scan_id":7,"revision":5,"places":2,"present":1,"allocated":300,"files":1,"kept":1,"members":[{"entry":1,"path":"/r/a","id":1,"kind":1,"allocated":300,"files":1,"kept_allocated":100,"changed":null,"rule":null,"kept":[{"entry":2,"path":"/r/a/x","id":5,"allocated":100,"files":1,"changed":null,"unsure":null}]},{"entry":3,"path":"/r/gone","id":null,"kind":null,"allocated":0,"files":0,"kept_allocated":0,"changed":null,"rule":null,"kept":[]}],"warnings":[]})json"},
+          {"GET",
+           "/api/v1/set",
+           {},
+           200,
+           R"json({"scan_id":7,"revision":5,"places":2,"present":1,"allocated":300,"files":1,"kept":1,"members":[{"entry":1,"path":"/r/a","id":1,"kind":1,"allocated":300,"files":1,"kept_allocated":100,"changed":null,"rule":null,"kept":[{"entry":2,"path":"/r/a/x","id":5,"allocated":100,"files":1,"changed":null,"unsure":null}]},{"entry":3,"path":"/r/gone","id":null,"kind":null,"allocated":0,"files":0,"kept_allocated":0,"changed":null,"rule":null,"kept":[]}],"warnings":[]})json"},
           {"GET",
            "/api/v1/set",
            {{"check", "1"}},
