@@ -7,6 +7,18 @@ namespace {
 
 constexpr std::string_view kBad = "\xEF\xBF\xBD";
 
+TEST_CASE("UTF-8 encodes scalar values at every width boundary") {
+  for (const char32_t value :
+       {0, 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xE000, 0xFFFF, 0x10000, 0x10FFFF}) {
+    std::string text = "prefix";
+    append_utf8(text, value);
+    CHECK(invalid_utf8_offset(text) == text.size());
+    char32_t got = 0;
+    CHECK(decode_utf8(text, 6, got) == text.size() - 6);
+    CHECK(got == value);
+  }
+}
+
 TEST_CASE("valid UTF-8 is not changed") {
   const std::string_view text = "plain \xC3\x9C\xD1\x84\xE6\x97\xA5\xF0\x9F\x8E\x89";
   CHECK(to_utf8_lossy(text) == text);

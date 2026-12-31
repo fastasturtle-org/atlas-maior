@@ -15,6 +15,9 @@ namespace maior {
 // The code point at i of valid UTF-8, and the length of its sequence.
 [[nodiscard]] std::size_t decode_utf8(std::string_view text, std::size_t i, char32_t& code);
 
+// Append a Unicode scalar value. Each parser decides how to handle invalid input.
+void append_utf8(std::string& out, char32_t code);
+
 // A control character (C0, DEL, C1)?
 [[nodiscard]] bool control_char(char32_t code);
 

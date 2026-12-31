@@ -6,11 +6,9 @@
 #include <string_view>
 #include <vector>
 
-namespace maior::rules {
+#include "util/glob.h"
 
-// `*` is any run of bytes, `?` one byte; the rest compare byte by byte.
-[[nodiscard]] bool glob_match(std::string_view pattern, std::string_view name);
-[[nodiscard]] bool has_wildcard(std::string_view pattern);
+namespace maior::rules {
 
 // A name glob for a part of a path; "**" alone is any number of folders.
 struct PathPart {

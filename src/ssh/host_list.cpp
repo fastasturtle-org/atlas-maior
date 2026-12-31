@@ -6,6 +6,7 @@
 
 #include "scan/os.h"
 #include "ssh/checks.h"
+#include "util/glob.h"
 #include "util/utf8.h"
 
 namespace maior::ssh {
@@ -43,31 +44,6 @@ bool lower_equal(std::string_view a, std::string_view b) {
     return lower(x) == lower(y);
   });
 }
-
-bool wildcard_match(std::string_view pattern, std::string_view name) {
-  std::size_t p = 0;
-  std::size_t n = 0;
-  std::size_t star = std::string_view::npos;
-  std::size_t resume = 0;
-  while (n < name.size()) {
-    if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == name[n])) {
-      ++p;
-      ++n;
-    } else if (p < pattern.size() && pattern[p] == '*') {
-      star = p++;
-      resume = n;
-    } else if (star != std::string_view::npos) {
-      p = star + 1;
-      n = ++resume;
-    } else {
-      return false;
-    }
-  }
-  while (p < pattern.size() && pattern[p] == '*') ++p;
-  return p == pattern.size();
-}
-
-bool has_wildcard(std::string_view text) { return text.find_first_of("*?") != text.npos; }
 
 class ConfigReader {
  public:
@@ -147,7 +123,7 @@ class ConfigReader {
       auto parent = os::Dir::ssh_folder(home_, inside.parent_path());
       if (!parent) return;
       const auto read = parent->read_names(4096, [&](std::string_view entry, os::Kind kind) {
-        if (kind == os::Kind::file && !entry.starts_with('.') && wildcard_match(name, entry))
+        if (kind == os::Kind::file && !entry.starts_with('.') && glob_match(name, entry))
           found.push_back(path.parent_path() / fs::path(entry));
         return true;
       });
@@ -157,7 +133,7 @@ class ConfigReader {
       for (fs::directory_iterator it(path.parent_path(), error), end; !error && it != end;
            it.increment(error)) {
         const std::string entry = it->path().filename().string();
-        if (!entry.starts_with('.') && wildcard_match(name, entry)) found.push_back(it->path());
+        if (!entry.starts_with('.') && glob_match(name, entry)) found.push_back(it->path());
       }
     }
     std::ranges::sort(found);

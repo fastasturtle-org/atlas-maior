@@ -16,6 +16,10 @@ TEST_CASE("glob_match takes star and question mark", "[rules]") {
   CHECK_FALSE(glob_match("*20??.*", "Toolbox"));
   CHECK(glob_match("*", ""));
   CHECK(glob_match("a*b*c", "aXbYbZc"));
+  CHECK(glob_match("a**b*?", "abx"));
+  CHECK_FALSE(glob_match("?", "\xc3\xa9"));  // ? matches one byte.
+  CHECK(glob_match("??", "\xc3\xa9"));
+  CHECK_FALSE(glob_match("A*", "ab"));
 }
 
 TEST_CASE("compile_path expands the home and refuses bad paths", "[rules]") {
