@@ -557,8 +557,25 @@ describe("NodeCache", () => {
     cache.setScan(2);
     cache.put(node(5, 1));
     cache.put(node(6, 2));
-    expect(cache.peek(5)).toBeUndefined();
-    expect(await cache.peek(6)).toMatchObject({ id: 6 });
+    await cache.get(5);
+    expect(await cache.get(6)).toMatchObject({ id: 6, scanId: 2 });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith(5, expect.any(AbortSignal));
+  });
+
+  it("does not evict a new scan's result when a cancelled read fails late", async () => {
+    const load = vi.fn((_id: number, signal: AbortSignal) => new Promise<NodeInfo>((_, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("cancelled")));
+    }));
+    const cache = new NodeCache(load);
+    cache.setScan(1);
+    const old = cache.get(6);
+    expect(cache.get(6)).toBe(old);
+    cache.setScan(2);
+    cache.put(node(6, 2));
+    await expect(old).rejects.toThrow("cancelled");
+    expect(await cache.get(6)).toMatchObject({ id: 6, scanId: 2 });
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });
 

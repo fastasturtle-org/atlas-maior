@@ -105,7 +105,8 @@ export class Controller {
   readonly rules: RulesActions;
   /** SSH hosts: open one, go to one and back, close, connect again. */
   readonly hosts: HostActions;
-  private readonly nodes: NodeCache;
+  private readonly nodes: NodeCache<NodeInfo>;
+  private readonly breakdowns: NodeCache<Breakdown>;
   // A local operation can replace the tree while a status request is in flight.
   // Only the owner of the current pin can publish that response.
   private pinVersion = 0;
@@ -125,9 +126,6 @@ export class Controller {
   private noticeRun: (() => void) | null = null;
   private treemapAbort: AbortController | null = null;
   private childrenAbort: AbortController | null = null;
-  /** Folder breakdowns shared by visits to the same map in one scan. */
-  private readonly breakdowns = new Map<number, Promise<Breakdown | null>>();
-  private breakdownScan: number | null = null;
   /** The newest folder change, and the newest one that has landed or failed. */
   private navigation = 0;
   private landed = 0;
@@ -163,6 +161,7 @@ export class Controller {
     private readonly session?: TabStorage,
   ) {
     this.nodes = new NodeCache((id, signal) => this.api.node(id, signal));
+    this.breakdowns = new NodeCache((id, signal) => this.api.breakdown(id, signal));
     api.session.addEventListener("abort", () => this.denyAccess(), { once: true });
     this.itemDelete = new ItemDelete(api, store, {
       handleError: (e) => this.handleError(e),
@@ -446,6 +445,7 @@ export class Controller {
     ++this.pinVersion;
     this.api.pinScan(scanId);
     this.nodes.setScan(scanId);
+    this.breakdowns.setScan(scanId);
     if (!this.store.get().current) return;
     // A previous navigation can still be waiting for its layout or breakdown.
     ++this.intent;
@@ -673,7 +673,13 @@ export class Controller {
     const listAbort = new AbortController();
     this.treemapAbort = mapAbort;
     this.childrenAbort = listAbort;
-    const breakdown = this.breakdown(node.id);
+    // Missing shares do not prevent the map from opening.
+    const breakdown = this.breakdowns.get(node.id).catch((error: unknown) => {
+      if (node.scanId === this.api.scanId && (isForbidden(error) || error instanceof StaleScanError || error instanceof NotReadyError)) {
+        this.handleError(error);
+      }
+      return null;
+    });
     const viewport = this.store.get().viewport;
     const withMap = viewport.width >= 1 && viewport.height >= 1;
     if (withMap) this.store.update({ layoutLoading: true });
@@ -1112,24 +1118,6 @@ export class Controller {
 
   toggleLabels(): void {
     this.store.update((s) => ({ labels: !s.labels }));
-  }
-
-  private breakdown(id: number): Promise<Breakdown | null> {
-    if (this.breakdownScan !== this.api.scanId) {
-      this.breakdowns.clear();
-      this.breakdownScan = this.api.scanId;
-    }
-    let pending = this.breakdowns.get(id);
-    if (!pending) {
-      pending = this.api.breakdown(id).catch((e: unknown) => {
-        if (this.breakdowns.get(id) !== pending) return null;
-        this.breakdowns.delete(id);
-        if (isForbidden(e) || e instanceof StaleScanError || e instanceof NotReadyError) this.handleError(e);
-        return null;
-      });
-      this.breakdowns.set(id, pending);
-    }
-    return pending;
   }
 
   openMenu(id: number, isDir: boolean, x: number, y: number): void {
@@ -1698,7 +1686,7 @@ export class Controller {
     this.clickedLayout = null;
     this.diskLayout = null;
     this.setMaps.clear();
-    this.breakdowns.clear();
+    this.breakdowns.setScan(null);
     this.nodes.setScan(null);
     const { palette, theme } = this.store.get();
     this.store.finish({ ...initialState(palette.scheme, theme), phase: "no-token", panelOpen: false });

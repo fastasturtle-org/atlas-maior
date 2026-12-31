@@ -1,17 +1,13 @@
-import type { NodeInfo } from "./types.ts";
-
-type LoadNode = (id: number, signal: AbortSignal) => Promise<NodeInfo>;
-
 /**
- * Node details by id, cached for one scan. Ids of another scan mean other
- * nodes, so a new scan clears it and drops the requests of the old one.
+ * A node ID is meaningful in one scan. Share an in-flight read for that ID,
+ * forget failed reads and cancel outstanding requests when the scan changes.
  */
-export class NodeCache {
+export class NodeCache<T extends { scanId: number; id: number }> {
   private scanId: number | null = null;
-  private readonly entries = new Map<number, Promise<NodeInfo>>();
+  private readonly entries = new Map<number, Promise<T>>();
   private abort = new AbortController();
 
-  constructor(private readonly load: LoadNode) {}
+  constructor(private readonly load: (id: number, signal: AbortSignal) => Promise<T>) {}
 
   setScan(scanId: number | null): void {
     if (scanId === this.scanId) return;
@@ -21,17 +17,15 @@ export class NodeCache {
     this.abort = new AbortController();
   }
 
-  get(id: number): Promise<NodeInfo> {
-    let entry = this.entries.get(id);
-    if (!entry) {
-      const loading = this.load(id, this.abort.signal);
-      entry = loading;
-      this.entries.set(id, loading);
-      loading.catch(() => {
-        if (this.entries.get(id) === loading) this.entries.delete(id);
-      });
-    }
-    return entry;
+  get(id: number): Promise<T> {
+    const cached = this.entries.get(id);
+    if (cached) return cached;
+    const loading = this.load(id, this.abort.signal);
+    this.entries.set(id, loading);
+    loading.catch(() => {
+      if (this.entries.get(id) === loading) this.entries.delete(id);
+    });
+    return loading;
   }
 
   /** The rules changed: the rule fields of every node may differ now. */
@@ -39,11 +33,7 @@ export class NodeCache {
     this.entries.clear();
   }
 
-  put(node: NodeInfo): void {
+  put(node: T): void {
     if (node.scanId === this.scanId) this.entries.set(node.id, Promise.resolve(node));
-  }
-
-  peek(id: number): Promise<NodeInfo> | undefined {
-    return this.entries.get(id);
   }
 }
