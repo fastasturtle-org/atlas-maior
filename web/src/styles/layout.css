@@ -886,6 +886,8 @@ ul {
 .edition {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  max-width: calc(100% - 2 * var(--sheet-frame));
   white-space: nowrap;
   overflow: hidden;
 }
