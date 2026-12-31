@@ -1,7 +1,7 @@
 import { Kind, type NodeInfo } from "../api/types.ts";
 import { nodeName, safeText } from "../format/names.ts";
 import { entityName, placesById } from "./entity.ts";
-import { openTarget, placeOf, topLevelSlot, type TreemapLayout } from "./layout.ts";
+import { openTarget, topLevelSlot, type TreemapLayout } from "./layout.ts";
 
 /** The clicked item can have further rows below it in a collapsed chain. */
 export interface ChainRow {
@@ -39,7 +39,7 @@ export function chainRows(layout: TreemapLayout | null, current: NodeInfo, info:
   const entityOf = (id: number) => {
     const named = layout?.entities.get(id);
     if (named) return safeText(named.name);
-    const place = places.get(id) ?? (layout ? placeOf(layout, id) : undefined);
+    const place = places.get(id) ?? layout?.places.get(id);
     return place && !place.untitled ? entityName(place) : null;
   };
   const rows: ChainRow[] = [

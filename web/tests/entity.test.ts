@@ -32,7 +32,8 @@ function caption(name: string, rule: PlaceRule): string {
     rects: [[0, -1, 0, 1, -1, 0, 0, 100, 100], [5, 0, 1, 1, -1, 0, 0, 100, 100]],
     labels: { 5: name, 6: "3f9a0c21d8e4b7aa" },
     chains: { 5: [6] },
-    places: { stamp: { state: "ready", revision: 1 }, ids: { 6: 0 }, rules: [rule] },
+    places: new Map([[6, rule]]),
+    placesStamp: { state: "ready", revision: 1 },
   });
   return folderCaption(layout, 1);
 }
@@ -106,6 +107,27 @@ describe("entities along the hovered path", () => {
   it("names an entity by itself", () => {
     const line = hovered(info(11, [base], { name: "3f9a0c21d8e4b7aa", ancestors: inBase.slice(0, 2) }));
     expect(line.name.tag?.text).toBe("Bazel output base");
+  });
+
+  it("uses node details for the hovered folder and map rules for the chain below it", () => {
+    const current = info(0, [], { name: "/x", path: "/x", ancestors: [], kind: Kind.Dir });
+    const node = info(11, [base], { name: "work", path: "/x/work", kind: Kind.Dir });
+    const layout = buildLayout({
+      scanId: 1, rootId: 0, width: 100, height: 100, truncated: false,
+      rects: [[0, -1, 0, 1, -1, 0, 0, 100, 100], [11, 0, 1, 1, -1, 0, 0, 100, 100]],
+      labels: { 11: "work", 12: "repo", 13: "apps" },
+      chains: { 11: [12, 13] },
+      places: new Map([[11, checkout], [12, checkout], [13, checkout]]),
+      entities: {
+        11: { name: "old", key: "old", total: 99e9, places: 1 },
+        12: { name: "repo\u202E", key: "id", total: 22e9, places: 1 },
+      },
+    });
+    const extra = [{ id: 12, text: "repo" }, { id: 13, text: "apps" }];
+    const line = subjectLine({ ...initialState("light"), current, layout }, { info: node, mode: "hover", extra, small: false });
+    expect(line.segments.at(-2)?.tag?.hint).toBe("Bazel output base · 41 GB");
+    expect(line.segments.at(-1)?.tag?.hint).toBe("repo¤ · 22 GB");
+    expect(line.name.tag).toEqual({ text: "Git checkout", hint: "Git checkout" });
   });
 
   it("names the folder of small items when it is an entity", () => {

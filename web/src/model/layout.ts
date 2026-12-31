@@ -32,9 +32,8 @@ export interface TreemapLayout {
   readonly group: Int16Array;
   /** Age class of the rect, -1 when not known. */
   readonly age: Int8Array;
-  /** Node id (rect or chain member) to the index in `placeRules` of its rule, for each place of the rules on the map. */
-  readonly places: ReadonlyMap<number, number>;
-  readonly placeRules: readonly PlaceRule[];
+  /** Rule of each matching node, including members of collapsed chains. */
+  readonly places: ReadonlyMap<number, PlaceRule>;
   /** The rules behind `places`; null when the map was not asked with places. */
   readonly placesStamp: RulesStamp | null;
   /** Node id (rect or chain member) to its named place; empty unless the map was asked for them. */
@@ -75,7 +74,8 @@ export interface LayoutInput {
   labels: Readonly<Record<string, string>>;
   chains?: Readonly<Record<string, readonly number[]>>;
   values?: Readonly<Record<string, number>>;
-  places?: { stamp: RulesStamp; ids: Readonly<Record<string, number>>; rules: readonly PlaceRule[] } | null;
+  places?: ReadonlyMap<number, PlaceRule>;
+  placesStamp?: RulesStamp | null;
   entities?: Readonly<Record<string, EntityRef>> | null;
   set?: SetMapInfo | null;
 }
@@ -138,10 +138,6 @@ export function buildLayout(input: LayoutInput): TreemapLayout {
     if (slot !== undefined) for (const m of members) if (!slotOf.has(m)) slotOf.set(m, slot);
   }
 
-  const places = new Map<number, number>();
-  const placeRules = input.places?.rules ?? [];
-  for (const [key, k] of Object.entries(input.places?.ids ?? {})) if (k >= 0 && k < placeRules.length) places.set(Number(key), k);
-
   const entities = new Map<number, EntityRef>();
   for (const [key, e] of Object.entries(input.entities ?? {})) entities.set(Number(key), { ...e, name: safeText(e.name) });
 
@@ -159,9 +155,8 @@ export function buildLayout(input: LayoutInput): TreemapLayout {
     kind,
     group,
     age,
-    places,
-    placeRules,
-    placesStamp: input.places?.stamp ?? null,
+    places: input.places ?? new Map(),
+    placesStamp: input.placesStamp ?? null,
     entities,
     x,
     y,
@@ -190,12 +185,6 @@ export function topLevelSlot(layout: TreemapLayout, slot: number): number {
   let s = slot;
   while (layout.level[s]! > 1) s = layout.parent[s]!;
   return s;
-}
-
-/** The rule of a node that is a place on the map, else undefined. */
-export function placeOf(layout: TreemapLayout, id: number): PlaceRule | undefined {
-  const k = layout.places.get(id);
-  return k === undefined ? undefined : layout.placeRules[k];
 }
 
 /** The named place that a rect stands for: its own node, else the outermost named member of its chain. */

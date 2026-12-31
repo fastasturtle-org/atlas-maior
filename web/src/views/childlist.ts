@@ -14,7 +14,6 @@ import { el, setText } from "./dom.ts";
 import { revealRow } from "./listscroll.ts";
 import { childPath } from "../model/setstate.ts";
 import { entityName } from "../model/entity.ts";
-import { placeOf } from "../model/layout.ts";
 import { paintRowSigns, rowActions, rowShortcut, rowSigns, signAct, signArrow, signHints, signOf, type RowSigns } from "./rowsigns.ts";
 import { holdPlace } from "./placehold.ts";
 import { repaintSigns, setShown } from "./setsign.ts";
@@ -310,9 +309,8 @@ export function mountChildList(
 
   /** The rule label of each place, as the folder menu shows it. */
   const paintEntities = (state: AppState) => {
-    const layout = state.layout;
     for (const [id, row] of rows) {
-      const place = layout ? placeOf(layout, id) : undefined;
+      const place = state.layout?.places.get(id);
       const text = place ? entityName(place) : "";
       row.setAttribute("aria-label", text ? `${row.dataset.label}, ${text}` : row.dataset.label!);
       const name = row.querySelector<HTMLElement>(".name")!;

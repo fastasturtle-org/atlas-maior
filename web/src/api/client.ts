@@ -7,6 +7,7 @@ import {
   toPlacesPage,
   toRulesView,
   type EntityRef,
+  type PlaceRule,
   type PlacesPage,
   type RulesView,
   type WireNodeRules,
@@ -331,6 +332,17 @@ export class ApiClient {
     });
     const body = await this.request<WireTreemap>("GET", "treemap", query, signal);
     const start = performance.now();
+    const placesStamp = req.places ? body.rules ?? null : null;
+    const places = new Map<number, PlaceRule>();
+    if (placesStamp) {
+      // The wire format shares a rule across nodes. Keep the same object for each reference.
+      const rules = (body.place_rules ?? []).map(toPlaceRule);
+      for (const [key, index] of Object.entries(body.places ?? {})) {
+        const id = Number(key);
+        if (!Number.isSafeInteger(id) || id < 0 || String(id) !== key) continue;
+        if (Number.isInteger(index) && index >= 0 && index < rules.length) places.set(id, rules[index]!);
+      }
+    }
     const layout = buildLayout({
       scanId: body.scan_id,
       rootId: body.id,
@@ -341,7 +353,8 @@ export class ApiClient {
       labels: body.labels,
       chains: body.chains ?? {},
       values: body.values ?? {},
-      places: req.places && body.rules ? { stamp: body.rules, ids: body.places ?? {}, rules: (body.place_rules ?? []).map(toPlaceRule) } : null,
+      places,
+      placesStamp,
       entities: body.entities ?? null,
       set: req.set && body.set ? { revision: body.set.revision, hidden: body.set.hidden, hiddenAllocated: body.set.hidden_allocated } : null,
     });

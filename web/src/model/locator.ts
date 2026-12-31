@@ -5,7 +5,7 @@ import { formatFigure, formatSize, formatShare } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import type { AppState } from "../state/app-state.ts";
 import { entityName, placesById } from "./entity.ts";
-import { placeOf, type TreemapLayout } from "./layout.ts";
+import type { TreemapLayout } from "./layout.ts";
 import { placeState, stateWords, type SetSign } from "./setstate.ts";
 
 /** The entity of a place in the locator: a quiet tag after the name, and a hint with its size. */
@@ -143,17 +143,15 @@ function tagsOf(info: NodeInfo, layout: TreemapLayout | null): TagOf {
   const places = placesById(info);
   return (id) => {
     if (id === null) return null;
+    // Prefer the node's rule and size together. The map fills in collapsed descendants.
     const own = places.get(id);
-    // A place of an untitled rule is named by its folder name, which the line shows already.
-    if (own?.untitled && !own.entity) return null;
-    if (own) return { text: entityName(own), hint: `${entityName(own)} · ${formatSize(own.entity?.total ?? own.allocated)}` };
-    const place = layout ? placeOf(layout, id) : undefined;
-    if (!place) return null;
-    const named = layout!.entities.get(id);
-    if (named) return { text: named.name, hint: `${named.name} · ${formatSize(named.total)}` };
-    if (place.untitled) return null;
-    const value = layout!.values.get(id);
-    return { text: entityName(place), hint: value === undefined ? entityName(place) : `${entityName(place)} · ${formatSize(value)}` };
+    const rule = own ?? layout?.places.get(id);
+    if (!rule) return null;
+    const entity = own ? own.entity : layout?.entities.get(id);
+    if (rule.untitled && !entity) return null;
+    const text = entity ? safeText(entity.name) : entityName(rule);
+    const bytes = entity?.total ?? own?.allocated ?? layout?.values.get(id);
+    return { text, hint: bytes === undefined ? text : `${text} · ${formatSize(bytes)}` };
   };
 }
 

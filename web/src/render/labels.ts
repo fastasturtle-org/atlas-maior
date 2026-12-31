@@ -2,7 +2,7 @@ import { Kind } from "../api/types.ts";
 import { formatFigure } from "../format/format.ts";
 import { cutHash, middleElide, safeText } from "../format/names.ts";
 import { entityName, needsCaption } from "../model/entity.ts";
-import { entityOfSlot, placeOf, type TreemapLayout } from "../model/layout.ts";
+import { entityOfSlot, type TreemapLayout } from "../model/layout.ts";
 import { regions } from "../model/regions.ts";
 
 /** Pure layout in map coordinates. Rendering, picking and the side index share these boxes. */
@@ -113,7 +113,7 @@ export function folderCaption(layout: TreemapLayout, slot: number): string {
   }
   if (named) return safeText(named.name);
   for (const member of [id, ...(layout.chains.get(id) ?? [])]) {
-    const place = placeOf(layout, member);
+    const place = layout.places.get(member);
     if (place && !place.untitled) return entityName(place);
   }
   return cutHash(name);

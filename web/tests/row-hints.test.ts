@@ -57,7 +57,9 @@ describe("the folder list and its action hints", () => {
     const { line, store } = folderList();
     const layout = store.get().layout!;
     expect(line(20).querySelector(".entity")?.textContent).toBe("Git checkout");
-    store.update({ layout: { ...layout, placeRules: layout.placeRules.map((r) => ({ ...r, untitled: true })) } });
+    const places = new Map(layout.places);
+    places.set(20, { ...places.get(20)!, untitled: true });
+    store.update({ layout: { ...layout, places } });
     expect(line(20).querySelector(".entity")).toBeNull();
     expect(line(20).getAttribute("aria-label")).toBe("app/, 30.0 GB · 1,204 files");
   });

@@ -304,17 +304,18 @@ describe("ApiClient requests", () => {
       labels: { "4": "a", "5": "b" },
       chains: { "4": [5] },
       rules: { state: "ready", revision: 3 },
-      places: { "5": 0, "9": 4 },
-      place_rules: [{ rule: "g/r", title: "R" }],
+      places: { "0": 1, "4": 0, "5": 0, "6": -1, "7": 0.5, "8": "0", "9": 4, "5.0": 1, "-1": 0, bad: 0 },
+      place_rules: [{ rule: "g/r", title: "R" }, { rule: "g/s", title: "S", label: "name" }],
     });
     const api = new ApiClient({ token: "t", fetch });
     const layout = await api.treemap({ id: 0, w: 100, h: 50, places: true });
     expect(calls[0]!.url).toBe("/api/v1/treemap?id=0&w=100&h=50&places=1");
     expect(layout.placesStamp).toEqual({ state: "ready", revision: 3 });
-    expect(layout.places.get(5)).toBe(0);
-    // An index without a rule is left out.
-    expect(layout.places.has(9)).toBe(false);
-    expect(layout.placeRules[0]).toEqual({ rule: "g/r", title: "R", label: "auto" });
+    // Only canonical node ids and valid rule indices belong in the map.
+    expect([...layout.places.keys()]).toEqual([0, 4, 5]);
+    expect(layout.places.get(0)).toEqual({ rule: "g/s", title: "S", label: "name" });
+    expect(layout.places.get(5)).toEqual({ rule: "g/r", title: "R", label: "auto" });
+    expect(layout.places.get(4)).toBe(layout.places.get(5));
   });
 
   it("asks for the breakdown of a folder", async () => {
@@ -530,7 +531,7 @@ describe("places against the mock server", () => {
     const status = await api.status();
     const layout = await api.treemap({ id: 0, w: 1600, h: 1000, minPx: 3, collapse: true, labelW: 40, labelH: 14, places: true });
     expect(layout.placesStamp?.state).toBe("ready");
-    const titles = new Set([...layout.places.values()].map((k) => layout.placeRules[k]!.title));
+    const titles = new Set([...layout.places.values()].map((rule) => rule.title));
     expect(titles.has("Git checkout")).toBe(true);
     expect(titles.has("Bazel build output and caches")).toBe(true);
     const hash = await api.resolve(`${ROOT}/.cache/bazel/_bazel_me/3f9a0c21d8e4b7aa/external/maven`);

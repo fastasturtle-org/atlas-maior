@@ -2,6 +2,7 @@ import { mockFetch } from "../mock/fetch.ts";
 import { MockServer, type MockServerOptions } from "../mock/server.ts";
 import { generateTree, type TreeOptions } from "../mock/tree.ts";
 import { ApiClient } from "../src/api/client.ts";
+import type { PlaceRule } from "../src/api/rules.ts";
 import { buildLayout, type TreemapLayout, type WireRect } from "../src/model/layout.ts";
 
 export const TOKEN = "t0k3n";
@@ -107,6 +108,7 @@ export function entityLayout(places = true): TreemapLayout {
     "0": 100e9, "10": 50e9, "11": 41e9, "14": 9e9, "12": 41e9, "13": 30e9, "15": 11e9,
     "20": 30e9, "21": 20e9, "22": 13e9, "23": 13e9, "26": 7e9, "24": 10e9, "25": 10e9, "30": 20e9,
   };
+  const [bazel, checkout, packages, docker] = ENTITY_RULES;
   return buildLayout({
     scanId: 1,
     rootId: 0,
@@ -116,6 +118,7 @@ export function entityLayout(places = true): TreemapLayout {
     rects,
     labels: names,
     values,
-    places: places ? { stamp: { state: "ready", revision: 1 }, ids: { "11": 0, "20": 1, "21": 2, "30": 3 }, rules: ENTITY_RULES } : null,
+    places: places ? new Map<number, PlaceRule>([[11, bazel], [20, checkout], [21, packages], [30, docker]]) : undefined,
+    placesStamp: places ? { state: "ready", revision: 1 } : null,
   });
 }
