@@ -25,8 +25,10 @@ constexpr std::string_view kToken = "0123456789abcdef0123456789abcdef";
 class MapBackend final : public Backend {
  public:
   explicit MapBackend(std::initializer_list<std::string_view> entries) {
-    scan = std::make_shared<const ReadyScan>(ReadyScan{
-        .id = 4, .tree = std::make_shared<const tree::Tree>(test::rule_tree("/r", entries))});
+    auto ready = std::make_shared<ReadyScan>();
+    ready->id = 4;
+    ready->tree = std::make_shared<const tree::Tree>(test::rule_tree("/r", entries));
+    scan = std::move(ready);
   }
 
   [[nodiscard]] Status status() const override { return {}; }
