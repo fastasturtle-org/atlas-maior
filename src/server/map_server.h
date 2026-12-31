@@ -8,7 +8,6 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <thread>
 
 #include "api/api.h"
 #include "http/server.h"
@@ -34,6 +33,7 @@ struct MapServerOptions {
   std::optional<RuleSources> rules;   // none: no rules
   SshSourceOptions ssh;               // off unless enabled
   bool agent_review_enabled = false;  // only for an owner-checked local session
+  http::QueueFactory http_queue;      // empty: the default HTTP worker pool
 };
 
 // The scan state, the API and the HTTP transport together. Starts the first scan and serves on
@@ -70,7 +70,6 @@ class MapServer {
   std::atomic<std::int64_t> last_client_{0};
   std::unique_ptr<api::Api> api_;
   http::Server http_;
-  std::thread thread_;
 };
 
 }  // namespace maior::server
