@@ -58,8 +58,7 @@ struct MapSet {
                                        const std::optional<MapSet>& set = std::nullopt);
 // GET /api/v1/breakdown.
 [[nodiscard]] std::string breakdown_body(const ReadyScan& scan, tree::NodeRef node,
-                                         const query::Breakdown& sums,
-                                         const query::AgeBreakdown& ages);
+                                         const query::Breakdown& sums);
 // GET /api/v1/groups.
 [[nodiscard]] std::string groups_body();
 

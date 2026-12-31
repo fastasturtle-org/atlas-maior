@@ -223,22 +223,21 @@ std::string treemap_body(const ReadyScan& scan, NodeRef node, const query::Treem
   return w.text();
 }
 
-std::string breakdown_body(const ReadyScan& scan, NodeRef node, const query::Breakdown& sums,
-                           const query::AgeBreakdown& ages) {
+std::string breakdown_body(const ReadyScan& scan, NodeRef node, const query::Breakdown& sums) {
   JsonWriter w(kCompact);
   w.begin_object();
   w.integer("scan_id", scan.id);
   w.integer("id", node.value());
   w.begin_array("groups");
-  for (std::size_t group = 0; group < sums.size(); ++group) {
-    write_totals(w, "group", static_cast<std::int64_t>(group), sums[group]);
+  for (std::size_t group = 0; group < sums.groups.size(); ++group) {
+    write_totals(w, "group", static_cast<std::int64_t>(group), sums.groups[group]);
   }
   w.end_array();
   w.begin_array("ages");
-  for (std::size_t slot = 0; slot < ages.size(); ++slot) {
+  for (std::size_t slot = 0; slot < sums.ages.size(); ++slot) {
     const auto age =
         slot < query::kAgeClassCount ? static_cast<std::int64_t>(slot) : query::kUnknownAge;
-    write_totals(w, "age", age, ages[slot]);
+    write_totals(w, "age", age, sums.ages[slot]);
   }
   w.end_array();
   w.end_object();

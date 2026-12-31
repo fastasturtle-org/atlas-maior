@@ -5,6 +5,7 @@
 // candidate that gives the same answers answers as the product would.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -390,9 +391,11 @@ std::vector<std::int8_t> file_groups(const L& layout) {
   return groups;
 }
 
+// Keep the two original walks independent to check the combined product query and
+// compare the cost of type and age lookups across layouts.
 template <Layout L>
-query::Breakdown breakdown(const L& layout, NodeRef node, std::span<const std::int8_t> groups) {
-  query::Breakdown sums{};
+auto breakdown(const L& layout, NodeRef node, std::span<const std::int8_t> groups) {
+  std::array<query::GroupTotals, query::kGroupCount> sums{};
   if (!contains(layout, node)) return sums;
   for (ChildRange level(node.value(), node.value() + 1); !level.empty();
        level = layout.next_level(level)) {
@@ -409,8 +412,8 @@ query::Breakdown breakdown(const L& layout, NodeRef node, std::span<const std::i
 }
 
 template <Layout L>
-query::AgeBreakdown age_breakdown(const L& layout, NodeRef node, UnixTime reference) {
-  query::AgeBreakdown sums{};
+auto age_breakdown(const L& layout, NodeRef node, UnixTime reference) {
+  std::array<query::GroupTotals, query::kAgeClassCount + 1> sums{};
   if (!contains(layout, node)) return sums;
   struct Children {
     ChildRange nodes;

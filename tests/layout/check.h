@@ -221,21 +221,22 @@ Differences compare_queries(const L& layout, const tree::Tree& tree, std::uint32
         }
       }
     }
-    const query::AgeBreakdown ages = age_breakdown(layout, place, age_reference);
-    const query::AgeBreakdown expected_ages = query::age_breakdown(tree, place, age_reference);
-    for (std::size_t k = 0; k < ages.size(); ++k) {
-      if (!same_totals(ages[k], expected_ages[k]))
-        found.add("age breakdown of node {}", place.value());
-    }
   }
 
-  const std::vector<std::int8_t> groups = file_groups(layout);
-  if (groups != query::file_groups(tree)) found.add("file groups");
+  const auto groups = file_groups(layout);
+  const auto expected_groups = query::file_groups(tree);
+  if (groups != expected_groups) found.add("file groups");
   for (const NodeRef place : places) {
-    const query::Breakdown sums = breakdown(layout, place, groups);
-    const query::Breakdown expected = query::breakdown(tree, place, groups);
+    const auto expected = query::breakdown(tree, place, expected_groups, age_reference);
+    const auto ages = age_breakdown(layout, place, age_reference);
+    for (std::size_t k = 0; k < ages.size(); ++k) {
+      if (!same_totals(ages[k], expected.ages[k]))
+        found.add("age breakdown of node {}", place.value());
+    }
+    const auto sums = breakdown(layout, place, groups);
     for (std::size_t k = 0; k < sums.size(); ++k) {
-      if (!same_totals(sums[k], expected[k])) found.add("type breakdown of node {}", place.value());
+      if (!same_totals(sums[k], expected.groups[k]))
+        found.add("type breakdown of node {}", place.value());
     }
   }
 

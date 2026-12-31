@@ -230,9 +230,8 @@ Response get_breakdown(const Request& request, const ReadyScan& scan) {
   const auto node = node_param(params, tree);
   if (!params.ok()) return bad_parameter(params);
   if (!node) return no_node();
-  const query::Breakdown sums = query::breakdown(tree, *node, scan.file_groups->of(tree));
-  const query::AgeBreakdown ages = query::age_breakdown(tree, *node, age_reference(scan));
-  return json_response(200, breakdown_body(scan, *node, sums, ages));
+  const auto sums = query::breakdown(tree, *node, scan.file_groups->of(tree), age_reference(scan));
+  return json_response(200, breakdown_body(scan, *node, sums));
 }
 
 Response rules_revision(const std::expected<std::uint64_t, RulesRefusal>& done) {

@@ -20,60 +20,33 @@ std::vector<std::int8_t> file_groups(const tree::Tree& tree) {
   return groups;
 }
 
-Breakdown breakdown(const tree::Tree& tree, NodeRef node, std::span<const std::int8_t> groups) {
+Breakdown breakdown(const tree::Tree& tree, NodeRef node, std::span<const std::int8_t> groups,
+                    UnixTime reference) {
   Breakdown sums{};
   if (!tree.contains(node)) return sums;
+  const AgeScale scale(reference);
   for (tree::ChildRange level(node.value(), node.value() + 1); !level.empty();
        level = tree.next_level(level)) {
     for (const NodeRef n : level) {
+      auto allocated = tree.allocated(n);
+      auto logical = tree.logical(n);
+      GroupTotals& age = sums.ages[scale.slot(tree.modified(n))];
       const int group = groups[n.value()];
-      if (group == kNoGroup) continue;
-      GroupTotals& totals = sums[static_cast<std::size_t>(group)];
-      totals.allocated += tree.allocated(n);
-      totals.logical += tree.logical(n);
-      ++totals.files;
-    }
-  }
-  return sums;
-}
-
-AgeBreakdown age_breakdown(const tree::Tree& tree, NodeRef node, UnixTime reference) {
-  AgeBreakdown sums{};
-  if (!tree.contains(node)) return sums;
-  // Each node adds its subtree size to its class, and a directory takes the sizes of its children
-  // back from its own class, so it keeps only its own size. Level by level, in tree order.
-  struct Children {
-    tree::ChildRange nodes;
-    std::size_t slot = 0;
-  };
-  const AgeScale scale(reference);
-  std::vector<Children> level;
-  std::vector<Children> next;
-  const auto add = [&](NodeRef n) {
-    const std::size_t slot = scale.slot(tree.modified(n));
-    GroupTotals& totals = sums[slot];
-    totals.allocated += tree.allocated(n);
-    totals.logical += tree.logical(n);
-    if (!tree.is_dir(n)) {
-      ++totals.files;
-    } else if (tree.child_count(n) > 0) {
-      next.push_back({.nodes = tree.children(n), .slot = slot});
-    }
-  };
-  add(node);
-  while (!next.empty()) {
-    level.swap(next);
-    next.clear();
-    for (const Children& children : level) {
-      std::uint64_t allocated = 0;
-      std::uint64_t logical = 0;
-      for (const NodeRef child : children.nodes) {
-        allocated += tree.allocated(child);
-        logical += tree.logical(child);
-        add(child);
+      if (group == kNoGroup) {
+        // Only a directory's own bytes belong to its age class.
+        for (const NodeRef child : tree.children(n)) {
+          allocated -= tree.allocated(child);
+          logical -= tree.logical(child);
+        }
+      } else {
+        GroupTotals& totals = sums.groups[static_cast<std::size_t>(group)];
+        totals.allocated += allocated;
+        totals.logical += logical;
+        ++totals.files;
+        ++age.files;
       }
-      sums[children.slot].allocated -= allocated;
-      sums[children.slot].logical -= logical;
+      age.allocated += allocated;
+      age.logical += logical;
     }
   }
   return sums;

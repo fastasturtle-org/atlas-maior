@@ -55,9 +55,13 @@ TEST_CASE("queries on a home-like tree of millions of nodes", "[.bench]") {
         .rects.size();
   });
   const auto groups = file_groups(tree);
-  measure("breakdown of the root", [&] { return breakdown(tree, tree::kRoot, groups).size(); });
-  measure("age breakdown of the root",
-          [&] { return age_breakdown(tree, tree::kRoot, kNow).size(); });
+  measure("root by file type and age", [&] {
+    const auto result = breakdown(tree, tree::kRoot, groups, kNow);
+    std::uint64_t sum = 0;
+    for (const auto& group : result.groups) sum += group.allocated + group.logical + group.files;
+    for (const auto& age : result.ages) sum += age.allocated + age.logical + age.files;
+    return sum;
+  });
 }
 
 }  // namespace
