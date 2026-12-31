@@ -55,6 +55,30 @@ function dirs(node: MockNode): MockNode[] {
 }
 
 describe("the delete set in the page", () => {
+  it("checks the disk on review even when the previous unchecked list is still arriving", async () => {
+    const t = await ready();
+    const [a] = dirs(t.tree().root);
+    await t.controller.set.toggle(a!.id);
+    const original = t.store.get().deleteSet!;
+    const checked = { ...original, members: [{ ...original.members[0]!, changed: "Replaced on disk." }] };
+    let finishUnchecked!: () => void;
+    let finishChecked!: () => void;
+    const read = vi.spyOn(t.api, "deleteSet")
+      .mockImplementationOnce(() => new Promise((resolve) => { finishUnchecked = () => resolve(original); }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishChecked = () => resolve(checked); }));
+    const disk = t.controller.set.refresh(false);
+    t.controller.showSheet("set");
+    const review = t.controller.set.refresh(true);
+    expect(read.mock.calls).toEqual([[false], [true]]);
+    expect(canDeleteSet(t.store.get())).toBe(false);
+    finishChecked();
+    await review;
+    finishUnchecked();
+    await disk;
+    expect(t.store.get().deleteSet?.members[0]!.changed).toBe("Replaced on disk.");
+    expect(t.store.get().marksRefreshing).toBe(false);
+  });
+
   it("waits for both a late Unmark and the replacement list, including a failed first read", async () => {
     const t = await ready();
     const [a, b] = dirs(t.tree().root);

@@ -103,6 +103,25 @@ describe("reloading during Delete now", () => {
     return { store, report, review };
   }
 
+  it("retries a lost first read of a running list removal without replaying it", async () => {
+    const t = await page("set", { logError }, false, sessionStorage);
+    const post = vi.spyOn(t.api, "deleteTheSet");
+    t.button.click();
+    await settle();
+    const reads = vi.spyOn(t.api, "setDeleteProgress").mockRejectedValueOnce(new TypeError("disconnected"));
+    const { store } = await reload(t.api);
+    expect(reads).toHaveBeenCalledOnce();
+    await controller.poll();
+    await settle();
+    expect(store.get().setDeletion?.phase).toBe("confirming");
+    await t.step(1000);
+    expect(store.get().setDeletion?.phase).toBe("removing");
+    await t.step(1000);
+    expect(store.get().setDeletion?.phase).toBe("done");
+    expect(store.get().deletionReport).not.toBeNull();
+    expect(post).toHaveBeenCalledOnce();
+  });
+
   it.each([false, true])("resumes this tab's exact attempt and remembers dismissal (remote=%s)", async (remote) => {
     const t = await page("item", { logError }, remote, sessionStorage);
     const post = vi.spyOn(t.api, "deleteItem");

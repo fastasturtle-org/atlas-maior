@@ -62,7 +62,7 @@ export interface SetHost {
 export class SetActions {
   private readonly watch = new DeleteWatch();
   private stopped = false;
-  private asking: Promise<void> | null = null;
+  private asking: { scan: number | null; check: boolean; done: Promise<void> } | null = null;
   /** The newest revision that a change of this page answered. */
   private revision: number | null = null;
   /** What each change did, by the revision it gave: the notice of its undo names it. */
@@ -99,22 +99,32 @@ export class SetActions {
 
   /** Fetches the set; with check (sheet II) the server also looks at each place on disk. */
   refresh(check = this.store.get().sheet === "set"): Promise<void> {
-    if (this.asking) return this.asking;
+    const scan = this.store.get().status?.scanId ?? null;
+    // Review needs an on-disk check. A read started on Disk may only supply
+    // cached values, even when both reads name the same scan and revision.
+    const pending = this.asking;
+    if (pending && pending.scan === scan && (!check || pending.check)) return pending.done;
     // Keep deletion unavailable after a failed read. The next status poll retries it.
     this.store.update({ marksRefreshing: true });
-    this.asking = this.api
+    const done: Promise<void> = this.api
       .deleteSet(check)
       .then(
         (view) => {
+          if (this.stopped || this.asking?.done !== done) return;
           // A mark can finish while a read of the previous revision is still in flight.
           if (this.revision !== null && view.revision < this.revision) return;
           this.seen(view.revision);
           this.store.update({ deleteSet: view, marksRefreshing: false, ...this.resultAfter(view.revision) });
         },
-        (e: unknown) => this.host.handleError(e),
+        (e: unknown) => {
+          if (!this.stopped && this.asking?.done === done) this.host.handleError(e);
+        },
       )
-      .finally(() => (this.asking = null));
-    return this.asking;
+      .finally(() => {
+        if (this.asking?.done === done) this.asking = null;
+      });
+    this.asking = { scan, check, done };
+    return done;
   }
 
   /**
@@ -331,7 +341,9 @@ export class SetActions {
     let progress: SetDeleteProgress;
     try {
       progress = await this.api.setDeleteProgress();
-    } catch {
+    } catch (e) {
+      // The next successful status poll can retry the read, never the removal.
+      if (!this.stopped && !isForbidden(e)) this.resumed = false;
       return;
     }
     if (this.stopped || this.store.get().setDeletion || this.store.get().deletion) return;
@@ -482,12 +494,12 @@ export class SetActions {
     this.seen(revision);
     const shown: SetView | null = this.store.get().deleteSet;
     if (shown?.revision === revision) return;
-    if (this.asking) await this.asking;
+    if (this.asking) await this.asking.done;
     await this.refresh();
   }
 
   private async refreshConflict(check?: boolean): Promise<void> {
-    if (this.asking) await this.asking;
+    if (this.asking) await this.asking.done;
     if (!this.stopped) await this.refresh(check);
   }
 
