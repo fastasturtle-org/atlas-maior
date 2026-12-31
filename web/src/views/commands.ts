@@ -17,8 +17,8 @@ import { foundCommands } from "./found.ts";
 import { icon, type IconName } from "./icons.ts";
 import { mapFocusTarget, runAction, shortcutLabel, type Action } from "./keys.ts";
 import { hostMoves, hostWaiting, type HostMove } from "../model/hosts.ts";
-import { deleteCandidate, shownPlace } from "./placemodel.ts";
-import { AFTER_DELETE, setMoveWords, WAIT_DELETE_TEXT, WAIT_TEXT } from "./setmodel.ts";
+import { deleteCandidate } from "./placemodel.ts";
+import { AFTER_DELETE, setToggleModel, WAIT_DELETE_TEXT, WAIT_TEXT } from "./setmodel.ts";
 
 export interface Command {
   id: string;
@@ -158,7 +158,7 @@ function setCommands(
   controller: Controller,
   act: (id: Action, label: string, iconName: IconName, enabled: boolean) => Command | null,
 ): (Command | null)[] {
-  const words = setMoveWords(state, shownPlace(state));
+  const words = setToggleModel(state).command;
   const set = state.deleteSet;
   const on = canReview(state.status) && set !== null;
   const runs = removalPending(state);
@@ -228,12 +228,9 @@ export function filterCommands(commands: readonly Command[], query: string): Com
     return words.every((w) => label.includes(w));
   });
   const starts = (c: Command) => (c.label.toLowerCase().startsWith(q) ? 0 : 1);
-  const ranked = hits
-    .map((c, i) => ({ c, i }))
-    .sort((a, b) => starts(a.c) - starts(b.c) || a.i - b.i)
-    .map((x) => x.c);
+  hits.sort((a, b) => starts(a) - starts(b));
   let children = 0;
-  const kept = ranked.filter((c) => c.section === "Actions" || ++children <= MAX_CHILDREN);
+  const kept = hits.filter((c) => c.section === "Actions" || ++children <= MAX_CHILDREN);
   // One block per section, in the order of the best hit of each.
   const sections = [...new Set(kept.map((c) => c.section))];
   return sections.flatMap((section) => kept.filter((c) => c.section === section));

@@ -5,7 +5,7 @@ import { setDeleteStep } from "../model/removal.ts";
 import { belowRoot } from "../model/rules.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
-import { capital, moveWords, placeState, setMove, stateWords, type PlaceState, type SetMove, type SetSign } from "../model/setstate.ts";
+import { capital, moveWords, placeState, setMove, stateWords, type SetMove, type SetSign } from "../model/setstate.ts";
 import { removalPending, type AppState, type SetDeletion } from "../state/app-state.ts";
 import { confirmText } from "../model/hosts.ts";
 import { shownPlace } from "./placemodel.ts";
@@ -49,41 +49,33 @@ interface SetToggle {
   off: boolean;
   pressed: boolean;
   label: string;
+  command: string | null;
   title: string;
 }
 
-/** The state of a node in the delete set, from its path. */
-function nodeState(state: AppState, info: NodeInfo | null): PlaceState {
-  return placeState(canReview(state.status) ? state.deleteSet : null, info?.path ?? "");
-}
-
 export function setToggleModel(state: AppState, info: NodeInfo | null = shownPlace(state)): SetToggle {
-  const place = nodeState(state, info);
+  const place = placeState(canReview(state.status) ? state.deleteSet : null, info?.path ?? "");
   const move = setMove(place);
   const reviewOnly = !state.status?.deleteEnabled && !!info && info.ancestors.length > 0 && !info.protected;
   const show = canReview(state.status) && !!state.deleteSet && !!info && (info.deletable || reviewOnly || place.sign !== "none");
   const name = info ? safeText(info.name) : "";
   const words = capital(stateWords(place));
-  const does = moveWords(move, name);
+  const command = moveWords(move, name);
   const off = removalPending(state);
   const pressed = place.sign === "in" || place.sign === "through";
   const folder = move.kind === "unkeep" && info?.kind === Kind.Dir;
   const label = move.kind === "under-kept" ? "Folder excluded" : folder ? "Include folder" : pressed ? "Marked to delete" : "Mark to delete";
   const title = off ? `${words}. ${WAIT_TEXT}` : move.kind === "under-kept" ? "Show which folder is excluded (M)"
-    : folder ? `Include the entire ${name} folder in To delete (M)` : `${words}. ${does} (M)`;
-  return { show, sign: place.sign, inside: place.inside !== null, move: move.kind, off, pressed, label, title };
+    : folder ? `Include the entire ${name} folder in To delete (M)` : `${words}. ${command} (M)`;
+  return {
+    show, sign: place.sign, inside: place.inside !== null, move: move.kind,
+    off, pressed, label, title, command: show ? command : null,
+  };
 }
 
 /** The node the set keys and buttons act on: the selection, or the shown folder when nothing is selected. */
 export function setTarget(state: AppState): number | null {
   return state.aggregate ? null : state.selection ?? state.current?.id ?? null;
-}
-
-/** The words of the set toggle for a node, as the menus offer it; null when there is none. */
-export function setMoveWords(state: AppState, info: NodeInfo | null): string | null {
-  const toggle = setToggleModel(state, info);
-  if (!toggle.show || !info) return null;
-  return moveWords(setMove(nodeState(state, info)), safeText(info.name));
 }
 
 export interface ReviewPhase {
