@@ -8,7 +8,7 @@ import type { AppState, MatchSection } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { createModal } from "./modal.ts";
+import { bindDismiss, createModal } from "./modal.ts";
 
 /** This catalogue explains the map. Only opening a row changes the selection. */
 export function mountMatches(root: HTMLElement, store: Store<AppState>, controller: Controller): void {
@@ -23,9 +23,7 @@ export function mountMatches(root: HTMLElement, store: Store<AppState>, controll
   root.replaceChildren(box);
   const modal = createModal(root, box, () => document.querySelector(".map-surface"));
   let settings = false;
-  const dismiss = () => controller.rules.closeMatches();
-  close.addEventListener("click", dismiss);
-  root.addEventListener("click", (event) => { if (event.target === root) dismiss(); });
+  bindDismiss(root, close, () => controller.rules.closeMatches(), "page");
   reload.addEventListener("click", () => void controller.rules.reload());
 
   const row = (item: RulePlace, folder: string) => {

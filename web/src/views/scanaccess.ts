@@ -9,7 +9,7 @@ import { hostName, removalPending, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { createModal } from "./modal.ts";
+import { bindDismiss, createModal } from "./modal.ts";
 
 interface Access {
   title: string;
@@ -178,20 +178,10 @@ export function mountScanAccess(
     close.focus();
   };
   button.addEventListener("click", open);
-  close.addEventListener("click", dismiss);
+  bindDismiss(root, close, dismiss, "dialog");
   rescan.addEventListener("click", () => {
     dismiss();
     void controller.rescan();
-  });
-  root.addEventListener("click", (event) => {
-    if (event.target === root) dismiss();
-  });
-  root.addEventListener("keydown", (event) => {
-    event.stopPropagation();
-    if (event.key === "Escape") {
-      event.preventDefault();
-      dismiss();
-    }
   });
   const render = (state: AppState, prev?: AppState) => {
     const report = scanAccess(state);

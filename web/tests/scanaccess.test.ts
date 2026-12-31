@@ -87,6 +87,29 @@ describe("scan access", () => {
     expect(scanAccess(state(partial(), { tree: "h-0000000000", remote: { ...remote, state: "failed" } }))).toBeNull();
   });
 
+  it("handles Escape locally and closes on the backdrop without a rescan", () => {
+    const { opener, dialog, rescan, store } = mount(partial());
+    opener.focus();
+    opener.click();
+    const key = vi.fn();
+    document.body.addEventListener("keydown", key);
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    dialog.dispatchEvent(escape);
+    document.body.removeEventListener("keydown", key);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(key).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(opener);
+    opener.click();
+    dialog.querySelector<HTMLElement>(".access-body")!.click();
+    expect(dialog.hidden).toBe(false);
+    store.update({ status: { ...partial(), deleteState: "removing" } });
+    expect(dialog.querySelector<HTMLButtonElement>(".button.is-solid")!.disabled).toBe(true);
+    dialog.click();
+    expect(dialog.hidden).toBe(true);
+    expect(document.activeElement).toBe(opener);
+    expect(rescan).not.toHaveBeenCalled();
+  });
+
   it("shows a separate count for each cause and displays the paths only on request", () => {
     const { opener, dialog, store, rescan } = mount(partial());
     expect(dialog.hidden).toBe(true);

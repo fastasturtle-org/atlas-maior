@@ -238,6 +238,24 @@ describe("explicit drive folder review", () => {
     return p;
   }
 
+  it("keeps repeated activation inside the review and restores focus on backdrop dismissal", async () => {
+    const { inspect, review, agree, api } = await selected();
+    const submit = vi.spyOn(api, "markDriveFolder");
+    inspect.focus();
+    inspect.click();
+    for (const key of ["Enter", " "]) {
+      const event = new KeyboardEvent("keydown", { key, repeat: true, bubbles: true, cancelable: true });
+      agree.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+    review.querySelector<HTMLElement>(".drive-body")!.click();
+    expect(review.hidden).toBe(false);
+    review.click();
+    expect(review.hidden).toBe(true);
+    expect(document.activeElement).toBe(inspect);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it.each(["drive-marks", "drive-review-only"])("requires an explicit action on the exact parent in %s", async (scenario) => {
     const { api, store, map, st, qt, child, members, host, review, inspect, agree, cancel, mark, place } = await selected(scenario);
     const ordinary = vi.spyOn(api, "addToSet");
