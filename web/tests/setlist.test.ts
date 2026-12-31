@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
-import type { SetMember, SetView } from "../src/api/set.ts";
+import { toSetView, type SetMember, type SetView } from "../src/api/set.ts";
 import type { ScanStatus } from "../src/api/types.ts";
 import type { Controller } from "../src/app/controller.ts";
 import { formatFigure } from "../src/format/format.ts";
+import { setIds } from "../src/model/setmarks.ts";
+import { placeState } from "../src/model/setstate.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountSetList, setListModel } from "../src/views/setlist.ts";
+import { reviewModel } from "../src/views/setmodel.ts";
 import { holderSlot, NO_REFERENCE } from "../src/views/sheetframe.ts";
 import { sampleLayout } from "./helpers.ts";
 
@@ -179,6 +182,45 @@ function rig(patch: Partial<AppState> = {}) {
 }
 
 describe("the set list on sheet II", () => {
+  it("distinguishes a paused replacement from a gone item and opens it on Disk without marking it", () => {
+    const path = ROOT + "/photo";
+    const reason = "A folder replaced the marked file. Check its contents on Disk and mark the folder again.";
+    const set = toSetView({
+      scan_id: 1, revision: 5, places: 1, present: 0, allocated: 0, files: 0, kept: 0,
+      members: [{ entry: 7, path, id: null, kind: null, paused_id: 42, allocated: 0, files: 0,
+        kept_allocated: 0, changed: reason, kept: [] }],
+    });
+    expect(setIds(set).size).toBe(0);
+    expect(placeState(set, path).sign).toBe("none");
+    expect(placeState(set, path + "/new").sign).toBe("none");
+    const t = rig({ status: { ...status(false), reviewEnabled: true }, deleteSet: set });
+    const row = t.root.querySelector<HTMLElement>(".set-list-main")!;
+    expect(row.textContent).toContain("Paused");
+    expect(row.textContent).not.toContain("gone");
+    expect(t.root.querySelector(".set-list-row .set-list-warning")!.textContent).toBe(reason);
+    expect(reviewModel(t.store.get()).rows[0]).toMatchObject({ gone: false, warnings: [reason] });
+    row.querySelector<HTMLButtonElement>(".set-list-open")!.click();
+    expect(t.controller.goToPlace).toHaveBeenCalledWith(42, path);
+    expect(t.controller.set.toggle).not.toHaveBeenCalled();
+    row.querySelector<HTMLButtonElement>(".set-list-remove")!.click();
+    expect(t.controller.set.removeEntries).toHaveBeenCalledWith([7], 5);
+  });
+
+  it("blocks a mixed review and keeps the paused folder's exclusions visible", () => {
+    const item = member(1, "cache", 0, {
+      id: null, pausedId: 20, changed: "A file replaced the marked folder.",
+      kept: [{ id: null, entry: 3, path: ROOT + "/cache/keep", allocated: 0, files: 0, changed: null, unsure: null }],
+    });
+    const t = rig({ deleteSet: view([item, member(2, "other", 40)]) });
+    expect(t.root.querySelector<HTMLButtonElement>(".set-list-delete")!.disabled).toBe(true);
+    expect(reviewModel(t.store.get()).canDelete).toBe(false);
+    expect(t.root.querySelector(".set-list-kept")!.textContent).toContain("keep");
+    expect(t.root.querySelector<HTMLButtonElement>(".set-list-kept .set-list-remove")!.disabled).toBe(true);
+    expect(t.root.textContent).not.toContain("the rest of this folder will be deleted");
+    t.store.update({ deleteSet: view([member(2, "other", 40)]) });
+    expect(t.root.querySelector<HTMLButtonElement>(".set-list-delete")!.disabled).toBe(false);
+  });
+
   it("says in the column, in two lines, why the set has no place: an empty set, or delete off", () => {
     const t = rig({ deleteSet: view([]) });
     const note = t.root.querySelector<HTMLElement>(".set-list-note")!;

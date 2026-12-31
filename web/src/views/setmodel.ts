@@ -3,12 +3,13 @@ import { canReview, Kind, type ErrorCounts, type NodeInfo, type ScanStatus } fro
 import { scannerSystem } from "../model/platform.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
-import { capital, moveWords, placeState, setMove, stateWords, type PlaceState, type SetMove, type SetSign } from "../model/setstate.ts";
+import { capital, hasPausedMarks, moveWords, placeState, setMove, stateWords, type PlaceState, type SetMove, type SetSign } from "../model/setstate.ts";
 import { anyDeleteRuns, canDeleteSet, hostName, type AppState, type SetDeletion } from "../state/app-state.ts";
 import { confirmText } from "../model/hosts.ts";
 import { shownPlace } from "./placemodel.ts";
 
 export const REVIEW_ONLY_TEXT = "Review only. File deletion is off for this session.";
+export const PAUSED_MARKS_TEXT = "Review or unmark paused items before deleting.";
 export const DELETE_OFF_TEXT = "Delete is off. Start the server with --allow-delete to mark and delete.";
 
 export function reviewUnavailable(status: ScanStatus | null): string {
@@ -131,6 +132,7 @@ export interface ReviewPhase {
 
 export function reviewModel(state: AppState): ReviewModel {
   const set = state.deleteSet;
+  const paused = hasPausedMarks(set);
   const runs = anyDeleteRuns(state);
   const root = state.status?.rootPath ?? "";
   const rows = (set?.members ?? []).map((m) => reviewRow(m, root));
@@ -152,7 +154,7 @@ export function reviewModel(state: AppState): ReviewModel {
     off,
     heading: root ? `To delete in ${safeText(root)}` : "To delete",
     rows,
-    summary,
+    summary: paused ? PAUSED_MARKS_TEXT : summary,
     warnings: (set?.warnings ?? []).map(safeText),
     canDelete: canDeleteSet(state),
     canEdit: !off && !runs,
@@ -168,15 +170,17 @@ export function changeWarning(reason: string): string {
 
 /** Paths in the rows start below the scan root, which the heading names. */
 function reviewRow(m: SetMember, root: string): ReviewRow {
-  const gone = m.id === null;
+  const paused = m.pausedId !== undefined;
+  const gone = m.id === null && !paused;
   const warnings: string[] = [];
   const keptChanged = m.kept.some((k) => k.changed);
   const keptUnsure = !gone && m.kept.some((k) => k.unsure);
   if (gone) warnings.push("Gone: not in the last scan, so it is skipped.");
-  if (keptUnsure) warnings.push("An excluded item here cannot be checked safely, so this folder is skipped. To delete it whole, use Mark to delete on that item.");
+  if (paused) warnings.push(safeText(m.changed ?? PAUSED_MARKS_TEXT));
+  else if (keptUnsure) warnings.push("An excluded item here cannot be checked safely, so this folder is skipped. To delete it whole, use Mark to delete on that item.");
   else if (keptChanged) warnings.push("An excluded item below changed on disk, so this folder is skipped. Use Mark to delete on that item, or rescan.");
   else if (m.changed) warnings.push(changeWarning(m.changed));
-  if (!gone && m.kept.some((k) => k.id === null)) {
+  if (!paused && !gone && m.kept.some((k) => k.id === null)) {
     warnings.push("An excluded item is not in the last scan: all the rest of this folder will be deleted.");
   }
   if (!gone && m.allocated >= LARGE_BYTES) warnings.push("Very large.");
@@ -186,8 +190,8 @@ function reviewRow(m: SetMember, root: string): ReviewRow {
     entry: m.entry,
     folder: belowRoot(cut > 0 ? m.path.slice(0, cut + 1) : "/", root),
     name: safeText(m.path.slice(cut + 1)) + (m.isDir ? "/" : ""),
-    size: gone ? "–" : formatFigure(m.allocated),
-    files: gone ? "" : plural(m.files, "file", "files"),
+    size: paused ? "Paused" : gone ? "–" : formatFigure(m.allocated),
+    files: gone || paused ? "" : plural(m.files, "file", "files"),
     gone,
     warnings,
     kept: m.kept.map((k) => ({
@@ -200,7 +204,7 @@ function reviewRow(m: SetMember, root: string): ReviewRow {
           ? `${sentence(safeText(k.unsure))}.`
           : k.changed
             ? `${sentence(safeText(k.changed))}.`
-            : k.id === null && !gone
+            : k.id === null && !gone && !paused
               ? "Not in the last scan: nothing to exclude."
               : null,
     })),

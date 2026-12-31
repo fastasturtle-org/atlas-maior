@@ -89,6 +89,14 @@ explicitly exclude. New files can appear in the folder after a scan.
 Rescan if another application is still writing there. Undo reverses a
 list edit. It cannot restore an erased file.
 
+Marks follow the path across rescans, including when a file's contents
+change. If a folder replaces a file or a file replaces a folder, the
+review shows **Paused**. Older marks whose type is unknown also pause.
+Open the item on **Disk** and mark it again, or choose **Unmark** in the
+list. If the old folder had exclusions, unmark it before marking the
+replacement file. Resolve all pauses before deleting marked items.
+A missing path stays in the list as **gone**.
+
 On Windows and macOS, choosing a folder in the app enables requests for
 permanent removal. Each operation requires native confirmation. For a new
 review-only map, use `maior open`. Reopening a session preserves its original

@@ -29,8 +29,10 @@ std::vector<tree::Cut> set_cuts(const SetView& view, const ReadyScan& scan) {
   std::vector<tree::Cut> cuts;
   std::unordered_set<std::uint32_t> seen;
   for (const SetMember& member : view.members) {
+    if (member.node == tree::kNoNode) continue;  // A paused or missing mark is never active.
     const NodeRef node = node_of(member.node, member.path);
     if (node == tree::kNoNode || node == tree::kRoot || !tree.contains(node)) continue;
+    if (!same && tree.is_dir(node) != member.dir) continue;
     if (!seen.insert(node.value()).second) continue;
     tree::Cut cut{.node = node};
     for (const SetKept& kept : member.kept) {

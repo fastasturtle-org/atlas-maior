@@ -245,6 +245,29 @@ TEST_CASE("one proposal is one revision and one Undo, including exclusions and d
   CHECK(env.service->delete_set(false)->kept == 1);
 }
 
+TEST_CASE("an agent mark keeps its kind and a batch cannot resume or cover a paused item") {
+  Env env;
+  env.start();
+  REQUIRE(results(env.propose({env.path("build/file")})) == std::vector<std::string>{"added"});
+  fs::rename(env.root / "build/file", env.home / "original");
+  test::write_text(env.root / "build/file/new", "other data");
+  env.start();
+  const auto listed = env.send(kList);
+  REQUIRE(listed.find("members")->array()->size() == 1);
+  const auto& member = listed.find("members")->array()->front();
+  REQUIRE(member.find("paused_id"));
+  CHECK(member.find("paused_id")->number()->count == env.node("build/file").value());
+  CHECK(listed.find("present")->number()->count == 0);
+  const auto before = env.revision();
+  for (const auto* path : {"build", "build/file", "build/file/new"}) {
+    CHECK(code(env.propose({env.path("out"), env.path(path)})) == "changed");
+    CHECK(env.revision() == before);
+  }
+  CHECK(results(env.propose({env.path("out")})) == std::vector<std::string>{"added"});
+  CHECK(env.service->delete_set(false)->present == 1);
+  CHECK(env.confirm->asked_sets().empty());
+}
+
 TEST_CASE("invalid, missing or protected paths reject the whole batch and preserve Undo") {
   Env env;
   auto& service = env.start();

@@ -7,6 +7,7 @@ import type { ChainRow } from "../model/chain.ts";
 import type { TreemapLayout } from "../model/layout.ts";
 import { FIT, type Camera, type ZoomNames } from "../model/camera.ts";
 import { NO_TIME_LEFT, type TimeLeft } from "../model/scanprogress.ts";
+import { hasPausedMarks } from "../model/setstate.ts";
 import type { DrawStats } from "../render/renderer.ts";
 import type { Scheme, ThemeChoice } from "../theme/inputs.ts";
 
@@ -106,7 +107,7 @@ export function marksPending(state: AppState): boolean {
 
 export function canDeleteSet(state: AppState): boolean {
   return !!state.status?.deleteEnabled && (state.deleteSet?.present ?? 0) > 0 &&
-    !isScanning(state) && !anyDeleteRuns(state) && !marksPending(state);
+    !isScanning(state) && !anyDeleteRuns(state) && !marksPending(state) && !hasPausedMarks(state.deleteSet);
 }
 
 // A poll can see an existing operation before the local progress tracker resumes.

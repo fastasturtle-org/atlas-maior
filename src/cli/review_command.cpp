@@ -164,7 +164,10 @@ SessionResult<std::string> as_text(const JsonValue::Array& items, bool add) {
     if (add) {
       text += std::format("{}  {}\n", fields.text("result"), path);
     } else {
-      text += std::format("{}  {}\n", fields.optional("id") ? "marked" : "missing", path);
+      const auto* state = fields.optional("id")          ? "marked"
+                          : fields.optional("paused_id") ? "paused"
+                                                         : "missing";
+      text += std::format("{}  {}\n", state, path);
       const auto* kept = fields.optional("kept");
       if (kept && kept->array()) {
         for (const auto& k : *kept->array()) {

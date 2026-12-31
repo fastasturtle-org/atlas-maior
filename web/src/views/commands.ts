@@ -5,6 +5,7 @@ import { formatFigure } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { canReveal, revealLabel } from "../model/platform.ts";
 import { mapIndex } from "../model/mapindex.ts";
+import { hasPausedMarks } from "../model/setstate.ts";
 import type { MapLabel } from "../render/labels.ts";
 import { deeperTarget } from "../model/chain.ts";
 import { narrowTarget, widenTarget } from "../model/trail.ts";
@@ -193,7 +194,7 @@ function setCommands(
     later(act("delete", target ? `Delete ${safeText(target.name)} now…` : "", "delete", target !== null), WAIT_DELETE_TEXT),
     later(act("undo", "Undo the last change of the marks", "set", on)),
     on && set.places > 0 ? later(action("clear-set", "Unmark all", () => void controller.set.clear())) : null,
-    on && state.status?.deleteEnabled && set.present > 0 && !isScanning(state)
+    on && state.status?.deleteEnabled && set.present > 0 && !isScanning(state) && !hasPausedMarks(set)
       ? later(state.sheet === "set"
         ? { ...action("delete-set", "Delete the marked items…", () => void controller.set.deleteAll(), "delete"),
             ...(marksPending(state) ? { disabled: true, detail: "Updating marks…" } : {}) }

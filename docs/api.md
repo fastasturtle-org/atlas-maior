@@ -790,6 +790,9 @@ generation. A temporary file left by an interrupted write is ignored.
 A failed save leaves the marks and Undo history unchanged. The set stays
 after a reload, a rescan and a restart. A place that is not in the current
 tree stays in the set with `id` null and is skipped during removal.
+Each new mark saves its original kind (`file` or `folder`) along with its path.
+Changes to size or contents leave the mark in place. Exclusions follow the
+excluded path even if a file there becomes a folder or vice versa.
 On load, the server checks the recorded spelling, scan boundaries,
 protection and each exclusion. Invalid entries are left out with a
 message in `warnings`. A successful edit writes back the valid list and
@@ -824,6 +827,22 @@ use the file's link count, even when another name lies outside the scan
 or in an unreadable folder. Windows detects names seen together in the
 scan. The disk bar omits its free-space projection for that set because
 an unmarked link can keep the data on disk.
+
+A member with `paused_id` needs a fresh choice. Its path now has a different
+kind, or the older saved mark has no recorded kind. An existing child
+exclusion or drive ownership review identifies an older folder mark.
+The current node's `paused_id` opens it on Disk. The ordinary `id` and
+`kind` are null, `changed` explains the pause even without `check=1`, and
+the entry contributes nothing to `present`, byte totals or the marked map.
+The server refuses the entire `set/delete` request with 409 `changed`
+before confirmation while any member is paused, including on an SSH host.
+
+The owner can unmark the paused entry or explicitly mark its replacement on
+Disk. A new `set/add` for that exact node and the current scan and revision
+rechecks the item and records the new kind in one undoable edit. When a
+file replaces a folder with exclusions, the owner must unmark that folder
+first. Marking a parent or child cannot resume the entry. Local agent
+proposals that overlap a paused mark fail with `changed`.
 
 Places come largest first, places that are gone last. `allocated` and `files`
 of a place are what the delete would take: they leave out its kept items (only

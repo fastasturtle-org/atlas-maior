@@ -8,11 +8,12 @@ import { visibleMap } from "../model/camera.ts";
 import { nativePath } from "../model/platform.ts";
 import { shortcutKey } from "./layoutkey.ts";
 import { ROOT_ID } from "../model/setsheet.ts";
+import { hasPausedMarks } from "../model/setstate.ts";
 import { anyDeleteRuns, canDeleteSet, displayedScan, hostName, isScanning, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { causeLine, changeWarning, deleteOutcome, EMPTY_SET_TEXT, REVIEW_ONLY_TEXT, reviewPhase, reviewUnavailable, LARGE_BYTES, MANY_FILES, type DeleteOutcome, type ReviewPhase } from "./setmodel.ts";
+import { causeLine, changeWarning, deleteOutcome, EMPTY_SET_TEXT, PAUSED_MARKS_TEXT, REVIEW_ONLY_TEXT, reviewPhase, reviewUnavailable, LARGE_BYTES, MANY_FILES, type DeleteOutcome, type ReviewPhase } from "./setmodel.ts";
 import { placeSign } from "./setsign.ts";
 import { mapReference, NO_REFERENCE } from "./sheetframe.ts";
 import { cutNames, cutSpan, keepNamesCut } from "./midcut.ts";
@@ -38,7 +39,7 @@ export interface SetListRow {
   /** After a delete: why the item is still in the list ("left from the last delete: …"). */
   left: string | null;
   warnings: string[];
-  kept: { entry: number; id: number | null; path: string; folder: string; name: string; size: string; gone: boolean; warning: string | null }[];
+  kept: { entry: number; id: number | null; path: string; folder: string; name: string; size: string; gone: boolean; warning: string | null; paused?: boolean }[];
 }
 
 export interface SetListGroup {
@@ -96,6 +97,7 @@ const WORK_WORDS: Record<MemberProgress["state"], string> = {
 };
 
 function rowWarnings(m: SetMember): string[] {
+  if (m.pausedId !== undefined) return [safeText(m.changed ?? PAUSED_MARKS_TEXT)];
   const gone = m.id === null;
   const out: string[] = [];
   if (gone) return out;
@@ -127,16 +129,17 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
   const outcome = deleteOutcome(state.setDeletion, root, isScanning(state), state.status);
   const rows = (set?.members ?? []).map((m): SetListRow & { segments: string[] } => {
     const rel = parts(below(m.path, root));
-    const gone = m.id === null;
+    const paused = m.pausedId !== undefined;
+    const gone = m.id === null && !paused;
     return {
       entry: m.entry,
-      id: m.id,
+      id: m.pausedId ?? m.id,
       path: m.path,
       segments: rel,
       folder: "",
       name: safeText(rel.at(-1) ?? m.path) + (m.isDir ? separator : ""),
-      reason: m.rule && !m.rule.untitled ? safeText(m.rule.title) : m.isDir ? "Folder" : "File",
-      size: gone ? "gone" : formatFigure(m.allocated),
+      reason: paused ? "Paused" : m.rule && !m.rule.untitled ? safeText(m.rule.title) : m.isDir ? "Folder" : "File",
+      size: paused ? "–" : gone ? "gone" : formatFigure(m.allocated),
       bytes: gone ? 0 : m.allocated,
       ref: m.id === null ? NO_REFERENCE : mapReference(layout, m.id, state.viewport, rel),
       gone,
@@ -147,6 +150,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
         const kr = parts(below(k.path, m.path));
         return {
           entry: k.entry,
+          ...(paused ? { paused: true } : {}),
           id: k.id,
           path: k.path,
           folder: folder(kr.slice(0, -1)),
@@ -191,12 +195,13 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
   }
   if (sort !== "size") groups.sort((a, b) => b.bytes - a.bytes || (a.head ?? "").localeCompare(b.head ?? ""));
   const present = set?.present ?? 0;
+  const paused = hasPausedMarks(set);
   return {
     off,
     empty: !off && (set?.places ?? 0) === 0,
     sort,
     groups,
-    warnings: (set?.warnings ?? []).map(safeText),
+    warnings: [...(paused ? [PAUSED_MARKS_TEXT] : []), ...(set?.warnings ?? []).map(safeText)],
     canEdit: !off && !runs,
     canDelete: canDeleteSet(state),
     deleteText: `Delete ${plural(present, "item", "items")} · ${formatFigure(set?.allocated ?? 0)}…`,
@@ -301,7 +306,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
       class: "set-list-remove", text: excluded ? "Include" : "Unmark", title: label,
       attrs: { type: "button", "aria-label": label },
     });
-    edit.disabled = !model.canEdit || !current();
+    edit.disabled = !model.canEdit || !current() || (excluded && !!item.paused);
     edit.dataset.control = "edit-" + entry;
     edit.addEventListener("click", (event) => {
       event.stopPropagation();

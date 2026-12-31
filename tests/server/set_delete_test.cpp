@@ -54,7 +54,8 @@ struct Env {
                       .home = home,
                       .memory = memory,
                       .set_file = set_file,
-                      .log_file = log_file});
+                      .log_file = log_file,
+                      .remote_confirmation = remote_confirmation});
     REQUIRE(service->start_rescan() == api::RescanStart::started);
     service->wait_until_idle();
     REQUIRE(service->ready());
@@ -124,6 +125,7 @@ struct Env {
   std::shared_ptr<test::FakeConfirmation> confirmation;
   std::pmr::memory_resource* memory = std::pmr::get_default_resource();
   std::string home = "/nonexistent-home";
+  bool remote_confirmation = false;
   std::optional<Service> service;
 };
 
@@ -215,6 +217,154 @@ TEST_CASE("a reviewed member cannot become an ordinary target after the native q
     CHECK(member_of(job.progress(), env.path("keep")).state == MemberState::skipped);
     CHECK(job.removed_paths().empty());
   }
+}
+
+TEST_CASE("a paused file mark never includes a replacement folder in a mixed review") {
+  Env env(Answer::keep);
+  env.remote_confirmation = GENERATE(false, true);
+  env.start();
+  env.add("t/c/f3");
+  env.add("keep");
+  const auto original = env.view();
+  const auto scan = env.scan_id();
+  fs::rename(env.root / "t/c/f3", env.temp.path() / "old");
+  SECTION("the marked file disappears between scans") {
+    env.rescan();
+    const auto gone = env.view();
+    REQUIRE(gone.present == 1);
+    CHECK(gone.members.back().node == tree::kNoNode);
+    CHECK(gone.members.back().paused_node == tree::kNoNode);
+    env.restart();
+  }
+  SECTION("the new folder appears before the next scan") {}
+  test::write_file(env.root / "t/c/f3/new", 50000);
+  env.rescan();
+  const auto check = [&] {
+    for (bool disk : {false, true}) {
+      const auto shown = env.view(disk);
+      REQUIRE(shown.members.size() == 2);
+      REQUIRE(shown.present == 1);
+      CHECK(shown.allocated == env.service->ready()->tree->allocated(env.node("keep")));
+      CHECK(shown.files == 1);
+      const auto& paused = shown.members.back();
+      CHECK(paused.node == tree::kNoNode);
+      CHECK(paused.paused_node == env.node("t/c/f3"));
+      REQUIRE(paused.changed);
+      CHECK_THAT(*paused.changed, ContainsSubstring("folder replaced"));
+      CHECK(paused.files == 0);
+      CHECK(paused.allocated == 0);
+    }
+    const auto revision = env.view().revision;
+    const auto refused = env.service->start_set_delete(env.scan_id(), revision);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().error == DeleteError::changed);
+    CHECK(env.confirmation->asked_sets().empty());
+    CHECK_FALSE(env.service->add_to_set(env.scan_id(), env.node("t/c"), revision));
+    CHECK_FALSE(env.service->keep_in_set(env.scan_id(), env.node("t/c/f3/new"), revision));
+    CHECK(env.view().revision == revision);
+  };
+  check();
+  CHECK_FALSE(env.service->add_to_set(scan, env.node("t/c/f3"), env.view().revision));
+  auto& again = env.restart();
+  check();
+  const auto revision = env.view().revision;
+  CHECK_FALSE(again.add_to_set(env.scan_id(), env.node("t/c/f3"), original.revision));
+  const auto renewed = env.add("t/c/f3");
+  CHECK(renewed.result == api::SetResult::added);
+  CHECK(renewed.revision == revision + 1);
+  CHECK(env.view().present == 2);
+  REQUIRE(again.undo_set(renewed.revision));
+  check();
+  env.add("t/c/f3");
+  env.restart();
+  CHECK(env.view().present == 2);
+  CHECK(fs::file_size(env.root / "t/c/f3/new") == 50000);
+  CHECK(fs::file_size(env.temp.path() / "old") == 70);
+}
+
+TEST_CASE("a paused folder keeps its exclusions until the owner unmarks it or the folder returns") {
+  Env env(Answer::keep);
+  env.start();
+  env.add("t/a");
+  env.keep("t/a/b");
+  fs::rename(env.root / "t/a", env.temp.path() / "saved");
+  test::write_file(env.root / "t/a", 50000);
+  auto& service = env.restart();
+  const auto paused = env.view(true);
+  REQUIRE(paused.members.size() == 1);
+  CHECK(paused.present == 0);
+  CHECK(paused.members.front().paused_node == env.node("t/a"));
+  CHECK(paused.kept == 1);
+  CHECK_FALSE(service.start_set_delete(env.scan_id(), paused.revision));
+  CHECK_FALSE(service.add_to_set(env.scan_id(), env.node("t/a"), paused.revision));
+  REQUIRE(paused.members.front().kept.size() == 1);
+  CHECK_FALSE(service.unkeep_in_set(paused.members.front().kept.front().entry, paused.revision));
+  CHECK(env.view().revision == paused.revision);
+  CHECK(env.confirmation->asked_sets().empty());
+  env.add("keep");
+  env.restart();
+  CHECK(env.view().kept == 1);
+  fs::rename(env.root / "t/a", env.temp.path() / "file");
+  fs::rename(env.temp.path() / "saved", env.root / "t/a");
+  env.rescan();
+  const auto restored = env.view(true);
+  CHECK(restored.present == 2);
+  CHECK(restored.files == 2);
+  CHECK(restored.kept == 1);
+  const auto found = std::ranges::find(restored.members, env.path("t/a"), &api::SetMember::path);
+  REQUIRE(found != restored.members.end());
+  REQUIRE(found->kept.size() == 1);
+  CHECK(found->kept.front().node == env.node("t/a/b"));
+  CHECK_FALSE(found->changed);
+}
+
+TEST_CASE("a same-kind replacement stays marked and exclusions follow their own paths") {
+  Env env(Answer::keep);
+  env.start();
+  env.add("t/a");
+  env.keep("t/a/f2");
+  env.add("keep/k");
+  fs::rename(env.root / "t/a/f2", env.temp.path() / "excluded-file");
+  test::write_file(env.root / "t/a/f2/new", 65536);
+  fs::rename(env.root / "keep/k", env.temp.path() / "original");
+  test::write_file(env.root / "keep/k", 131072);
+  env.rescan();
+  env.restart();
+  const auto shown = env.view(true);
+  CHECK(shown.present == 2);
+  CHECK(shown.files == 2);
+  CHECK(shown.kept == 1);
+  for (const auto& member : shown.members) {
+    CHECK(member.paused_node == tree::kNoNode);
+    CHECK_FALSE(member.changed);
+  }
+  const auto kept = env.node("t/a/f2");
+  const auto& tree = *env.service->ready()->tree;
+  CHECK(shown.allocated == tree.allocated(env.node("t/a/b")) + tree.allocated(env.node("keep/k")));
+  CHECK(tree.is_dir(kept));
+}
+
+TEST_CASE("legacy marks need a fresh selection unless an exclusion identifies a folder") {
+  Env env(Answer::keep);
+  REQUIRE(save_delete_set(env.set_file, env.root.generic_string(),
+                          {{.path = env.path("t/c")},
+                           {.path = env.path("t/d/f4")},
+                           {.path = env.path("t/a"), .kept = {env.path("t/a/f2")}}}));
+  auto& service = env.start();
+  const auto shown = env.view();
+  REQUIRE(shown.members.size() == 3);
+  CHECK(shown.present == 1);
+  CHECK(shown.kept == 1);
+  CHECK(shown.members.front().path == env.path("t/a"));
+  CHECK_FALSE(service.start_set_delete(env.scan_id(), shown.revision));
+  env.add("t/c");
+  env.restart();
+  CHECK(env.view().present == 2);
+  env.add("t/d/f4");
+  env.restart();
+  CHECK(env.view().present == 3);
+  CHECK(env.view().kept == 1);
+  CHECK(env.confirmation->asked_sets().empty());
 }
 
 TEST_CASE("a hard link can have just one visible name in the scan", "[posix]") {
@@ -1177,7 +1327,7 @@ TEST_CASE("a single delete drops the set entries at or inside its item") {
   service.wait_until_idle();
   CHECK(env.members() == std::vector<std::string>{env.path("t/c")});
   CHECK(load_delete_set(env.set_file, env.root.generic_string()).value().members ==
-        std::vector<SavedMember>{{.path = env.path("t/c")}});
+        std::vector<SavedMember>{{.path = env.path("t/c"), .kind = removal::MarkKind::folder}});
 }
 
 TEST_CASE("without delete there is no set") {
@@ -1309,7 +1459,8 @@ TEST_CASE("undo of a remove puts back the member with its kept item; no file cha
   CHECK(after.allocated == before.allocated);
   CHECK(files_on_disk(env.root) == disk);
   CHECK(load_delete_set(env.set_file, env.root.generic_string()).value().members ==
-        std::vector<SavedMember>{{.path = env.path("t"), .kept = {env.path("t/c")}}});
+        std::vector<SavedMember>{
+            {.path = env.path("t"), .kept = {env.path("t/c")}, .kind = removal::MarkKind::folder}});
 }
 
 TEST_CASE("undo of an absorb puts back the members it replaced") {

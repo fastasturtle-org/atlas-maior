@@ -166,6 +166,8 @@ struct SetMember {
   std::optional<std::string> changed;  // only when asked: why the disk check fails now
   std::vector<SetKept> kept;
   bool owner_reviewed = false;
+  // A different or previously unknown kind. This node is only for navigation and reselecting.
+  tree::NodeRef paused_node = tree::kNoNode;
 };
 
 // Largest first, gone members last. Totals count the members in the tree.

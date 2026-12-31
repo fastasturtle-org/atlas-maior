@@ -113,6 +113,10 @@ std::optional<std::vector<Record>> parse_sets(std::string_view text) {
       const JsonValue* kept = member.get("kept");
       if (!member.ok() || !path || kept->array() == nullptr) return std::nullopt;
       SavedMember saved{.path = *path};
+      if (const auto* kind = entry.find("kind"); kind && kind->string()) {
+        if (*kind->string() == "folder") saved.kind = removal::MarkKind::folder;
+        if (*kind->string() == "file") saved.kind = removal::MarkKind::file;
+      }
       if (const auto* review = entry.find("drive_review"))
         saved.drive_review = read_review(*review);
       for (const JsonValue& k : *kept->array()) {
@@ -195,6 +199,10 @@ std::string to_json(const std::vector<Record>& sets) {
       w.begin_object();
       w.key("path");
       w.string(encoded(member.path));
+      if (member.kind != removal::MarkKind::unknown) {
+        w.key("kind");
+        w.string(member.kind == removal::MarkKind::folder ? "folder" : "file");
+      }
       if (member.drive_review) write_review(w, *member.drive_review);
       w.key("kept");
       w.begin_array();

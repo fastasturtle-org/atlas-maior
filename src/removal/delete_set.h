@@ -19,11 +19,21 @@ struct KeptPlace {
   std::string path;
 };
 
+// Older review lists stored just the path. Do not infer its original kind from today's scan.
+enum class MarkKind { unknown, file, folder };
+
+constexpr MarkKind mark_kind(bool dir) { return dir ? MarkKind::folder : MarkKind::file; }
+
 struct SetMember {
   std::uint64_t entry = 0;
   std::string path;
   std::vector<KeptPlace> kept;  // strictly inside the member, none inside another
   std::optional<os::DriveReview> drive_review;
+  MarkKind kind = MarkKind::unknown;
+
+  [[nodiscard]] bool matches_kind(bool dir) const {
+    return kind == mark_kind(dir) && (dir || kept.empty());
+  }
 };
 
 enum class SetChange { added, present, inside, full };
@@ -47,7 +57,8 @@ class DeleteSet {
   [[nodiscard]] std::size_t entries() const;
 
   // A place inside a member is not added; members inside the place leave, their kept items stay.
-  SetEdit add(std::string path, std::optional<os::DriveReview> drive_review = {});
+  SetEdit add(std::string path, std::optional<os::DriveReview> drive_review = {},
+              MarkKind kind = MarkKind::unknown);
   // nullopt: the place is not strictly inside a member.
   std::optional<SetEdit> keep(std::string path);
   bool remove(std::uint64_t entry);

@@ -18,11 +18,13 @@ export interface SetMember {
   entry: number;
   path: string;
   id: number | null;
+  /** The current item can be opened on Disk but is outside the active marks. */
+  pausedId?: number;
   isDir: boolean;
   allocated: number;
   files: number;
   keptAllocated: number;
-  /** Why the delete would skip it now (only from a view asked with check). */
+  /** Why this mark is paused or, with check, why the disk check failed. */
   changed: string | null;
   kept: SetKept[];
   ownerReviewed?: boolean;
@@ -116,6 +118,7 @@ export interface WireSetView {
     entry: number;
     path: string;
     id: number | null;
+    paused_id?: number;
     kind: number | null;
     allocated: number;
     files: number;
@@ -169,6 +172,7 @@ export function toSetView(w: WireSetView): SetView {
       entry: m.entry,
       path: m.path,
       id: m.id,
+      ...(m.paused_id != null ? { pausedId: m.paused_id } : {}),
       isDir: m.kind === 1,
       allocated: m.allocated,
       files: m.files,
