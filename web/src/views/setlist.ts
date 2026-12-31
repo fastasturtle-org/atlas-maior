@@ -3,7 +3,6 @@ import type { MemberProgress, SetMember } from "../api/set.ts";
 import type { Controller } from "../app/controller.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
-import type { TreemapLayout } from "../model/layout.ts";
 import { visibleMap } from "../model/camera.ts";
 import { nativePath } from "../model/platform.ts";
 import { shortcutKey } from "./layoutkey.ts";
@@ -15,7 +14,7 @@ import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { causeLine, changeWarning, deleteOutcome, EMPTY_SET_TEXT, PAUSED_MARKS_TEXT, REVIEW_ONLY_TEXT, reviewPhase, reviewUnavailable, LARGE_BYTES, MANY_FILES, type DeleteOutcome, type ReviewPhase } from "./setmodel.ts";
 import { placeSign } from "./setsign.ts";
-import { mapReference, NO_REFERENCE } from "./sheetframe.ts";
+import { mapReference, NO_REFERENCE, sheetGrid } from "./sheetframe.ts";
 import { cutNames, cutSpan, keepNamesCut } from "./midcut.ts";
 
 export type SetSort = "place" | "reason" | "size";
@@ -23,8 +22,12 @@ export type SetSort = "place" | "reason" | "size";
 export interface SetListRow {
   entry: number;
   id: number | null;
+  /** A paused mark can open its replacement but has no marked block. */
+  pausedId?: number;
   /** The absolute path, for the sign. */
   path: string;
+  /** Segments below the scan root, for a block represented by its containing folder. */
+  segments: string[];
   /** The folders inside the group (quiet) and the name (strong). */
   folder: string;
   name: string;
@@ -54,7 +57,6 @@ export interface SetListGroup {
 export interface SetListModel {
   off: boolean;
   empty: boolean;
-  sort: SetSort;
   groups: SetListGroup[];
   warnings: string[];
   canEdit: boolean;
@@ -111,6 +113,14 @@ function rowWarnings(m: SetMember): string[] {
   return out;
 }
 
+function references(state: AppState) {
+  const layout = state.layout?.rootId === ROOT_ID && !staleSetMap(state) ? visibleMap(state) : null;
+  const { viewport } = state;
+  const grid = sheetGrid(viewport.width, viewport.height);
+  return (id: number | null, segments: string[]) =>
+    id === null ? NO_REFERENCE : mapReference(layout, id, viewport, segments, grid);
+}
+
 /**
  * The list of the set on sheet II. By place: groups by the folder right under
  * the scan root, with the inner folders all their rows share, largest group
@@ -124,16 +134,17 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
   const folder = (names: string[]) => names.length ? safeText(names.join(separator)) + separator : "";
   const off = state.status !== null && !canReview(state.status);
   const runs = removalPending(state);
-  const layout: TreemapLayout | null = state.layout?.rootId === ROOT_ID && !staleSetMap(state) ? visibleMap(state) : null;
+  const reference = references(state);
   const work = new Map(runs ? (state.setDeletion?.progress?.members ?? []).map((p) => [p.path, WORK_WORDS[p.state]]) : []);
   const outcome = deleteOutcome(state.setDeletion, root, isScanning(state), state.status);
-  const rows = (set?.members ?? []).map((m): SetListRow & { segments: string[] } => {
+  const rows = (set?.members ?? []).map((m): SetListRow => {
     const rel = parts(below(m.path, root));
     const paused = m.pausedId !== undefined;
     const gone = m.id === null && !paused;
     return {
       entry: m.entry,
-      id: m.pausedId ?? m.id,
+      id: m.id,
+      ...(paused ? { pausedId: m.pausedId } : {}),
       path: m.path,
       segments: rel,
       folder: "",
@@ -141,7 +152,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
       reason: paused ? "Paused" : m.rule && !m.rule.untitled ? safeText(m.rule.title) : m.isDir ? "Folder" : "File",
       size: paused ? "–" : gone ? "gone" : formatFigure(m.allocated),
       bytes: gone ? 0 : m.allocated,
-      ref: m.id === null ? NO_REFERENCE : mapReference(layout, m.id, state.viewport, rel),
+      ref: reference(m.id, rel),
       gone,
       work: work.get(m.path) ?? null,
       left: outcome?.left.get(m.path) ?? null,
@@ -199,7 +210,6 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
   return {
     off,
     empty: !off && (set?.places ?? 0) === 0,
-    sort,
     groups,
     warnings: [...(paused ? [PAUSED_MARKS_TEXT] : []), ...(set?.warnings ?? []).map(safeText)],
     canEdit: !off && !runs,
@@ -236,6 +246,40 @@ const HEADS: { sort: SetSort | null; text: string; cls: string }[] = [
   { sort: "size", text: "Size", cls: "is-size" },
   { sort: null, text: "Map", cls: "is-ref" },
 ];
+
+type KeptRow = SetListRow["kept"][number];
+
+// A refreshed list can retain almost every entry. Only compare the text and actions
+// that own DOM. Map references, selection and button state are updated independently.
+function sameRow(a: SetListRow, b: SetListRow): boolean {
+  const sameItem = (x: SetListRow | KeptRow, y: SetListRow | KeptRow) =>
+    x.entry === y.entry && x.id === y.id && x.path === y.path && x.folder === y.folder &&
+    x.name === y.name && x.size === y.size && x.gone === y.gone;
+  return sameItem(a, b) && a.pausedId === b.pausedId && a.reason === b.reason && a.left === b.left && a.work === b.work &&
+    a.warnings.length === b.warnings.length && a.warnings.every((w, i) => w === b.warnings[i]) &&
+    a.kept.length === b.kept.length && a.kept.every((k, i) => {
+      const other = b.kept[i]!;
+      return sameItem(k, other) && k.warning === other.warning && k.paused === other.paused;
+    });
+}
+
+/** Leave unchanged rows attached so keyboard focus, scroll and pointer targets survive. */
+function updateList(list: HTMLOListElement, nodes: HTMLElement[]): void {
+  const added = nodes.filter((node) => !node.parentNode);
+  if (added.length === nodes.length) {
+    list.replaceChildren(...nodes);
+    cutNames(list);
+    return;
+  }
+  const retained = new Set<Element>(nodes);
+  for (const old of [...list.children]) if (!retained.has(old)) old.remove();
+  let next = list.firstElementChild;
+  for (const node of nodes) {
+    if (node === next) next = next.nextElementSibling;
+    else list.insertBefore(node, next);
+  }
+  if (added.length) cutNames(added);
+}
 
 /**
  * The right column of sheet II: the list of the set with sortable heads, the
@@ -276,21 +320,24 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   undo.addEventListener("click", () => void controller.set.undo());
   remove.addEventListener("click", () => void controller.set.deleteAll());
 
-  const itemLine = (item: SetListRow | SetListRow["kept"][number], model: SetListModel, state: AppState) => {
+  let shown = store.get().deleteSet;
+  let source = store.get().status;
+  let hovered: { line: HTMLElement; id: number } | null = null;
+  const byId = new Map<number, HTMLElement>();
+
+  const ready = (s: AppState) => shown?.scanId != null && s.deleteSet === shown &&
+    s.phase === "ready" && s.sheet === "set" && s.status?.scanId === shown.scanId &&
+    (!s.current || displayedScan(s) === shown.scanId);
+  const current = (control: HTMLElement) => list.contains(control) && ready(store.get());
+
+  const itemLine = (item: SetListRow | KeptRow, state: AppState, cell?: HTMLElement) => {
     const excluded = !("reason" in item);
-    const { id, path, entry } = item;
-    const scan = state.deleteSet?.scanId;
-    const revision = state.deleteSet?.revision;
-    const current = () => {
-      const now = store.get();
-      return scan != null && now.phase === "ready" && now.sheet === "set" &&
-        now.status?.scanId === scan && now.deleteSet?.scanId === scan && now.deleteSet.revision === revision &&
-        (!now.current || displayedScan(now) === scan);
-    };
+    const { path, entry } = item;
+    const id = excluded ? item.id : item.pausedId ?? item.id;
     const native = nativePath(path, state.status);
-    const shown = safeText(native);
+    const display = safeText(native);
     const destination = excluded ? "Show excluded item on Disk" : "Show on Disk";
-    const jumpTitle = id === null ? `Not in the last scan · ${shown}` : `${destination} · ${shown}`;
+    const jumpTitle = id === null ? `Not in the last scan · ${display}` : `${destination} · ${display}`;
     const jump = el(
       "button",
       { class: "set-list-place set-list-open", title: jumpTitle, attrs: { type: "button", "aria-label": jumpTitle, "aria-keyshortcuts": "C" } },
@@ -299,31 +346,29 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
       cutSpan("span", "set-list-name", item.name),
       !excluded && el("span", { class: "set-list-leader" }),
     );
-    jump.disabled = id === null || !current();
     jump.dataset.control = "show-" + entry;
-    const label = excluded ? `Include ${shown} in To delete again` : `Unmark ${shown}`;
+    const label = excluded ? `Include ${display} in To delete again` : `Unmark ${display}`;
     const edit = el("button", {
       class: "set-list-remove", text: excluded ? "Include" : "Unmark", title: label,
       attrs: { type: "button", "aria-label": label },
     });
-    edit.disabled = !model.canEdit || !current() || (excluded && !!item.paused);
     edit.dataset.control = "edit-" + entry;
     edit.addEventListener("click", (event) => {
       event.stopPropagation();
-      if (!current()) return;
-      if (excluded) void controller.set.unkeepEntry(entry, revision);
-      else void controller.set.removeEntries([entry], revision);
+      if (!current(edit) || edit.disabled || !shown) return;
+      if (excluded) void controller.set.unkeepEntry(entry, shown.revision);
+      else void controller.set.removeEntries([entry], shown.revision);
     });
     const kind = excluded ? "set-list-kept" : "set-list-main";
     const line: HTMLElement = el(
       excluded ? "li" : "span",
-      { class: kind + (item.gone ? " is-gone" : "") + (id !== null && id === state.selection ? " is-selected" : "") },
+      { class: kind + (item.gone ? " is-gone" : "") },
       placeSign(state, path),
       jump,
       !excluded && el("span", { class: "set-list-reason", text: item.reason }),
       el("span", { class: "set-list-size", text: item.size }),
       el("span", { class: "set-list-ref" },
-        !excluded && el("span", { class: "set-list-cell", text: item.work ?? item.ref }),
+        cell,
         (excluded || !item.work) && edit,
       ),
       excluded && item.warning ? el("p", { class: "set-list-warning", text: item.warning }) : null,
@@ -331,11 +376,20 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
     // The parent and its exclusions have separate hit areas, even when a child is unavailable.
     line.addEventListener("click", (event) => {
       event.stopPropagation();
-      if (id !== null && current()) void controller.goToPlace(id, path);
+      if (id !== null && current(jump)) void controller.goToPlace(id, path);
     });
     if (id !== null) {
-      line.addEventListener("mouseenter", () => { if (current()) controller.hoverList(id, true); });
-      line.addEventListener("mouseleave", () => controller.clearHover());
+      line.addEventListener("mouseenter", () => {
+        if (!current(jump)) return;
+        hovered = { line, id };
+        controller.hoverList(id, true);
+      });
+      line.addEventListener("mouseleave", () => {
+        if (hovered?.line !== line) return;
+        hovered = null;
+        const { hover } = store.get();
+        if (!hover || (hover.source === "list" && hover.row && hover.id === id)) controller.clearHover();
+      });
     }
     line.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
@@ -349,44 +403,134 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
       if (!copy && !mark && event.key !== "Backspace" && event.key !== "Delete") return;
       event.stopPropagation();
       event.preventDefault();
-      if (event.repeat || id === null || !current()) return;
+      if (event.repeat || id === null || !current(jump)) return;
       if (copy) void controller.copyText(native, "Path copied.");
       if (mark && !edit.disabled) edit.click();
     });
-    return line;
+    return { line, jump, edit, id, paused: excluded && item.paused };
   };
 
-  const rowOf = (row: SetListRow, model: SetListModel, state: AppState) => el(
-    "li",
-    { class: `set-list-row${row.left ? " is-left" : ""}` },
-    itemLine(row, model, state),
-    row.left ? el("p", { class: "set-list-left", text: row.left }) : null,
-    ...row.warnings.map((w) => el("p", { class: "set-list-warning", text: w })),
-    row.kept.length ? el("ul", { class: "set-list-kepts" }, ...row.kept.map((k) => itemLine(k, model, state))) : null,
-  );
+  const makeRow = (row: SetListRow, state: AppState) => {
+    const cell = el("span", { class: "set-list-cell", text: row.work ?? row.ref });
+    const main = itemLine(row, state, cell);
+    const kept = row.kept.map((k) => itemLine(k, state));
+    const element = el(
+      "li",
+      { class: `set-list-row${row.left ? " is-left" : ""}` },
+      main.line,
+      row.left ? el("p", { class: "set-list-left", text: row.left }) : null,
+      ...row.warnings.map((w) => el("p", { class: "set-list-warning", text: w })),
+      kept.length ? el("ul", { class: "set-list-kepts" }, ...kept.map((k) => k.line)) : null,
+    );
+    return { row, element, cell, lines: [main, ...kept] };
+  };
 
-  const groupOf = (group: SetListGroup, model: SetListModel, state: AppState) => {
-    const rows = group.rows.map((r) => rowOf(r, model, state));
-    if (group.head === null) return rows;
+  const makeHead = (group: SetListGroup) => {
     const label = `Unmark ${group.count} in ${group.head}`;
     const drop = el("button", { class: "set-list-remove", text: "Unmark", title: label, attrs: { type: "button", "aria-label": label } });
-    drop.disabled = !model.canEdit;
-    const revision = state.deleteSet?.revision;
     drop.dataset.control = "group-" + group.rows[0]!.entry;
+    const entries = group.rows.map((r) => r.entry);
     drop.addEventListener("click", () => {
-      if (list.contains(drop)) void controller.set.removeEntries(group.rows.map((r) => r.entry), revision);
+      if (current(drop) && !drop.disabled && shown) void controller.set.removeEntries(entries, shown.revision);
     });
     drop.addEventListener("keydown", (event) => {
       if (["m", "c", "Backspace", "Delete"].includes(shortcutKey(event))) event.stopPropagation();
     });
-    const head = el(
+    const element = el(
       "li",
       { class: "set-list-group" },
-      el("span", { class: "set-list-place" }, cutSpan("span", "set-list-group-name", group.head), el("span", { class: "set-list-count", text: group.count })),
+      el("span", { class: "set-list-place" }, cutSpan("span", "set-list-group-name", group.head!), el("span", { class: "set-list-count", text: group.count })),
       el("span", { class: "set-list-size", text: group.size }),
       el("span", { class: "set-list-ref" }, drop),
     );
-    return [head, ...rows];
+    return { element, drop, entries, head: group.head, size: group.size };
+  };
+
+  const rows = new Map<number, ReturnType<typeof makeRow>>();
+  const groups = new Map<number, ReturnType<typeof makeHead>>();
+
+  // Keep the entire list in tab order. On a zoom only nearby grid cells need
+  // painting. A row approaching the viewport always reads the latest camera.
+  const nearby = new Set<number>();
+  const updateReferences = (state: AppState) => {
+    const reference = references(state);
+    for (const entry of nearby) {
+      const mounted = rows.get(entry);
+      if (mounted && !mounted.row.work) setText(mounted.cell, reference(mounted.row.id, mounted.row.segments));
+    }
+  };
+  const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((changes) => {
+    let entered = false;
+    for (const { target, isIntersecting } of changes) {
+      const entry = Number((target as HTMLElement).dataset.entry);
+      if (rows.get(entry)?.element !== target) continue;
+      if (isIntersecting) {
+        nearby.add(entry);
+        entered = true;
+      } else nearby.delete(entry);
+    }
+    const state = store.get();
+    if (entered && state.sheet === "set" && state.deleteSet === shown) updateReferences(state);
+  }, { root: scroller, rootMargin: "200px 0px" });
+
+  const renderRows = (model: SetListModel, state: AppState) => {
+    if (shown?.scanId !== state.deleteSet?.scanId ||
+        source?.system !== state.status?.system || source?.rootPath !== state.status?.rootPath) {
+      observer?.disconnect();
+      nearby.clear();
+      rows.clear();
+      groups.clear();
+    }
+    shown = state.deleteSet;
+    source = state.status;
+    const canJump = ready(state);
+    const canEdit = canJump && model.canEdit;
+    const entries = new Set<number>();
+    const heads = new Set<number>();
+    const nodes: HTMLElement[] = [];
+    byId.clear();
+    for (const group of model.groups) {
+      if (group.head !== null) {
+        const key = group.rows[0]!.entry;
+        heads.add(key);
+        let head = groups.get(key);
+        if (!head || head.head !== group.head || head.size !== group.size ||
+            head.entries.length !== group.rows.length || head.entries.some((e, i) => e !== group.rows[i]!.entry)) {
+          head = makeHead(group);
+          groups.set(key, head);
+        }
+        head.drop.disabled = !canEdit;
+        nodes.push(head.element);
+      }
+      for (const row of group.rows) {
+        entries.add(row.entry);
+        let mounted = rows.get(row.entry);
+        if (!mounted || !sameRow(mounted.row, row)) {
+          if (mounted) observer?.unobserve(mounted.element);
+          mounted = makeRow(row, state);
+          rows.set(row.entry, mounted);
+          mounted.element.dataset.entry = String(row.entry);
+          nearby.add(row.entry);
+          observer?.observe(mounted.element);
+        } else if (nearby.has(row.entry)) {
+          setText(mounted.cell, row.work ?? row.ref);
+        }
+        for (const { id, line, jump, edit, paused } of mounted.lines) {
+          if (id !== null) byId.set(id, line);
+          line.classList.toggle("is-selected", id !== null && id === state.selection);
+          jump.disabled = id === null || !canJump;
+          edit.disabled = !canEdit || !!paused;
+        }
+        nodes.push(mounted.element);
+      }
+    }
+    for (const [entry, mounted] of rows) if (!entries.has(entry)) {
+      observer?.unobserve(mounted.element);
+      nearby.delete(entry);
+      rows.delete(entry);
+    }
+    for (const key of groups.keys()) if (!heads.has(key)) groups.delete(key);
+    updateList(list, nodes);
   };
 
   const render = (state: AppState) => {
@@ -410,11 +554,15 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
     warnings.replaceChildren(...model.warnings.map((text) => el("p", { class: "set-list-warning", text })));
     const active = document.activeElement;
     const focus = active instanceof HTMLElement && list.contains(active) ? active.dataset.control : null;
-    list.replaceChildren(...model.groups.flatMap((g) => groupOf(g, model, state)));
-    cutNames(list);
-    if (focus) {
+    renderRows(model, state);
+    if (focus && document.activeElement !== active) {
       const next = Array.from(list.querySelectorAll<HTMLButtonElement>("button")).find((b) => !b.disabled && b.dataset.control === focus);
       (next ?? headButtons[0])?.focus({ preventScroll: true });
+    }
+    if (hovered && !list.contains(hovered.line)) {
+      const { id } = hovered;
+      hovered = null;
+      if (state.hover?.source === "list" && state.hover.row && state.hover.id === id) controller.clearHover();
     }
     renderOutcome(model.outcome, state.setDeletion, isScanning(state));
     phase.hidden = model.phase === null;
@@ -467,17 +615,28 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   };
 
   store.subscribe((state, prev) => {
-    if (
-      changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "deletion", "selection", "viewport") ||
-      removalPending(state) !== removalPending(prev) || staleSetMap(state) !== staleSetMap(prev) ||
-      (state.sheet === "set" && (changed(state, prev, "layout", "camera", "current") || displayedScan(state) !== displayedScan(prev))) ||
-      state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
-      canReview(state.status) !== canReview(prev.status) || state.status?.deleteEnabled !== prev.status?.deleteEnabled
-    ) {
-      render(state);
-    } else if (state.sheet === "set" && canDeleteSet(state) !== canDeleteSet(prev)) {
-      remove.disabled = !canDeleteSet(state);
+    if (state.sheet !== "set") {
+      if (prev.sheet === "set") {
+        root.hidden = true;
+        hovered = null;
+      }
+      return;
     }
+    if (
+      changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "current") ||
+      removalPending(state) !== removalPending(prev) || displayedScan(state) !== displayedScan(prev) ||
+      state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
+      state.status?.rootPath !== prev.status?.rootPath || state.status?.system !== prev.status?.system ||
+      (!state.deleteSet && state.status?.set?.places !== prev.status?.set?.places) ||
+      canReview(state.status) !== canReview(prev.status) || state.status?.deleteEnabled !== prev.status?.deleteEnabled
+    ) return render(state);
+    if (state.selection !== prev.selection) {
+      if (prev.selection !== null) byId.get(prev.selection)?.classList.remove("is-selected");
+      if (state.selection !== null) byId.get(state.selection)?.classList.add("is-selected");
+    }
+    if (changed(state, prev, "layout", "camera", "zoomNames", "viewport") || staleSetMap(state) !== staleSetMap(prev))
+      updateReferences(state);
+    if (canDeleteSet(state) !== canDeleteSet(prev)) remove.disabled = !canDeleteSet(state);
   });
   render(store.get());
 }

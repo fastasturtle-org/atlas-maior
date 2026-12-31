@@ -15,8 +15,9 @@ let ruler: CanvasRenderingContext2D | null | undefined;
  * resize never supplies a second ellipsis. Batch the initial reads of box
  * widths. Only a mismatch between the canvas and the DOM needs extra reads.
  */
-export function cutNames(root: ParentNode, hint = true): void {
-  const items = [...root.querySelectorAll<HTMLElement>("[data-cut]")];
+export function cutNames(root: ParentNode | HTMLElement[], hint = true): void {
+  const names = (part: ParentNode) => [...part.querySelectorAll<HTMLElement>("[data-cut]")];
+  const items = Array.isArray(root) ? root.flatMap(names) : names(root);
   if (items.length === 0) return;
   ruler ??= typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
   for (const e of items) {
