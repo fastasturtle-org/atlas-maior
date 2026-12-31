@@ -30,9 +30,10 @@ class ConfirmRelay {
 
   // send writes one line (without '\n') to the input of the host, from the reader
   // or the dialog thread. It must stay valid until the relay is destroyed.
-  ConfirmRelay(std::string host, std::shared_ptr<Confirmation> confirmation,
-               std::function<void(std::string_view)> send,
-               Launch launch = [](Work work) { return std::jthread(std::move(work)); });
+  ConfirmRelay(
+      std::string host, std::shared_ptr<Confirmation> confirmation,
+      std::function<void(std::string_view)> send,
+      Launch launch = [](Work work) { return std::jthread(std::move(work)); });
   ConfirmRelay(const ConfirmRelay&) = delete;
   ConfirmRelay& operator=(const ConfirmRelay&) = delete;
 

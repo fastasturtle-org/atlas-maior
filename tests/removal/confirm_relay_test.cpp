@@ -116,8 +116,8 @@ TEST_CASE("a failed dialog launch answers keep once and leaves the next question
     return std::jthread(std::move(task));
   };
   {
-    ConfirmRelay relay("build-host", fake, [&](std::string_view line) { sent.write(line); },
-                       launch);
+    ConfirmRelay relay(
+        "build-host", fake, [&](std::string_view line) { sent.write(line); }, launch);
     CHECK(relay.handle_line(question(kId)));
     CHECK(sent.lines() == std::vector<std::string>{"confirm 0123456789abcdef keep"});
     CHECK(fake->asked().empty());

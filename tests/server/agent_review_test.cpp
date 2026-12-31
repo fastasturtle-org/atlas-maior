@@ -451,7 +451,8 @@ TEST_CASE("status stays responsive during a slow review write and a rescan waits
   CHECK(env.confirm->asked_sets().empty());
 }
 
-TEST_CASE("a stuck review writer cannot hold a rescan or consume Undo", "[publication][mark-lock]") {
+TEST_CASE("a stuck review writer cannot hold a rescan or consume Undo",
+          "[publication][mark-lock]") {
   using namespace std::chrono_literals;
   Env env;
   const auto file = default_delete_set_file().value();
@@ -463,12 +464,12 @@ TEST_CASE("a stuck review writer cannot hold a rescan or consume Undo", "[public
   const auto bytes = test::read_text(file);
   const auto kept = before.members.at(0).kept.at(0).entry;
   const api::Api api(service, {.token = "test", .port = 4321}, {});
-  const api::Request request{.method = "POST",
-                             .path = "/api/v1/set/unkeep",
-                             .params = {{"revision", std::to_string(before.revision)},
-                                        {"entry", std::to_string(kept)}},
-                             .host = "localhost:4321",
-                             .token = "test"};
+  const api::Request request{
+      .method = "POST",
+      .path = "/api/v1/set/unkeep",
+      .params = {{"revision", std::to_string(before.revision)}, {"entry", std::to_string(kept)}},
+      .host = "localhost:4321",
+      .token = "test"};
   auto blocked = lock_state_file(file).value();
   auto writer = std::async(std::launch::async, [&] { return api.handle(request); });
   await_publication(service, writer, blocked);

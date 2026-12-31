@@ -137,9 +137,8 @@ TEST_CASE("a waiting edit checks the generation published by the other writer",
   const auto newer = save_delete_set(other, "/r", kSet).value();
   const auto bytes = test::read_text(other);
   auto blocked = lock_state_file(file).value();
-  auto waiting = std::async(std::launch::async, [&] {
-    return save_delete_set(file, "/r", {{.path = "/r/local"}});
-  });
+  auto waiting = std::async(std::launch::async,
+                            [&] { return save_delete_set(file, "/r", {{.path = "/r/local"}}); });
   const auto pending = waiting.wait_for(50ms);
   const auto published = write_state_file(file, bytes);
   blocked = Fd{};
@@ -158,9 +157,8 @@ TEST_CASE("a stalled file writer cannot hold a reservation indefinitely", "[thre
   const auto file = temp.path() / "delete-set.json";
   const auto before = save_delete_set(file, "/r", kSet).value();
   auto blocked = lock_state_file(file).value();
-  auto pending = std::async(std::launch::async, [&] {
-    return reserve_delete_set(file, "/r", before);
-  });
+  auto pending =
+      std::async(std::launch::async, [&] { return reserve_delete_set(file, "/r", before); });
   const auto status = pending.wait_for(3s);
   blocked = Fd{};
   const auto reservation = pending.get();

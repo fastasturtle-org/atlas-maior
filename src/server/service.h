@@ -163,8 +163,7 @@ class Service final : public api::Backend {
   [[nodiscard]] std::expected<std::shared_ptr<DeleteJob>, api::DeleteRefusal> prepare_delete(
       std::shared_ptr<const api::ReadyScan> scan, tree::NodeRef node) const;
   void run_delete(const std::shared_ptr<DeleteJob>& job, std::stop_token stop);
-  void end_delete(
-      bool rescan, FunctionRef<void(bool)> finish = [](bool) {});
+  void end_delete(bool rescan, FunctionRef<void(bool)> finish = [](bool) {});
   [[nodiscard]] std::uint64_t install(const api::ReadyScan& old, tree::Pruned pruned);
 
   // An edit owns the draft and keeps the scan used to check its paths alive until commit.
