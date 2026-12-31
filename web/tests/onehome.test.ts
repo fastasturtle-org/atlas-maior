@@ -27,7 +27,7 @@ const settle = async () => {
 };
 
 /** Parts that the dock layout does not show (CSS): the head of the bottom sheet, the drawer and phone controls, the layers. */
-const NOT_IN_DOCK = ".panel-head, .is-drawer-only, .is-sheet-only, .is-overflow-menu, #screen, #tooltip, #menu, #commands-root, #matches-root";
+const NOT_IN_DOCK = ".panel-head, .is-drawer-only, .is-sheet-only, .is-overflow-menu, #screen, #menu, #commands-root, #matches-root";
 
 /** The elements that show, as the dock layout draws them: not hidden, not inside a part of another layout. */
 function shown(root: ParentNode, selector: string): HTMLElement[] {

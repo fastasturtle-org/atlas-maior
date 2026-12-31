@@ -975,7 +975,7 @@ export class Controller {
     );
   }
 
-  /** An item of a list or of the path line under the pointer. A row of the folder list gets its details as a block does, for its tooltip and keys line. */
+  /** Fetch the details of a hovered folder list row for the path line and keyboard actions. */
   hoverList(id: number, row = false): void {
     if (this.actionScan() === null) return;
     const layout = this.store.get().layout;

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { Kind, type NodeInfo } from "../src/api/types.ts";
 import type { Place } from "../src/api/rules.ts";
 import { clearSlot } from "../src/hit/focus.ts";
-import { entityLine, entityName, entitySlot, saysLittle, tabName } from "../src/model/entity.ts";
+import { entityName, entitySlot, placeFolderName, saysLittle, tabName } from "../src/model/entity.ts";
+import { subjectLine } from "../src/model/locator.ts";
+import { initialState } from "../src/state/app-state.ts";
 import { buildLayout, chainNames } from "../src/model/layout.ts";
 import { ENTITY_RULES, entityLayout } from "./helpers.ts";
 
@@ -70,7 +72,7 @@ describe("the nearest entity of a slot", () => {
     expect(entitySlot(layout, 0)).toBe(-1);
   });
 
-  it("leaves a file place to the tooltip", () => {
+  it("does not give a file the highlight of a folder", () => {
     expect(entitySlot(layout, 14)).toBe(-1);
   });
 
@@ -108,7 +110,12 @@ function info(id: number, places: Place[], partial: Partial<NodeInfo> = {}): Nod
   };
 }
 
-describe("the entity line of the tooltip", () => {
+function hovered(item: NodeInfo, small = false) {
+  const current = info(0, [], { name: "/x", path: "/x", ancestors: [], kind: Kind.Dir });
+  return subjectLine({ ...initialState("light"), current }, { info: item, mode: "hover", extra: [], small });
+}
+
+describe("entities along the hovered path", () => {
   const base: Place = { id: 11, ...bazel, allocated: 41e9, files: 9 };
   const outer: Place = { id: 21, ...packages, allocated: 20e9, files: 9 };
   const inner: Place = { id: 27, ...packages, allocated: 2e9, files: 3 };
@@ -116,40 +123,51 @@ describe("the entity line of the tooltip", () => {
   const inBase = [{ id: 0, name: "/x" }, { id: 10, name: "_bazel_x" }, { id: 11, name: "3f9a0c21d8e4b7aa" }];
 
   it("names the nearest entity above an item, with its folder and its size", () => {
-    expect(entityLine(info(13, [base], { ancestors: inBase }))).toBe("in: Bazel output base · 3f9a0c21d8e4b7aa · 41 GB");
+    const line = hovered(info(13, [base], { ancestors: inBase }));
+    expect(line.segments.at(-1)).toMatchObject({ text: "3f9a0c21d8e4b7aa", tag: { hint: "Bazel output base · 41 GB" } });
+    expect(line.name.tag).toBeNull();
   });
 
   it("names an entity by itself", () => {
-    expect(entityLine(info(11, [base], { name: "3f9a0c21d8e4b7aa", ancestors: inBase.slice(0, 2) }))).toBe("Bazel output base");
+    const line = hovered(info(11, [base], { name: "3f9a0c21d8e4b7aa", ancestors: inBase.slice(0, 2) }));
+    expect(line.name.tag?.text).toBe("Bazel output base");
   });
 
   it("names the folder of small items when it is an entity", () => {
-    expect(entityLine(info(11, [base], { name: "3f9a0c21d8e4b7aa", ancestors: inBase.slice(0, 2) }), true)).toBe(
-      "in: Bazel output base · 3f9a0c21d8e4b7aa · 41 GB",
-    );
+    const line = hovered(info(11, [base], { name: "3f9a0c21d8e4b7aa", ancestors: inBase.slice(0, 2) }), true);
+    expect(line.segments.at(-1)?.tag?.hint).toBe("Bazel output base · 41 GB");
+    expect(line.name).toMatchObject({ text: "small items", tag: null });
   });
 
   it("names the place above a nested place", () => {
     const ancestors = [{ id: 0, name: "/x" }, { id: 21, name: "node_modules" }, { id: 25, name: "x" }];
-    expect(entityLine(info(27, [outer, inner], { name: "node_modules", ancestors }))).toBe("in: Packages of a Node project · node_modules · 20 GB");
+    const line = hovered(info(27, [outer, inner], { name: "node_modules", ancestors }));
+    expect(line.segments[1]?.tag?.hint).toBe("Packages of a Node project · 20 GB");
+    expect(line.name.tag?.hint).toBe("Packages of a Node project · 2 GB");
   });
 
   it("names a checkout by the last part of its folder, also at the scan root, and only as text", () => {
     const home: Place = { id: 0, ...checkout, allocated: 304e9, files: 9 };
-    expect(entityLine(info(5, [home], { ancestors: [{ id: 0, name: "C:/Users/demo" }] }))).toBe("in: Git checkout · demo · 304 GB");
+    const leaf = info(5, [home], { ancestors: [{ id: 0, name: "C:/Users/demo" }], path: "C:/Users/demo/a.o" });
+    expect(placeFolderName(leaf, home.id)).toBe("demo");
+    expect(hovered(leaf).segments.at(-1)).toMatchObject({ text: "demo", tag: { hint: "Git checkout · 304 GB" } });
     const app: Place = { id: 4, ...checkout, allocated: 2e9, files: 9 };
-    expect(entityLine(info(5, [app], { ancestors: [{ id: 0, name: "/x" }, { id: 4, name: "a\u202Eb" }] }))).toBe("in: Git checkout · a¤b · 2 GB");
+    const nested = info(5, [app], { ancestors: [{ id: 0, name: "/x" }, { id: 4, name: "a\u202Eb" }] });
+    expect(placeFolderName(nested, app.id)).toBe("a¤b");
+    expect(hovered(nested).segments.at(-1)).toMatchObject({ text: "a¤b", tag: { hint: "Git checkout · 2 GB" } });
   });
 
   it("leaves out a folder that is not on the way", () => {
-    expect(entityLine(info(13, [base]))).toBe("in: Bazel output base · 41 GB");
+    const leaf = info(13, [base]);
+    expect(placeFolderName(leaf, base.id)).toBe("");
+    expect(hovered(leaf).segments.every((s) => !s.tag)).toBe(true);
   });
 
   it("is empty without places and while the rules match", () => {
-    expect(entityLine(info(3, []))).toBe("");
-    const matching = info(13, [base]);
+    expect(hovered(info(3, [])).name.tag).toBeNull();
+    const matching = info(13, [base], { ancestors: inBase });
     matching.rules = { ...matching.rules!, state: "matching" };
-    expect(entityLine(matching)).toBe("");
+    expect(hovered(matching).segments.every((s) => !s.tag)).toBe(true);
   });
 });
 
@@ -161,9 +179,9 @@ describe("a place of an untitled rule", () => {
     expect(tabName("0a1b2c3d-4e5f-6789-abcd-ef0123456789", caches)).toEqual({ name: "0a1b2c3d-4e5f-6789-abcd-ef0123456789", tail: "" });
   });
 
-  it("is named by its folder in the entity line", () => {
+  it("shows the folder name without repeating it as a rule of the path", () => {
     const place: Place = { id: 11, ...caches, allocated: 2e9, files: 3 };
     const ancestors = [{ id: 0, name: "/x" }, { id: 10, name: "Caches" }, { id: 11, name: "com.apple.Safari" }];
-    expect(entityLine(info(13, [place], { ancestors }))).toBe("in: com.apple.Safari · 2 GB");
+    expect(hovered(info(13, [place], { ancestors })).segments.at(-1)).toMatchObject({ text: "com.apple.Safari", tag: null });
   });
 });

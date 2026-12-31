@@ -1,15 +1,14 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Kind, type NodeInfo } from "../src/api/types.ts";
 import { cutHash, cutMiddle, cutToWidth, fitName, graphemes, isHashName } from "../src/format/names.ts";
 import { keyTarget } from "../src/model/keytarget.ts";
 import { narrowTarget, trailSteps, widenTarget, type TrailState } from "../src/model/trail.ts";
-import { hoverKeyHints } from "../src/views/keyhints.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { bindKeys, mapKeyFocus } from "../src/views/keys.ts";
 import { plateMode, platePosition, upPosition } from "../src/views/stepplate.ts";
-import { mountTooltip } from "../src/views/tooltip.ts";
+import { rowActions } from "../src/views/rowsigns.ts";
 import { sampleLayout } from "./helpers.ts";
 
 /** /Users/x is the scan root (0); the shown folder is dev (7): dev/a (8)/b (9)/c (10)/f.txt (11). */
@@ -202,28 +201,6 @@ describe("the name tag of the selection", () => {
   });
 });
 
-describe("the key line of the tooltip", () => {
-  afterEach(() => vi.useRealTimers());
-
-  it("comes with the tooltip, at once on each block, and not with a selection", () => {
-    vi.useFakeTimers();
-    const layout = sampleLayout();
-    const store = createStore<AppState>({ ...initialState("light"), layout });
-    const tip = document.createElement("div");
-    mountTooltip(tip, store, 0, undefined, () => [], { keys: () => [{ key: "↑", word: "dir/", fig: "1 GB" }], onChange: () => undefined });
-    const hintShown = () => !tip.querySelector<HTMLElement>(".tip-hint")!.hidden;
-    store.update({ hover: { id: 3, slot: 3, source: "map", pointer: { x: 5, y: 5 } }, hoverInfo: info(11, { id: 3 }) });
-    vi.advanceTimersByTime(0);
-    expect(tip.hidden).toBe(false);
-    expect(hintShown()).toBe(true);
-    store.update({ hover: { id: 4, slot: 4, source: "map", pointer: { x: 9, y: 5 } }, hoverInfo: info(11, { id: 4 }) });
-    expect(hintShown()).toBe(true);
-    expect(tip.querySelector(".tip-hint")!.textContent).toBe("↑dir/1 GB");
-    store.update({ selection: 4 });
-    expect(hintShown()).toBe(false);
-  });
-});
-
 describe("the target of M, Mod+Backspace and Up", () => {
   const layout = sampleLayout();
   const file3 = { ...info(11), id: 3, name: "f3", path: "/Users/x/dir/f3", ancestors: [{ id: 0, name: "/Users/x" }, { id: 1, name: "dir" }] };
@@ -267,41 +244,40 @@ describe("the target of M, Mod+Backspace and Up", () => {
   });
 });
 
-describe("the keys line of the tooltip", () => {
-  const layout = sampleLayout();
-  const dir = { ...info(1), id: 1, name: "dir", path: "/Users/x/dir", ancestors: [{ id: 0, name: "/Users/x" }] };
-  const file3 = { ...info(11), id: 3, name: "f3", path: "/Users/x/dir/f3", deletable: true, ancestors: [{ id: 0, name: "/Users/x" }, { id: 1, name: "dir" }] };
+describe("row action hints along a trail", () => {
+  const path = "/Users/x/dir/f3";
   const member = (path: string, kept: string[] = []) => ({
     entry: 1, path, id: 1, isDir: true, allocated: 0, files: 0, keptAllocated: 0, changed: null,
-    kept: kept.map((k) => ({ entry: 2, path: k, id: 3 })),
+    kept: kept.map((k) => ({ entry: 2, path: k, id: 3, files: 1, allocated: 100, changed: null, unsure: null })),
   });
-  const set = (members: ReturnType<typeof member>[]) => ({ scanId: 1, revision: 1, places: members.length, present: members.length, allocated: 0, files: 0, kept: 0, members, warnings: [] }) as never;
-  const at = (patch: Partial<AppState>) =>
-    ({
-      ...initialState("light"),
-      current: { ...info(0), id: 0, ancestors: [] },
-      layout,
-      status: { deleteEnabled: true } as never,
-      deleteSet: set([]),
-      hover: { id: 3, slot: 3, source: "map", pointer: { x: 1, y: 1 } },
-      hoverInfo: file3,
-      ...patch,
-    }) as AppState;
-  const line = (state: AppState, mac = true) => hoverKeyHints(state, mac, () => 1_000_000).map((k) => `${k.key} ${k.word}${k.fig ? ` ${k.fig}` : ""}`).join(" · ");
+  const state = (members: ReturnType<typeof member>[], deleteEnabled = true): AppState => ({
+    ...initialState("light"),
+    status: { deleteEnabled } as AppState["status"],
+    deleteSet: { scanId: 1, revision: 1, places: members.length, present: members.length,
+      allocated: 0, files: 0, kept: 0, members, warnings: [] },
+  });
 
   it.each([
-    ["a plain file", {}, "M mark · ⌘⌫ delete · ↑ dir/ 1.00\u2009MB"],
-    ["a marked file", { deleteSet: set([member("/Users/x/dir/f3")]) }, "M unmark · ⌘⌫ delete · ↑ dir/ 1.00\u2009MB"],
-    ["a file inside a marked folder", { deleteSet: set([member("/Users/x/dir")]) }, "M exclude · ⌘⌫ delete · ↑ dir/ 1.00\u2009MB"],
-    ["an item the server may not delete", { hoverInfo: { ...file3, deletable: false, protected: "a top-level folder of the disk" } }, "↑ dir/ 1.00\u2009MB"],
-    ["any item while delete is off", { status: { deleteEnabled: false } as never }, "↑ dir/ 1.00\u2009MB"],
-    ["any item with a selection", { selection: 1, selectionInfo: dir }, ""],
-    ["a block of small items", { hover: { id: -1, slot: 5, source: "map", pointer: null }, hoverInfo: dir }, "↑ dir/ 1.00\u2009MB"],
-  ])("for %s: %s", (_what, patch, text) => {
-    expect(line(at(patch as Partial<AppState>))).toBe(text);
+    ["a plain file", [], "Mark to delete"],
+    ["a marked file", [member(path)], "Unmark"],
+    ["a file inside a marked folder", [member("/Users/x/dir")], "Exclude"],
+    ["an excluded file", [member("/Users/x/dir", [path])], "Mark to delete"],
+  ] as const)("names the exact action and shortcut for %s", (_what, members, label) => {
+    const actions = rowActions(state([...members]), path, true, true);
+    expect(actions.set?.label).toBe(label);
+    expect(actions.set?.hint.endsWith(label + " · M")).toBe(true);
+    expect(actions.remove?.hint).toBe("Delete now… · ⌘⌫");
   });
 
-  it("writes the delete key of the platform", () => {
-    expect(line(at({}), false)).toBe("M mark · Ctrl+Backspace delete · Up dir/ 1.00\u2009MB");
+  it("uses the keyboard shortcut of the platform", () => {
+    const actions = rowActions(state([]), path, true, false);
+    expect(actions.set?.hint).toBe("Mark to delete · M");
+    expect(actions.remove?.hint).toBe("Delete now… · Ctrl+Backspace");
+  });
+
+  it("offers no shortcut where the item is protected or removal is off", () => {
+    const locked = rowActions(state([]), path, false, false, "a protected folder");
+    expect(locked).toMatchObject({ set: null, remove: null, lock: { hint: "Cannot be deleted: a protected folder" } });
+    expect(rowActions(state([], false), path, false)).toMatchObject({ set: null, remove: null });
   });
 });

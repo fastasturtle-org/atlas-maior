@@ -37,7 +37,7 @@ export function systemMount(path: string, linux: boolean): SystemMount | null {
   return null;
 }
 
-/** The note of a folder that was not scanned, in a row or a tooltip. */
+/** The note shown in the folder list for a folder that was not scanned. */
 export function notScannedNote(path: string, linux: boolean): string {
   const system = systemMount(path, linux);
   return system ? `${system.short} · not scanned` : NOT_SCANNED;

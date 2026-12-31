@@ -87,7 +87,7 @@
   --dur-fast: 100ms;
   --dur-panel: 200ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  /* The wait before the tooltip and the veil (TOOLTIP_DELAY_MS). */
+  /* Delay before the hover veil. */
   --delay-hover: 300ms;
 
   color-scheme: light;

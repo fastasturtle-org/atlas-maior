@@ -1,6 +1,5 @@
 import type { Place, PlaceRule } from "../api/rules.ts";
 import { Kind, type NodeInfo } from "../api/types.ts";
-import { formatSize } from "../format/format.ts";
 import { displayName, isHashName, nodeName, safeText } from "../format/names.ts";
 import type { TreemapLayout } from "./layout.ts";
 
@@ -72,8 +71,7 @@ export function isPlaceSlot(layout: TreemapLayout, slot: number): boolean {
 
 /**
  * The slot of the nearest folder entity at or above a slot on the map, below
- * the shown folder; -1 when there is none. A file place is named in the
- * tooltip, but takes no veil, outline or tab of its own.
+ * the shown folder; -1 when there is none. A file place has a name in the path line.
  */
 export function entitySlot(layout: TreemapLayout, slot: number): number {
   if (layout.places.size === 0) return -1;
@@ -88,25 +86,6 @@ export function placeFolderName(info: NodeInfo, id: number): string {
   if (id === info.id) return nodeName(info);
   const at = info.ancestors.findIndex((a) => a.id === id);
   return at < 0 ? "" : displayName(info.ancestors[at]!.name, at === 0);
-}
-
-/**
- * The first line of the tooltip: "in: <entity> · <folder> · <size>" of the
- * nearest entity strictly above the item, with the name of that folder; the
- * entity name when the item is an entity inside none; else empty. `inside`:
- * the item lies inside the node of `info` (the small items of a folder), so
- * that node counts as above it.
- */
-export function entityLine(info: NodeInfo, inside = false): string {
-  const places = info.rules?.state === "ready" ? info.rules.places : [];
-  const above = inside ? places : places.filter((p) => p.id !== info.id);
-  const nearest = above.at(-1);
-  if (nearest) {
-    const folder = placeFolderName(info, nearest.id);
-    return ["in: " + (entityName(nearest) || folder), nearest.untitled ? "" : folder, formatSize(nearest.allocated)].filter(Boolean).join(" · ");
-  }
-  const own = places.find((p) => p.id === info.id);
-  return own ? entityName(own) : "";
 }
 
 /** The places of a node by id: for the tags of the locator and the names of the chain menu. */

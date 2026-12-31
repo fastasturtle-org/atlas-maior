@@ -28,7 +28,6 @@ import { deleteLine } from "../src/views/placemodel.ts";
 import { titleBlockModel } from "../src/views/titleblock.ts";
 import { mountSetList } from "../src/views/setlist.ts";
 import { setListModel } from "../src/views/setlistmodel.ts";
-import { tooltipModel } from "../src/views/tooltip.ts";
 import { sampleLayout } from "./helpers.ts";
 
 const M = DECEPTIVE_MARK;
@@ -163,12 +162,15 @@ describe("the views show the display form", () => {
     expect(plan.labels.length).toBeGreaterThan(0);
   });
 
-  it("the tooltip: title", () => {
+  it("keeps the hovered name and the full path hint free of hidden characters", () => {
     const layout = sampleLayout();
-    const parent = node({ id: 5, name: `p${HOSTILE}`, path: `/Users/x/p${HOSTILE}` });
-    const info = node({ id: 1, path: `${parent.path}/${HOSTILE}` });
-    const m = tooltipModel(state({ layout, hover: { id: 1, slot: 1, source: "map", pointer: { x: 0, y: 0 } } as never, hoverInfo: info }))!;
-    expect(m.title).toBe(SAFE);
+    const info = node({ id: 1 });
+    const nav = document.createElement("nav");
+    const store = createStore(state({ layout, current: root }));
+    mountLocator(nav, store, {} as Controller);
+    store.update({ hover: { id: 1, slot: 1, source: "map", pointer: { x: 0, y: 0 } }, hoverInfo: info });
+    expect(nav.querySelector(".loc-name-text")!.textContent).toBe(SAFE);
+    expect(nav.querySelector(".locator")!.getAttribute("title")).toBe(root.path + "/" + SAFE);
   });
 
   it("the index: rows, the up row and the title hint", () => {

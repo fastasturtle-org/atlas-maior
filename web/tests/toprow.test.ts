@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SetView } from "../src/api/set.ts";
 import { Kind, type NodeInfo, type ScanStatus } from "../src/api/types.ts";
 import { locatorModel, type LocatorModel } from "../src/model/locator.ts";
@@ -13,7 +13,6 @@ import { editionModel, editionMoment, mountEdition } from "../src/views/edition.
 import { mountLocator } from "../src/views/locator.ts";
 import { mountStatusBar } from "../src/views/statusbar.ts";
 import { mountToolbar } from "../src/views/toolbar.ts";
-import { placeTooltip, type PlacedLabel } from "../src/views/tooltip.ts";
 import { sampleLayout } from "./helpers.ts";
 import { formatFigure } from "../src/format/format.ts";
 
@@ -265,37 +264,93 @@ describe("path line view", () => {
   });
 });
 
-describe("tooltip side", () => {
-  const area = { x: 0, y: 0, width: 1000, height: 700 };
-  const box = { width: 160, height: 24 };
-  const label = (slot: number, x: number, y: number, width = 80, height = 30): PlacedLabel => ({ slot, box: { x, y, width, height } });
-
-  it("goes left of the pointer when a label is right of it and none is left of it", () => {
-    const labels = [label(7, 520, 512)];
-    expect(placeTooltip({ x: 500, y: 500 }, box, area, { right: true, below: true }, labels, 3)).toMatchObject({ right: false, below: true });
+describe("hover details in the path line", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.replaceChildren();
   });
 
-  it("never covers the label of the hovered block when another side is free", () => {
-    const labels = [label(3, 520, 512), label(8, 300, 512), label(9, 300, 300)];
-    const place = placeTooltip({ x: 500, y: 500 }, box, area, { right: true, below: true }, labels, 3);
-    expect(place).toMatchObject({ right: true, below: false });
+  function mount(patch: Partial<AppState> = {}) {
+    vi.useFakeTimers();
+    const store = createStore(state({ current: root, layout, ...patch }));
+    const nav = document.createElement("nav");
+    document.body.append(nav);
+    mountLocator(nav, store, {} as never);
+    const line = nav.querySelector<HTMLElement>(".locator")!;
+    const fields = () => [
+      line.dataset.mode,
+      line.querySelector(".loc-name-text")!.textContent,
+      line.querySelector(".loc-size")!.textContent,
+    ];
+    return { store, fields, line };
+  }
+
+  it.each(["map", "list"] as const)("changes the name and size together when %s details arrive", (source) => {
+    const { store, fields, line } = mount();
+    const hover = (id: number) => source === "map" ? onMap(id, id) : { source, id, row: true, slot: -1, pointer: null };
+    expect(fields()).toEqual(["place", "x", formatFigure(root.allocated)]);
+    store.update({ hover: hover(dir.id) });
+    expect(fields()).toEqual(["place", "x", formatFigure(root.allocated)]);
+    store.update({ hoverInfo: dir });
+    const first = ["hover", dir.name, formatFigure(dir.allocated)];
+    expect(fields()).toEqual(first);
+    // A reply for the previous row cannot put that item's bytes beside the new name.
+    store.update({ hover: hover(file.id), hoverInfo: null });
+    vi.advanceTimersByTime(500);
+    expect(fields()).toEqual(first);
+    store.update({ hoverInfo: dir });
+    expect(fields()).toEqual(first);
+    store.update({ hoverInfo: file });
+    expect(fields()).toEqual(["hover", file.name, formatFigure(file.allocated)]);
+    expect(line.title).toBe(file.path);
+    expect(document.querySelector("#tooltip, .tooltip")).toBeNull();
   });
 
-  it("takes the side with the fewest labels", () => {
-    const labels = [label(1, 520, 512), label(2, 600, 512), label(4, 300, 512), label(5, 520, 440)];
-    expect(placeTooltip({ x: 500, y: 500 }, box, area, { right: true, below: true }, labels, 3)).toMatchObject({ right: false, below: false });
+  it("keeps the previous name across a short gap and restores the selection after 80 ms", () => {
+    const { store, fields } = mount({ selection: dir.id, selectionInfo: dir });
+    const hovered = { hover: onMap(3, 3), hoverInfo: file };
+    const away = { hover: null, hoverInfo: null };
+    store.update(hovered);
+    store.update(away);
+    vi.advanceTimersByTime(40);
+    store.update(hovered);
+    vi.advanceTimersByTime(100);
+    expect(fields()).toEqual(["hover", file.name, formatFigure(file.allocated)]);
+    store.update(away);
+    vi.advanceTimersByTime(79);
+    expect(fields()[0]).toBe("hover");
+    vi.advanceTimersByTime(1);
+    expect(fields()).toEqual(["pinned", dir.name, formatFigure(dir.allocated)]);
   });
 
-  it("keeps its side while no other side covers fewer labels, so it does not jump between blocks", () => {
-    const labels = [label(1, 520, 512), label(2, 300, 512), label(10, 520, 440), label(11, 300, 440)];
-    expect(placeTooltip({ x: 500, y: 500 }, box, area, { right: false, below: true }, labels, 3)).toMatchObject({ right: false, below: true });
-    expect(placeTooltip({ x: 500, y: 500 }, box, area, { right: true, below: true }, labels, 3)).toMatchObject({ right: true, below: true });
+  it("does not keep a stale label after navigation during the grace period", () => {
+    const { store, fields } = mount();
+    store.update({ hover: onMap(3, 3), hoverInfo: file });
+    store.update({ hover: null, hoverInfo: null });
+    store.update({ current: dir });
+    expect(fields()).toEqual(["place", dir.name, formatFigure(dir.allocated)]);
+    vi.advanceTimersByTime(100);
+    expect(fields()[1]).toBe(dir.name);
   });
 
-  it("stays inside the area", () => {
-    const place = placeTooltip({ x: 990, y: 690 }, box, area, { right: true, below: true }, [], -1);
-    expect(place.left + box.width).toBeLessThanOrEqual(996);
-    expect(place.top + box.height).toBeLessThanOrEqual(696);
+  it("names a group by its parent and the area on the map, never the parent's size", () => {
+    const { store, fields, line } = mount();
+    store.update({ hover: onMap(5, -1), hoverInfo: dir });
+    expect(fields()).toEqual(["hover", "small items", "5.1% of map"]);
+    expect(line.querySelector(".loc-name-text")!.hasAttribute("data-id")).toBe(false);
+    expect(line.title).toBe(dir.path);
+  });
+
+  it.each([
+    "pack-d4f4b42701401676a37890f76b2a8e11bb37792a.pack",
+    "a-very-long-name-that-has-no-spaces-at-all-0123456789abcdef.pack",
+  ])("keeps the complete name and size for %s", (name) => {
+    const { store, fields, line } = mount();
+    const path = dir.path + "/" + name;
+    store.update({ hover: onMap(3, 3), hoverInfo: { ...file, name, path, allocated: 4096 } });
+    expect(fields()).toEqual(["hover", name, "4.10\u2009KB"]);
+    expect(line.title).toBe(path);
+    expect(line.querySelector<HTMLElement>(".loc-name-text")!.dataset.full).toBe(name);
   });
 });
 
