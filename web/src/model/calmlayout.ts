@@ -310,95 +310,87 @@ function layT(n: Piece, x: number, y: number, w: number, h: number, nodes?: Piec
   }
 }
 
-/** The shown layout before the step, from the cuts: fills (px..) and, for a second instance, (qx..). */
-function layPrev(n: Piece, two: boolean): void {
-  if (n.leaf) return;
+type RectSlot = "previous" | "previousCopy" | "current" | "currentCopy";
+
+/** Split the parent once per instance. Keep the second child's extent as the exact remainder. */
+function splitRect(n: Cut, x: number, y: number, w: number, h: number, slot: RectSlot): void {
   const { a, b, f } = n;
-  if (n.dir === 0) {
-    a.px = n.px;
-    a.py = n.py;
-    a.pw = n.pw * f;
-    a.ph = n.ph;
-    b.px = n.px + a.pw;
-    b.py = n.py;
-    b.pw = n.pw - a.pw;
-    b.ph = n.ph;
-    if (two) {
-      a.qx = n.qx;
-      a.qy = n.qy;
-      a.qw = n.qw * f;
-      a.qh = n.qh;
-      b.qx = n.qx + a.qw;
-      b.qy = n.qy;
-      b.qw = n.qw - a.qw;
-      b.qh = n.qh;
-    }
-  } else {
-    a.px = n.px;
-    a.py = n.py;
-    a.pw = n.pw;
-    a.ph = n.ph * f;
-    b.px = n.px;
-    b.py = n.py + a.ph;
-    b.pw = n.pw;
-    b.ph = n.ph - a.ph;
-    if (two) {
-      a.qx = n.qx;
-      a.qy = n.qy;
-      a.qw = n.qw;
-      a.qh = n.qh * f;
-      b.qx = n.qx;
-      b.qy = n.qy + a.qh;
-      b.qw = n.qw;
-      b.qh = n.qh - a.qh;
-    }
+  const sideBySide = n.dir === 0;
+  const aw = sideBySide ? w * f : w;
+  const ah = sideBySide ? h : h * f;
+  const bx = sideBySide ? x + aw : x;
+  const by = sideBySide ? y : y + ah;
+  const bw = sideBySide ? w - aw : w;
+  const bh = sideBySide ? h : h - ah;
+
+  // Direct field stores keep the hot path free of temporary rectangles and dynamic keys.
+  switch (slot) {
+    case "previous":
+      a.px = x;
+      a.py = y;
+      a.pw = aw;
+      a.ph = ah;
+      b.px = bx;
+      b.py = by;
+      b.pw = bw;
+      b.ph = bh;
+      return;
+    case "previousCopy":
+      a.qx = x;
+      a.qy = y;
+      a.qw = aw;
+      a.qh = ah;
+      b.qx = bx;
+      b.qy = by;
+      b.qw = bw;
+      b.qh = bh;
+      return;
+    case "current":
+      a.x = x;
+      a.y = y;
+      a.w = aw;
+      a.h = ah;
+      b.x = bx;
+      b.y = by;
+      b.w = bw;
+      b.h = bh;
+      return;
+    case "currentCopy":
+      a.ux = x;
+      a.uy = y;
+      a.uw = aw;
+      a.uh = ah;
+      b.ux = bx;
+      b.uy = by;
+      b.uw = bw;
+      b.uh = bh;
+      return;
   }
-  layPrev(a, two);
-  layPrev(b, two);
 }
 
-/** Gives the children of n their new rects from n's new rect and its cut. */
+// Pass only the node on the rare relocation path. This avoids boxing four coordinates
+// when the engine leaves these calls out of line.
+function splitPreviousCopy(n: Cut): void {
+  splitRect(n, n.qx, n.qy, n.qw, n.qh, "previousCopy");
+}
+
+function splitCurrentCopy(n: Cut): void {
+  splitRect(n, n.ux, n.uy, n.uw, n.uh, "currentCopy");
+}
+
+/** Lay out the previous frame, including a second instance when a parent relocates. */
+function layPrev(n: Piece, two: boolean): void {
+  if (n.leaf) return;
+  splitRect(n, n.px, n.py, n.pw, n.ph, "previous");
+  if (two) splitPreviousCopy(n);
+  layPrev(n.a, two);
+  layPrev(n.b, two);
+}
+
+/** Update one cut. chase() chooses a new share at each cut as it descends. */
 function split(n: Cut, two: boolean): void {
-  const { a, b, f } = n;
-  if (n.dir === 0) {
-    a.x = n.x;
-    a.y = n.y;
-    a.w = n.w * f;
-    a.h = n.h;
-    b.x = n.x + a.w;
-    b.y = n.y;
-    b.w = n.w - a.w;
-    b.h = n.h;
-    if (two) {
-      a.ux = n.ux;
-      a.uy = n.uy;
-      a.uw = n.uw * f;
-      a.uh = n.uh;
-      b.ux = n.ux + a.uw;
-      b.uy = n.uy;
-      b.uw = n.uw - a.uw;
-      b.uh = n.uh;
-    }
-  } else {
-    a.x = n.x;
-    a.y = n.y;
-    a.w = n.w;
-    a.h = n.h * f;
-    b.x = n.x;
-    b.y = n.y + a.h;
-    b.w = n.w;
-    b.h = n.h - a.h;
-    if (two) {
-      a.ux = n.ux;
-      a.uy = n.uy;
-      a.uw = n.uw;
-      a.uh = n.uh * f;
-      b.ux = n.ux;
-      b.uy = n.uy + a.uh;
-      b.uw = n.uw;
-      b.uh = n.uh - a.uh;
-    }
-  }
+  splitRect(n, n.x, n.y, n.w, n.h, "current");
+  if (two) splitCurrentCopy(n);
 }
 
 function layCur(n: Piece, two: boolean): void {
