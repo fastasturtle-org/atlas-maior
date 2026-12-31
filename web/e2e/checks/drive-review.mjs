@@ -114,6 +114,10 @@ export default async function driveReview(ctx) {
       check(await page.visible(".set-list-delete") === status.delete_enabled, "the permission to delete changed");
       await page.shot(join(ctx.out, "marked-" + w + ".png"));
       for (const error of page.takeErrors()) failures.push(page.step + " — " + (error.text ?? error.kind));
+      // Resizing a live map requests a new layout. Leave this fixture before the
+      // next scenario resets its server, or a stale reply can reload this sheet.
+      await page.nav("about:blank");
+      if (!(await wait("location.href === 'about:blank'"))) throw new Error("The previous map did not close");
     }
 
     page.step = "closed panel and a concurrent edit";
