@@ -99,6 +99,12 @@ list. If the old folder had exclusions, unmark it before marking the
 replacement file. Resolve all pauses before deleting marked items.
 A missing path stays in the list as **gone**.
 
+If you use **Scan & add** under a marked folder, the list pauses that
+mark unless an existing exclusion already covers the whole mounted folder.
+The paused entry contributes no bytes to the estimate. Unmark it and
+choose the items on the original disk individually. To review items on
+the other volume, open it as a separate scan.
+
 On Windows and macOS, choosing a folder in the app enables requests for
 permanent removal. Each operation requires native confirmation. For a new
 review-only map, use `maior open`. Reopening a session preserves its original
