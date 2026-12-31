@@ -17,22 +17,20 @@ namespace maior::bench {
 inline constexpr std::string_view kFixedSearchPath =
     "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
 
-struct MaiorCommand {
+struct Build {
   std::filesystem::path program;
-  std::vector<std::string> prefix{"scan"};
   std::string version;
-  std::string label;  // "A", "B", ... when builds are compared: the tools are maior@A, ...
 };
+
+[[nodiscard]] Build identify_build(const std::filesystem::path& program);
 
 struct Config {
   std::filesystem::path path;
   Mode mode;
   std::optional<std::string> only_tool;
-  MaiorCommand maior;                      // also counts the files and folders
-  std::vector<MaiorCommand> other_builds;  // measured in the same rounds as maior
+  std::vector<Build> builds;  // measured together, the first also counts files and folders
   std::optional<std::size_t> threads;
   std::string commit;
-  std::string search_path{kFixedSearchPath};
 };
 
 struct Result {
@@ -43,9 +41,7 @@ struct Result {
 [[nodiscard]] std::string macos_version();
 [[nodiscard]] std::string machine();
 
-[[nodiscard]] std::vector<Found> find_tools(std::string_view search_path, std::string_view macos);
-
-[[nodiscard]] std::string maior_version(const std::filesystem::path& program);
+[[nodiscard]] std::vector<Found> find_tools(std::string_view macos);
 
 [[nodiscard]] std::expected<Result, std::string> run(const Config& config);
 

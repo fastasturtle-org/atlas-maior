@@ -28,16 +28,20 @@ std::string local_time(const char* format, std::time_t time) {
   return {text.data(), size};
 }
 
-void add_maior_tools(std::vector<Tool>& tools, const MaiorCommand& maior,
-                     std::optional<std::size_t> threads) {
+std::vector<Tool> maior_tools(const Config& config) {
   std::vector<std::string> common;
-  if (threads) common = {"--threads", std::to_string(*threads)};
+  if (config.threads) common = {"--threads", std::to_string(*config.threads)};
   std::vector<std::string> files = common;
   files.insert(files.end(), {"--files", "10"});
-  const std::string build = maior.label.empty() ? "" : "@" + maior.label;
-  tools.push_back(Tool{"maior" + build, maior.program, maior.prefix, common, maior.version});
-  tools.push_back(Tool{"maior-files" + build, maior.program, maior.prefix, files,
-                       maior.version + " (file mode)"});
+  std::vector<Tool> tools;
+  for (std::size_t i = 0; i < config.builds.size(); ++i) {
+    const auto& [program, version] = config.builds[i];
+    std::string label;
+    if (config.builds.size() > 1) label = std::format("@{}", static_cast<char>('A' + i));
+    tools.push_back({"maior" + label, program, {"scan"}, common, version});
+    tools.push_back({"maior-files" + label, program, {"scan"}, files, version + " (file mode)"});
+  }
+  return tools;
 }
 
 // "maior@A" is a maior tool.
@@ -45,21 +49,11 @@ std::string_view kind_of(const Tool& tool) {
   return std::string_view(tool.name).substr(0, tool.name.find('@'));
 }
 
-std::uint64_t count_at(const JsonValue& value, std::string_view object, std::string_view key) {
-  const JsonValue* parent = object.empty() ? &value : value.find(object);
-  const JsonValue* field = parent != nullptr ? parent->find(key) : nullptr;
-  const JsonNumber* number = field != nullptr ? field->number() : nullptr;
-  return number != nullptr ? number->count.value_or(0) : 0;
-}
-
 // Called after the timed runs so this extra scan can't warm the cache for them.
-std::expected<Counts, std::string> maior_counts(const MaiorCommand& maior,
-                                                const std::filesystem::path& path,
-                                                std::optional<std::size_t> threads) {
-  std::vector<std::string> argv{maior.program.string()};
-  argv.insert(argv.end(), maior.prefix.begin(), maior.prefix.end());
-  argv.insert(argv.end(), {path.string(), "--json"});
-  if (threads) argv.insert(argv.end(), {"--threads", std::to_string(*threads)});
+std::expected<Counts, std::string> maior_counts(const Config& config) {
+  const auto& first = config.builds.front();
+  std::vector<std::string> argv{first.program.string(), "scan", config.path.string(), "--json"};
+  if (config.threads) argv.insert(argv.end(), {"--threads", std::to_string(*config.threads)});
   const auto output = os::run_command(argv, os::Output::inherit);
   if (!output) return std::unexpected("cannot run maior: " + cli::error_message(output.error()));
   if (output->status.code != 0) {
@@ -68,10 +62,13 @@ std::expected<Counts, std::string> maior_counts(const MaiorCommand& maior,
   }
   const auto json = parse_json(output->text);
   if (!json) return std::unexpected("bad maior JSON: " + json.error());
+  // Compared builds can omit counters. Keep the zero default for each unavailable count.
+  JsonFields summary(&*json);
+  JsonFields root(summary.get("root"));
   return Counts{
-      .files = count_at(*json, "root", "files"),
-      .dirs = count_at(*json, "root", "dirs"),
-      .errors = count_at(*json, "", "error_count"),
+      .files = root.count("files"),
+      .dirs = root.count("dirs"),
+      .errors = summary.count("error_count"),
   };
 }
 
@@ -107,28 +104,25 @@ std::string machine() {
   return std::format("{}, {}, {} RAM{}", model, cpu, memory_text, cores);
 }
 
-std::vector<Found> find_tools(std::string_view search_path, std::string_view macos) {
-  return detect(reference_specs(), search_path, macos);
+std::vector<Found> find_tools(std::string_view macos) {
+  return detect(reference_specs(), kFixedSearchPath, macos);
 }
 
-std::string maior_version(const std::filesystem::path& program) {
+Build identify_build(const std::filesystem::path& program) {
   const std::string text = version_text(program);
   const auto end = text.find_last_not_of(" \t\r\n");
-  return end == std::string::npos ? std::string() : text.substr(0, end + 1);
+  return {program, end == std::string::npos ? std::string() : text.substr(0, end + 1)};
 }
 
 std::expected<Result, std::string> run(const Config& config) {
   if (!config.mode.cold && config.mode.runs == 0) {
     return std::unexpected("--runs must be at least 1");
   }
+  if (config.builds.empty()) return std::unexpected("missing maior build");
   const std::string macos = macos_version();
-  std::vector<Tool> tools;
-  add_maior_tools(tools, config.maior, config.threads);
-  for (const MaiorCommand& build : config.other_builds) {
-    add_maior_tools(tools, build, config.threads);
-  }
+  auto tools = maior_tools(config);
   std::vector<Skipped> skipped;
-  for (Found& found : find_tools(config.search_path, macos)) {
+  for (Found& found : find_tools(macos)) {
     if (auto* tool = std::get_if<Tool>(&found)) {
       tools.push_back(std::move(*tool));
     } else {
@@ -173,7 +167,7 @@ std::expected<Result, std::string> run(const Config& config) {
     }
   }
 
-  const auto counts = maior_counts(config.maior, config.path, config.threads);
+  const auto counts = maior_counts(config);
   if (!counts) return std::unexpected(counts.error());
   const std::string threads =
       config.threads ? std::to_string(*config.threads)

@@ -5,6 +5,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "bench/bench.h"
@@ -121,7 +122,7 @@ std::string commit() {
 
 void list_tools() {
   std::print("maior present  (built from this repository)\n");
-  for (const Found& found : find_tools(kFixedSearchPath, macos_version())) {
+  for (const Found& found : find_tools(macos_version())) {
     if (const auto* tool = std::get_if<Tool>(&found)) {
       std::print("{:<6} present  {}  ({})\n", tool->name, tool->program.string(), tool->version);
     } else {
@@ -192,24 +193,14 @@ int run_main(std::span<const std::string_view> argv) {
     return 1;
   }
   if (args->runner) return run_through_runner(*args, path);
-  std::vector<MaiorCommand> builds;
-  for (const std::filesystem::path& program : args->builds) {
-    builds.push_back({.program = program, .version = maior_version(program)});
-  }
-  if (builds.size() > 1) {
-    for (std::size_t i = 0; i < builds.size(); ++i)
-      builds[i].label = std::string(1, static_cast<char>('A' + i));
-  }
-  if (builds.empty()) {
-    const auto maior = self->parent_path() / "maior";
-    builds.push_back({.program = maior, .version = maior_version(maior)});
-  }
+  std::vector<Build> builds;
+  for (const auto& program : args->builds) builds.push_back(identify_build(program));
+  if (builds.empty()) builds.push_back(identify_build(self->parent_path() / "maior"));
   const Config config{
       .path = path,
       .mode = args->mode,
       .only_tool = args->tool,
-      .maior = builds.front(),
-      .other_builds = {builds.begin() + 1, builds.end()},
+      .builds = std::move(builds),
       .threads = args->threads,
       .commit = commit(),
   };

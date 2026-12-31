@@ -65,6 +65,65 @@ TEST_CASE("the reference tools stay on one volume and only total the tree") {
   CHECK(specs[1].programs == std::vector<std::string>{"gdu-go", "gdu"});
 }
 
+TEST_CASE("a benchmark needs a build to count the tree") {
+  const auto result = run(Config{});
+  REQUIRE_FALSE(result);
+  CHECK(result.error() == "missing maior build");
+}
+
+TEST_CASE("benchmarks label compared builds and count with the first after the rounds", "[posix]") {
+  const test::TempDir dir;
+  const auto first = dir.path() / "first";
+  const auto second = dir.path() / "second";
+  const auto log = dir.path() / "calls";
+  const auto summary = dir.path() / "summary";
+  test::write_text(summary, R"({"root":{"files":7,"dirs":3},"error_count":1})");
+  for (const auto& program : {first, second}) {
+    test::write_script(program, R"sh(
+name=${0##*/}
+printf '%s %s\n' "$name" "$*" >> "${0%/*}/calls"
+if [ "$1" = --version ]; then echo "$name v1"; fi
+if [ "$3" = --json ]; then cat "$2/summary"; fi
+)sh");
+  }
+  Config config{.path = dir.path(),
+                .mode = {.runs = 2},
+                .only_tool = "maior-files",
+                .builds = {identify_build(first), identify_build(second)},
+                .threads = 3};
+  const auto result = run(config);
+  REQUIRE(result);
+  const auto& report = result->report;
+  REQUIRE(report.rows.size() == 2);
+  CHECK(report.rows[0].name == "maior-files@A");
+  CHECK(report.rows[1].name == "maior-files@B");
+  CHECK(report.rows[1].version == "second v1 (file mode)");
+  CHECK(report.files == 7);
+  CHECK(report.dirs == 3);
+  CHECK(report.maior_errors == 1);
+  const std::string scan = "scan " + dir.path().string();
+  const auto a = "first " + scan + " --threads 3 --files 10\n";
+  const auto b = "second " + scan + " --threads 3 --files 10\n";
+  const auto counts = "first " + scan + " --json --threads 3\n";
+  // Warm-up, round one, round two in reverse, then the untimed scan.
+  CHECK(test::read_text(log) ==
+        "first --version\nsecond --version\n" + a + b + a + b + b + a + counts);
+
+  test::write_text(log, "");
+  test::write_text(summary, R"({"root":{"files":"unknown","dirs":3}})");
+  config.builds.resize(1);
+  config.mode.cold = true;
+  config.only_tool = "maior";
+  const auto single = run(config);
+  REQUIRE(single);
+  REQUIRE(single->report.rows.size() == 1);
+  CHECK(single->report.rows.front().name == "maior");
+  CHECK(single->report.files == 0);
+  CHECK(single->report.dirs == 3);
+  CHECK(single->report.maior_errors == 0);
+  CHECK(test::read_text(log) == "first " + scan + " --threads 3\n" + counts);
+}
+
 // [posix]: the tools are shell scripts found in a PATH of the POSIX form.
 TEST_CASE("one run gives the exit code and the times", "[posix]") {
   const test::TempDir dir;
