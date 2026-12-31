@@ -29,6 +29,7 @@
 #include "server/set_job.h"
 #include "server/set_store.h"
 #include "tree/tree.h"
+#include "util/function_ref.h"
 
 namespace maior::server {
 
@@ -162,7 +163,8 @@ class Service final : public api::Backend {
   [[nodiscard]] std::expected<std::shared_ptr<DeleteJob>, api::DeleteRefusal> prepare_delete(
       std::shared_ptr<const api::ReadyScan> scan, tree::NodeRef node) const;
   void run_delete(const std::shared_ptr<DeleteJob>& job, std::stop_token stop);
-  void end_delete(bool rescan);
+  void end_delete(
+      bool rescan, FunctionRef<void(bool)> finish = [](bool) {});
   [[nodiscard]] std::uint64_t install(const api::ReadyScan& old, tree::Pruned pruned);
 
   // An edit owns the draft and keeps the scan used to check its paths alive until commit.
@@ -203,9 +205,9 @@ class Service final : public api::Backend {
       std::shared_ptr<const api::ReadyScan> scan,
       const std::vector<removal::SetMember>& members) const;
   void run_set_delete(const std::shared_ptr<SetDeleteJob>& job, std::stop_token stop);
-  // After an exception in a job thread; a removal that began forces a full scan.
+  // Removal errors or an exception after removal began call for a full scan.
   template <class Job>
-  void end_failed(Job& job, std::string_view what);
+  void end_failed(Job& job, std::optional<std::string_view> exception = std::nullopt);
   // A log that cannot be written fails nothing: the job result tells it.
   template <class Job>
   void log_removal(Job& job, std::string_view ended_early);
