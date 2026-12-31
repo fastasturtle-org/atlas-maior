@@ -173,7 +173,8 @@ export function mountMenu(
       chain.repaint(state);
     }
     if (state.menu === prev.menu && !(state.menu?.kind === "more" &&
-        (state.status?.sshSources !== prev.status?.sshSources || state.status?.sshBundleMissing !== prev.status?.sshBundleMissing))) return;
+        (state.hosts !== prev.hosts || state.status?.sshSources !== prev.status?.sshSources ||
+          state.status?.sshBundleMissing !== prev.status?.sshBundleMissing))) return;
     const menu = state.menu;
     if (!menu) {
       // Asked before the rows go: a removed row takes the key with it.

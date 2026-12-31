@@ -1,7 +1,9 @@
 import { canReview } from "../api/types.ts";
 import type { Controller } from "../app/controller.ts";
 import { formatFigure, plural } from "../format/format.ts";
-import { hasTree, type AppState, type Sheet } from "../state/app-state.ts";
+import { canSwitchSource } from "../model/hosts.ts";
+import { mapSources, sourceLabel, type MapSource } from "../model/sources.ts";
+import { canOpenHosts, hasTree, type AppState, type Sheet } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import type { Scheme } from "../theme/inputs.ts";
 import { el, setText } from "./dom.ts";
@@ -79,26 +81,101 @@ export function themeSwitch(scheme: Scheme, mac = false): { on: "sun" | "moon"; 
   return { on: night ? "moon" : "sun", checked: night, title: `${night ? "Day" : "Night"} theme (${shortcutLabel("theme", mac)})` };
 }
 
-/**
- * The rail at the left edge: a tab for each sheet and the theme switch at its
- * foot. Its width never changes with its content, so the map keeps its size
- * when a sum changes or another sheet opens.
- */
+function sourceGroup(source: MapSource, active: boolean, controller: Controller, mac: boolean) {
+  const local = source.tree === null;
+  const name = el("bdi", { class: "source-name" });
+  const path = el("bdi", { attrs: { dir: "ltr" } });
+  const root = el("span", { class: "source-root", attrs: { dir: "rtl" } }, path);
+  const label = el("button", { class: "source-label", attrs: { type: "button" } },
+    icon(local ? "drive" : "host"), el("span", { class: "source-kind", text: local ? "Local" : "SSH" }), name, root);
+  label.addEventListener("click", () => controller.hosts.showSheet(source.tree, "disk"));
+  const header = el("div", { class: "source-heading" }, label);
+  const close = el("button", { class: "source-close", attrs: { type: "button" } }, icon("close"));
+  if (!local && active) {
+    close.addEventListener("click", () => void controller.hosts.close());
+    header.append(close);
+  }
+  const tabs = SHEETS.map(({ sheet, action, no, name, label }) => {
+    const sign = el("span", { class: "rail-sign", attrs: { "aria-hidden": "true", hidden: "" } });
+    const sum = el("span", { class: "rail-sum" });
+    const button = el("button", { class: "rail-tab", attrs: { type: "button", "data-source-sheet": sheet } },
+      el("span", { class: "rail-no" }, sign, el("span", { text: no })),
+      el("span", { class: "rail-name" }, ...name.map((word) => el("span", { text: word }))), sum);
+    if (active) {
+      button.dataset.sheet = sheet;
+      button.setAttribute("aria-keyshortcuts", ariaShortcut(action, mac));
+    }
+    button.addEventListener("click", () => {
+      if (active) controller.showSheet(sheet);
+      else controller.hosts.showSheet(source.tree, sheet);
+    });
+    return { button, sign, sum, sheet, label };
+  });
+  const group = el("section", {
+    class: "rail-source",
+    attrs: { "data-source": source.tree ?? "local", role: "group" },
+  }, header, ...tabs.map((tab) => tab.button));
+  group.classList.toggle("is-current", active);
+
+  function render(state: AppState, source: MapSource, multiple: boolean) {
+    const title = sourceLabel(source);
+    header.hidden = !multiple;
+    label.title = `Show map · ${title}`;
+    label.setAttribute("aria-label", label.title);
+    setText(name, source.name);
+    setText(path, source.root);
+    root.hidden = !source.root;
+    group.setAttribute("aria-label", title);
+    const available = canSwitchSource(state);
+    label.disabled = active ? state.switchingRoot : !available;
+    close.hidden = source.state === "gone";
+    close.disabled = !available;
+    close.title = "Close " + title;
+    close.setAttribute("aria-label", close.title);
+    const model = active ? railModel(state, mac) : null;
+    for (const [i, part] of tabs.entries()) {
+      const current = model?.[i];
+      const { button, sheet } = part;
+      const open = !!current?.open;
+      const connecting = source.state !== "ready";
+      const wait = source.state === "failed" ? "Offline" : source.state === "gone" ? "Closed" : "…";
+      setText(part.sum, sheet === "disk" && connecting ? wait : current?.sum ?? "");
+      part.sign.hidden = !current?.sign;
+      button.disabled = active ? state.switchingRoot : !available;
+      button.hidden = sheet === "set" && !open && (active ? !hasTree(state) : connecting);
+      button.classList.toggle("is-open", open);
+      button.classList.toggle("is-quiet", !!current?.quiet && !open);
+      button.dataset.quiet = current?.quiet ?? "";
+      if (open) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+      button.title = [multiple ? title : "", current?.title ?? part.label].filter(Boolean).join(" · ");
+      button.setAttribute("aria-label", button.title.replace("\n", ". "));
+    }
+  }
+  return { group, render };
+}
+
+function navigationChanged(state: AppState, prev: AppState): boolean {
+  return changed(state, prev, "tree", "remote", "localRoot", "hosts", "homeOpen", "switchingRoot",
+    "sheet", "status", "deleteSet", "reviewError", "phase", "setDeletion", "current") ||
+    canSwitchSource(state) !== canSwitchSource(prev);
+}
+
+/** Keep the compact rail for a single scan. With SSH, each source has its own pair of sheets. */
 export function mountRail(root: HTMLElement, store: Store<AppState>, controller: Controller, toggleTheme: () => void, mac: boolean): void {
   const home = el("button", {
     class: "rail-tab rail-home", title: `Home (${shortcutLabel("home", mac)})`,
     attrs: { type: "button", "data-sheet": "home", "aria-keyshortcuts": ariaShortcut("home", mac) },
   }, icon("home"), el("span", { class: "rail-name", text: "Home" }));
   home.addEventListener("click", () => controller.showHome());
-  const tabs = SHEETS.map(({ sheet, action }) => {
-    const sign = el("span", { class: "rail-sign", attrs: { "aria-hidden": "true" } });
-    const no = el("span", { class: "rail-no" }, sign, el("span"));
-    const name = el("span", { class: "rail-name" });
-    const sum = el("span", { class: "rail-sum" });
-    const button = el("button", { class: "rail-tab", attrs: { type: "button", "data-sheet": sheet, "aria-keyshortcuts": ariaShortcut(action, mac) } }, no, name, sum);
-    button.addEventListener("click", () => controller.showSheet(sheet));
-    return { button, sign, number: no.lastChild as HTMLElement, name, sum };
-  });
+  const connect = el("button", {
+    class: "rail-connect", title: "Open SSH host…",
+    attrs: { type: "button", "aria-label": "Open SSH host…" },
+  }, icon("host"), el("span", { text: "SSH" }));
+  connect.addEventListener("click", () => controller.hosts.openDialog());
+  const tabs = el("div", { class: "rail-tabs" });
+  let groups: ReturnType<typeof sourceGroup>[] = [];
+  let previousKeys = "";
   const signs = (["sun", "moon"] as const).map((name) => el("span", { class: "theme-sign", attrs: { "data-sign": name } }, icon(name)));
   const theme = el(
     "button",
@@ -106,7 +183,7 @@ export function mountRail(root: HTMLElement, store: Store<AppState>, controller:
     ...signs,
   );
   theme.addEventListener("click", toggleTheme);
-  root.replaceChildren(home, el("div", { class: "rail-tabs" }, ...tabs.map((t) => t.button)), theme);
+  root.replaceChildren(home, tabs, theme);
 
   const renderTheme = (state: AppState) => {
     const model = themeSwitch(state.palette.scheme, mac);
@@ -118,26 +195,23 @@ export function mountRail(root: HTMLElement, store: Store<AppState>, controller:
     home.classList.toggle("is-open", state.homeOpen);
     if (state.homeOpen) home.setAttribute("aria-current", "page");
     else home.removeAttribute("aria-current");
-    for (const [i, tab] of railModel(state, mac).entries()) {
-      const part = tabs[i]!;
-      part.button.disabled = state.switchingRoot;
-      setText(part.number, tab.no);
-      if (part.name.childElementCount !== tab.name.length) part.name.replaceChildren(...tab.name.map((line) => el("span", { text: line })));
-      setText(part.sum, tab.sum);
-      part.sign.hidden = !tab.sign;
-      // Nothing can go into the set before the first map is there.
-      part.button.hidden = tab.sheet === "set" && !tab.open && !hasTree(state);
-      part.button.classList.toggle("is-open", tab.open);
-      part.button.classList.toggle("is-quiet", tab.quiet !== null && !tab.open);
-      part.button.dataset.quiet = tab.quiet ?? "";
-      if (tab.open) part.button.setAttribute("aria-current", "page");
-      else part.button.removeAttribute("aria-current");
-      part.button.title = tab.title;
-      part.button.setAttribute("aria-label", tab.title.replace("\n", ". "));
+    const sources = mapSources(state);
+    const multiple = sources.length > 1;
+    root.closest<HTMLElement>(".app")?.classList.toggle("has-sources", multiple);
+    const keys = JSON.stringify([state.tree, ...sources.map((s) => s.tree)]);
+    const rebuild = keys !== previousKeys;
+    if (rebuild) {
+      previousKeys = keys;
+      groups = sources.map((source) => sourceGroup(source, source.tree === state.tree, controller, mac));
+      tabs.replaceChildren(...groups.map((g) => g.group), connect);
     }
+    connect.hidden = !canOpenHosts(state) || state.hosts.length >= 4;
+    connect.disabled = !canSwitchSource(state);
+    for (const [i, source] of sources.entries()) groups[i]!.render(state, source, multiple);
+    if (rebuild && multiple) tabs.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
   };
   store.subscribe((state, prev) => {
-    if (changed(state, prev, "homeOpen", "switchingRoot", "sheet", "status", "deleteSet", "reviewError", "phase", "setDeletion", "current")) render(state);
+    if (navigationChanged(state, prev)) render(state);
     if (state.palette.scheme !== prev.palette.scheme) renderTheme(state);
   });
   render(store.get());
@@ -160,8 +234,25 @@ export function mountSheetSwitch(root: HTMLElement, store: Store<AppState>, cont
     class: "mode-option", title: "Home", attrs: { type: "button", "data-sheet": "home", "aria-label": "Home" },
   }, icon("home"));
   home.addEventListener("click", () => controller.showHome());
-  root.replaceChildren(home, ...parts.map((p) => p.button));
+  const select = el("select", { class: "source-select", attrs: { "aria-label": "Map source" } });
+  select.addEventListener("change", () => {
+    const source = mapSources(store.get()).find((s) => (s.tree ?? "local") === select.value);
+    if (source && source.tree !== store.get().tree) controller.hosts.showSheet(source.tree, store.get().sheet);
+  });
+  root.replaceChildren(home, select, ...parts.map((p) => p.button));
+  let previous = "";
   const render = (state: AppState) => {
+    const sources = mapSources(state);
+    const options = sources.map((s) => ({ id: s.tree ?? "local", text: sourceLabel(s) }));
+    const key = JSON.stringify(options);
+    if (key !== previous) {
+      previous = key;
+      select.replaceChildren(...options.map(({ id, text }) => el("option", { attrs: { value: id }, text })));
+    }
+    select.hidden = sources.length < 2;
+    select.disabled = !canSwitchSource(state);
+    select.value = state.tree ?? "local";
+    select.title = select.selectedOptions[0]?.text ?? "";
     for (const [i, tab] of railModel(state, mac).entries()) {
       const part = parts[i]!;
       part.button.setAttribute("aria-pressed", String(tab.open));
@@ -174,7 +265,7 @@ export function mountSheetSwitch(root: HTMLElement, store: Store<AppState>, cont
     }
   };
   store.subscribe((state, prev) => {
-    if (changed(state, prev, "homeOpen", "sheet", "status", "deleteSet", "reviewError", "phase", "setDeletion")) render(state);
+    if (navigationChanged(state, prev)) render(state);
   });
   render(store.get());
 }

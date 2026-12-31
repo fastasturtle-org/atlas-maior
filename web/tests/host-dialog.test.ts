@@ -27,8 +27,9 @@ async function setup(system: "Windows" | "macOS" | "Linux", missing: boolean) {
   store.update({ phase: "ready", status: { ...status, sshSources: !missing } });
   const names = vi.spyOn(api, "sshHosts").mockResolvedValue(["example"]);
   const open = vi.spyOn(api, "openHost").mockResolvedValue({ id: "h-0123456789", created: false });
-  const sources = vi.spyOn(api, "sources").mockResolvedValue([]);
-  controller = new Controller(api, store, { hash: () => "", push() {}, replace() {} });
+  const sources = vi.spyOn(api, "sources").mockResolvedValue({ localRoot: status.rootPath, hosts: [] });
+  const go = vi.fn();
+  controller = new Controller(api, store, { hash: () => "", push() {}, replace() {} }, undefined, undefined, undefined, go);
   const host = document.createElement("main");
   document.body.append(host);
   host.innerHTML = `<div id="app"><div class="topbar"><div class="folio-brand"><svg><clipPath></clipPath><path clip-path="url(#sail)"></path></svg></div></div>
@@ -40,7 +41,7 @@ async function setup(system: "Windows" | "macOS" | "Linux", missing: boolean) {
   mountCommands(host.querySelector("#commands-root")!, store, controller, () => {}, mac);
   mountHostDialog(host.querySelector("#host-root")!, store, controller);
   bindKeys(host as unknown as Window, store, controller, () => {}, mac);
-  return { store, host, names, open, sources };
+  return { store, host, names, open, sources, go };
 }
 
 describe("SSH actions", () => {
@@ -50,18 +51,16 @@ describe("SSH actions", () => {
   };
 
   it.each([false, true])("resumes the local tree from an SSH map with Home open=%s", async (homeOpen) => {
-    const { store } = await setup("Windows", false);
-    const back = vi.spyOn(controller.hosts, "back");
+    const { store, go } = await setup("Windows", false);
     const rescan = vi.spyOn(controller, "rescan");
     store.update({ ...remoteMap, homeOpen });
     window.dispatchEvent(new Event("maior:resume"));
-    expect(back).toHaveBeenCalledOnce();
+    expect(go).toHaveBeenCalledExactlyOnceWith(null, "disk");
     expect(rescan).not.toHaveBeenCalled();
   });
 
   it("keeps the existing local scan when the desktop requests focus", async () => {
-    const { store } = await setup("Windows", false);
-    const back = vi.spyOn(controller.hosts, "back");
+    const { store, go } = await setup("Windows", false);
     const rescan = vi.spyOn(controller, "rescan");
     const before = store.get();
     window.dispatchEvent(new Event("maior:resume"));
@@ -70,13 +69,12 @@ describe("SSH actions", () => {
     window.dispatchEvent(new Event("maior:resume"));
     expect(store.get().homeOpen).toBe(false);
     expect(store.get().status).toBe(before.status);
-    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
     expect(rescan).not.toHaveBeenCalled();
   });
 
   it("does not leave an SSH map during edits, removal, a picker or a modal", async () => {
-    const { store } = await setup("Windows", false);
-    const back = vi.spyOn(controller.hosts, "back");
+    const { store, go } = await setup("Windows", false);
     store.update(remoteMap);
     const status = store.get().status!;
     const resume = () => window.dispatchEvent(new Event("maior:resume"));
@@ -94,10 +92,10 @@ describe("SSH actions", () => {
     controller.hosts.openDialog();
     resume();
     expect(store.get().hostDialog).not.toBeNull();
-    expect(back).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
     controller.hosts.closeDialog();
     resume();
-    expect(back).toHaveBeenCalledOnce();
+    expect(go).toHaveBeenCalledExactlyOnceWith(null, "disk");
   });
 
   it("distinguishes open folders of the same host on Home and in More", async () => {

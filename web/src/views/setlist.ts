@@ -3,7 +3,7 @@ import type { Controller } from "../app/controller.ts";
 import { safeText } from "../format/names.ts";
 import { nativePath } from "../model/platform.ts";
 import { staleSetMap } from "../model/setsheet.ts";
-import { canDeleteSet, displayedScan, isScanning, removalPending, type AppState } from "../state/app-state.ts";
+import { canDeleteSet, displayedScan, hostName, isScanning, removalPending, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
@@ -96,7 +96,10 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   const remove = el("button", { class: "button is-text set-list-delete", attrs: { type: "button" } }, icon("delete"), removeLabel);
   const undo = el("button", { class: "button is-text set-list-undo", text: "Undo last change", attrs: { type: "button" } });
   const foot = el("footer", { class: "set-list-foot" }, clear);
-  const box = el("div", { class: "set-list-box" }, heads, scroller, phase, foot);
+  const machine = el("bdi");
+  const folder = el("bdi", { attrs: { dir: "ltr" } });
+  const target = el("div", { class: "set-source" }, icon(store.get().tree ? "host" : "drive"), machine, folder);
+  const box = el("div", { class: "set-list-box" }, target, heads, scroller, phase, foot);
   root.replaceChildren(box);
   keepNamesCut(list);
 
@@ -322,6 +325,13 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
     if (state.sheet !== "set") return;
     box.inert = !!state.current && displayedScan(state) === null;
     const model = setListModel(state, sort);
+    const host = hostName(state);
+    target.hidden = !host && !state.hosts.length;
+    if (!target.hidden) {
+      setText(machine, safeText(host ?? "This computer"));
+      setText(folder, safeText(nativePath(state.status?.rootPath ?? "", state.status)));
+      target.title = [machine.textContent, folder.textContent].join(" · ");
+    }
     box.classList.toggle("is-off", model.off || model.empty);
     const words = model.note;
     note.hidden = words === null;
@@ -355,6 +365,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
       setText(phase, model.phase.text);
     }
     setText(removeLabel, model.deleteText);
+    remove.setAttribute("aria-label", target.hidden ? model.deleteText : model.deleteText + " · " + target.title);
     clear.disabled = !model.canEdit || model.empty;
     const action = state.status?.deleteEnabled ? remove : undo;
     if (foot.lastElementChild !== action) foot.replaceChildren(clear, action);
@@ -407,7 +418,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
       return;
     }
     if (
-      changed(state, prev, "sheet", "phase", "deleteSet", "reviewError", "setDeletion", "current") ||
+      changed(state, prev, "sheet", "phase", "deleteSet", "reviewError", "setDeletion", "current", "hosts") ||
       removalPending(state) !== removalPending(prev) || displayedScan(state) !== displayedScan(prev) ||
       state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
       state.status?.rootPath !== prev.status?.rootPath || state.status?.system !== prev.status?.system ||

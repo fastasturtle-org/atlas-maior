@@ -112,12 +112,13 @@ export function mountHome(page: HTMLElement, store: Store<AppState>, controller:
   current.addEventListener("click", () => controller.showSheet("disk"));
   const review = action("To delete", "set", () => controller.showSheet("set"));
   const message = el("p", { class: "home-message", attrs: { role: "status" } });
+  const scope = el("p", { class: "home-detail home-scope", text: "Opening a different local folder closes the SSH connections in this window." });
   const lists = el("div", { class: "home-lists" });
   const hosts = el("div", { class: "home-hosts" });
   const content = el("div", { class: "home-inner" },
     el("div", { class: "home-head" }, brand, commands),
     el("section", { class: "home-now" }, el("div", { class: "home-list-head" }, title, review), current),
-    message, lists, hosts);
+    message, scope, lists, hosts);
   home.replaceChildren(content);
   let snapshot: Places | null = null;
   let previous: Places | null | undefined;
@@ -152,7 +153,8 @@ export function mountHome(page: HTMLElement, store: Store<AppState>, controller:
     setText(title, scan.label);
     setText(stats, scan.summary);
     stats.hidden = !scan.summary;
-    setText(message, placesNotice(s, snapshot));
+    setText(message, placesNotice(s, snapshot) || s.notice || "");
+    scope.hidden = !snapshot || !s.hosts.length;
     message.classList.toggle("is-error", !!snapshot?.error);
     current.disabled = review.disabled = s.switchingRoot;
     review.hidden = s.shell !== "sheet" || !hasTree(s);
@@ -228,7 +230,7 @@ export function mountHome(page: HTMLElement, store: Store<AppState>, controller:
     if (modalOpen() || state.switchingRoot || !canLeaveMap(state)) return;
     // Both a CLI reopen and choosing the current local root on Home address
     // this computer. Switching sheets alone would keep the SSH tree.
-    if (state.tree !== null) controller.hosts.back();
+    if (state.tree !== null) controller.hosts.showSheet(null, "disk");
     else controller.showSheet("disk");
   }, { signal });
   signal.addEventListener("abort", () => {
@@ -237,7 +239,7 @@ export function mountHome(page: HTMLElement, store: Store<AppState>, controller:
   }, { once: true });
   store.subscribe((state, prev) => {
     if (changed(state, prev, "homeOpen", "switchingRoot", "pendingMarks", "driveReview", "phase", "status", "remote", "hosts", "hostDialog",
-        "matchesOpen", "commandsOpen", "menu", "shell", "deletion", "setDeletion", "current", "children")) render(state, prev);
+        "matchesOpen", "commandsOpen", "menu", "shell", "deletion", "setDeletion", "current", "children", "notice")) render(state, prev);
   });
   render(store.get());
 }

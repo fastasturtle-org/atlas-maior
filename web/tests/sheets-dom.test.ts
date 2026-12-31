@@ -4,7 +4,7 @@ import type { Controller } from "../src/app/controller.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { bindKeys, keyAction, shortcutLabel } from "../src/views/keys.ts";
-import { mountRail, themeSwitch } from "../src/views/rail.ts";
+import { mountRail, mountSheetSwitch, themeSwitch } from "../src/views/rail.ts";
 import { createPalette } from "../src/colors/palette.ts";
 import type { SetView } from "../src/api/set.ts";
 import type { ScanStatus } from "../src/api/types.ts";
@@ -96,6 +96,37 @@ describe("the rail", () => {
     expect([...root.querySelectorAll<HTMLElement>(".rail-tab")].map((t) => t.dataset.sheet)).toEqual(["home", "disk", "set"]);
     expect(root.textContent).not.toContain("+");
     expect([...root.children].map((c) => c.className)).toEqual(["rail-tab rail-home", "rail-tabs", "rail-theme"]);
+  });
+
+  it("binds two folders of one SSH host to separate sheet controls without sharing the local total", () => {
+    const { root, store, tab, controller } = rail();
+    const go = vi.fn();
+    Object.assign(controller, { hosts: { showSheet: go } });
+    const phone = document.createElement("div");
+    mountSheetSwitch(phone, store, controller, false);
+    const picker = phone.querySelector("select")!;
+    expect(picker.hidden).toBe(true);
+    const a = { id: "h-aaaaaaaaaa", host: "build", path: "~/work", state: "ready" as const, problem: null };
+    const b = { ...a, id: "h-bbbbbbbbbb", path: "~/archive" };
+    store.update({ hosts: [a, b], status: status({ sshSources: true }), deleteSet: setView(1, 8.96e9) });
+    expect(picker.hidden).toBe(false);
+    expect([...picker.options].map((o) => o.textContent)).toEqual(["This computer · /r", "build · ~/work", "build · ~/archive"]);
+    expect(tab("set").textContent).toContain("8.96");
+    const review = root.querySelector<HTMLButtonElement>('[data-source="h-bbbbbbbbbb"] [data-source-sheet="set"]')!;
+    expect(review.textContent).not.toContain("8.96");
+    expect(review.getAttribute("aria-label")).toContain("build · ~/archive");
+    expect(review.hasAttribute("aria-keyshortcuts")).toBe(false);
+    review.click();
+    expect(go).toHaveBeenCalledWith(b.id, "set");
+    store.update({ pendingMarks: 1 });
+    expect(picker.disabled).toBe(true);
+    review.click();
+    expect(go).toHaveBeenCalledOnce();
+    expect(tab("disk").disabled).toBe(false);
+    store.update({ pendingMarks: 0 });
+    picker.value = a.id;
+    picker.dispatchEvent(new Event("change"));
+    expect(go).toHaveBeenLastCalledWith(a.id, "disk");
   });
 
   it("shows the sheet of a tab on a click and marks it open", () => {

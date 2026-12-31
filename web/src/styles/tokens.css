@@ -66,7 +66,8 @@
   --hairline: 1px;
   --panel-w: 372px;
   /* The rail of sheet tabs at the left edge. */
-  --rail-w: 52px;
+  --tab-w: 52px;
+  --rail-w: var(--tab-w);
   --drawer-w: 372px;
   /* The quiet sheet frame around the map: grid letters and the selection extent. */
   --sheet-frame: 14px;
@@ -88,7 +89,7 @@
 
 @media (min-width: 1440px) {
   :root {
-    --rail-w: 56px;
+    --tab-w: 56px;
   }
 }
 

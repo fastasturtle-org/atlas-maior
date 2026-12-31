@@ -71,7 +71,8 @@ ul {
 
 .app[data-layout="drawer"],
 .app[data-layout="drawer"] ~ .screen {
-  --rail-w: 48px;
+  --tab-w: 48px;
+  --rail-w: var(--tab-w);
 }
 
 .app[data-layout="sheet"],

@@ -108,7 +108,7 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
   let stop: SheetStop = "peek";
 
   const dockOpen = () => storage.getItem(OPEN_KEY) !== "0";
-  const defaultOpen = (layout: ShellLayout) => (layout === "dock" ? dockOpen() : false);
+  const defaultOpen = (layout: ShellLayout) => store.get().sheet === "set" || (layout === "dock" && dockOpen());
 
   const applyWidth = () => {
     app.style.setProperty("--panel-w", `${width}px`);
