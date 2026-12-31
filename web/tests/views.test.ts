@@ -15,7 +15,7 @@ import { holderTarget } from "../src/model/chain.ts";
 import { canGoDeeper, canOpenSelection, commandList, filterCommands, type Command } from "../src/views/commands.ts";
 import { mountPlace } from "../src/views/place.ts";
 import { deleteLine, deleteModel, diskModel, diskSplit, GROUP_LABELS, knownSize, placeModel, selectionPending, STALE_MS } from "../src/views/placemodel.ts";
-import { markedHere, mountFreeSpace } from "../src/views/freespace.ts";
+import { externalBytes, markedHere, mountFreeSpace } from "../src/views/freespace.ts";
 import type { DeleteProgress } from "../src/api/types.ts";
 import type { Deletion } from "../src/state/app-state.ts";
 import { extentOf, sheetGrid } from "../src/views/sheetframe.ts";
@@ -743,6 +743,27 @@ describe("disk", () => {
     store.update({ shell: "drawer" });
     expect(map.previousElementSibling).toBe(box);
     expect(head.childElementCount).toBe(0);
+  });
+
+  it("limits the disk bar to the original volume and counts nested additions once", () => {
+    const crossedMounts = [
+      { path: "/home/work/packages", allocated: 8e9 },
+      { path: "/mnt/archive", allocated: 30e9 },
+      { path: "/home/work", allocated: 20e9 },
+    ];
+    expect(externalBytes("/", 150e9, crossedMounts)).toBe(50e9);
+    expect(externalBytes("/home", 33e9, crossedMounts)).toBe(20e9);
+    expect(externalBytes("/home/work/project", 1e9, crossedMounts)).toBe(1e9);
+    expect(externalBytes("/home/work2", 7e9, crossedMounts)).toBe(0);
+    const s = status({ volume, rootPath: "/" });
+    s.ready = { ...s.ready!, allocated: 150e9, crossedMounts };
+    const store = createStore(state({ status: s, current: node({ id: 0, path: "/", allocated: 150e9 }) }));
+    const box = document.createElement("span");
+    mountFreeSpace(box, store);
+    expect(box.querySelector(".disk-heading")!.textContent).toMatch(/^Root disk/);
+    expect(box.querySelector(".map-text")!.textContent).toBe("On map 100\u2009GB");
+    expect(box.querySelector(".disk-extra")!.textContent).toBe("+ 50.0\u2009GB on other disks");
+    expect(box.querySelector(".free-text")!.textContent).toBe("Free 95.6\u2009GB");
   });
 
   it("uses the open folder, independent of the selected item", () => {

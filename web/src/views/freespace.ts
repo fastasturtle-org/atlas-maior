@@ -1,6 +1,8 @@
 import type { AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { formatFigure } from "../format/format.ts";
+import { isInside } from "../format/paths.ts";
+import type { ReadyScan } from "../api/types.ts";
 import { placeState } from "../model/setstate.ts";
 import { el, setText } from "./dom.ts";
 import { diskModel } from "./placemodel.ts";
@@ -21,6 +23,19 @@ export function markedHere(state: AppState): number {
   return Math.max(0, current.allocated - kept);
 }
 
+/** The disk bar belongs to the scan root. A nested mount is already in its parent's total. */
+export function externalBytes(path: string, bytes: number, mounts: ReadyScan["crossedMounts"]): number {
+  if (!mounts?.length || bytes === 0) return 0;
+  let total = 0;
+  for (const mount of mounts) {
+    if (isInside(path, mount.path)) return bytes;
+    if (!isInside(mount.path, path)) continue;
+    if (mounts.some((outer) => outer.path !== mount.path && isInside(mount.path, outer.path))) continue;
+    total += mount.allocated;
+  }
+  return Math.min(total, bytes);
+}
+
 /** The visible folder owns its share even while the selection and pointer move. */
 export function mountFreeSpace(box: HTMLElement, store: Store<AppState>, sheetHead?: HTMLElement): void {
   // On a phone the bottom sheet takes the place of the status bar.
@@ -38,10 +53,12 @@ export function mountFreeSpace(box: HTMLElement, store: Store<AppState>, sheetHe
   const otherSize = el("b");
   const freeSize = el("b");
   const total = el("b");
+  const heading = el("span", { text: "Disk space " });
+  const extra = el("span", { class: "disk-extra", attrs: { hidden: "" } });
   const afterSize = el("b");
   const after = el("span", { class: "after-text" }, "after deleting ", afterSize);
   box.replaceChildren(
-    el("span", { class: "disk-head" }, el("span", { class: "disk-heading" }, "Disk space ", total), after),
+    el("span", { class: "disk-head" }, el("span", { class: "disk-heading" }, heading, total), extra, after),
     el("span", { class: "disk-bar", attrs: { "aria-hidden": "true" } }, map, other, free),
     el("span", { class: "disk-figures" },
       el("span", { class: "map-text" }, "On map ", mapSize),
@@ -54,8 +71,11 @@ export function mountFreeSpace(box: HTMLElement, store: Store<AppState>, sheetHe
     const root = status?.ready?.allocated ?? 0;
     const marked = deleteSet?.present ? deleteSet.allocated : 0;
     // Sheet II has its own map, either the whole scan or just the set.
-    const shown = sheet === "set" ? (state.layout?.set ? marked : root) : (current?.allocated ?? root);
-    const model = diskModel(status, shown, marked);
+    const onlyMarked = sheet === "set" && !!state.layout?.set;
+    const shown = sheet === "set" ? (onlyMarked ? marked : root) : (current?.allocated ?? root);
+    const path = sheet === "disk" && current ? current.path : status?.rootPath ?? "";
+    const outsideDisk = onlyMarked ? 0 : externalBytes(path, shown, status?.ready?.crossedMounts);
+    const model = diskModel(status, shown - outsideDisk, marked);
     box.hidden = !model || state.phase === "no-token";
     if (!model || box.hidden) return;
     const capacity = status!.volume!.total;
@@ -63,7 +83,12 @@ export function mountFreeSpace(box: HTMLElement, store: Store<AppState>, sheetHe
     const outside = Math.min(model.other, model.set - inside);
     const shared = status?.ready?.sharedClones;
     const links = deleteSet?.hardLinks;
-    box.title = model.title + (links
+    const split = outsideDisk > 0;
+    setText(heading, split ? "Root disk " : "Disk space ");
+    extra.hidden = !split;
+    const extraText = split ? `+ ${formatFigure(outsideDisk)} on other disks` : "";
+    setText(extra, extraText);
+    box.title = (split ? `Root disk · ${model.title} · ${extraText}` : model.title) + (links
       ? ". Marked items include hard links. A file still takes up space while another name points to it."
       : shared ? ". Full APFS clones share their size on this map. Deleting one may free no space." : "");
     box.setAttribute("aria-label", box.title);
@@ -80,7 +105,7 @@ export function mountFreeSpace(box: HTMLElement, store: Store<AppState>, sheetHe
     setText(otherSize, formatFigure(model.other * capacity));
     setText(freeSize, model.freeText);
     setText(total, model.totalText);
-    after.hidden = !!links || !!shared || model.set <= 0 || (status?.reviewEnabled === true && !status.deleteEnabled);
+    after.hidden = split || !!links || !!shared || model.set <= 0 || (status?.reviewEnabled === true && !status.deleteEnabled);
     setText(afterSize, after.hidden ? "" : formatFigure((model.free + model.set) * capacity));
   };
   store.subscribe((state, prev) => {
