@@ -102,6 +102,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   const box = el("div", { class: "set-list-box" }, target, heads, scroller, phase, foot);
   root.replaceChildren(box);
   keepNamesCut(list);
+  keepNamesCut(target, false);
 
   clear.addEventListener("click", () => void controller.set.clear());
   undo.addEventListener("click", () => void controller.set.undo());
@@ -328,9 +329,14 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
     const host = hostName(state);
     target.hidden = !host && !state.hosts.length;
     if (!target.hidden) {
-      setText(machine, safeText(host ?? "This computer"));
-      setText(folder, safeText(nativePath(state.status?.rootPath ?? "", state.status)));
-      target.title = [machine.textContent, folder.textContent].join(" · ");
+      const name = safeText(host ?? "This computer");
+      const path = safeText(nativePath(state.status?.rootPath ?? "", state.status));
+      if (machine.dataset.cut !== name || folder.dataset.cut !== path) {
+        machine.dataset.cut = name;
+        folder.dataset.cut = path;
+        target.title = [name, path].join(" · ");
+        cutNames(target, false);
+      }
     }
     box.classList.toggle("is-off", model.off || model.empty);
     const words = model.note;

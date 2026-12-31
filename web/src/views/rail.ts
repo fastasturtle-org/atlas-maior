@@ -9,6 +9,7 @@ import type { Scheme } from "../theme/inputs.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
 import { ariaShortcut, shortcutLabel, type Action } from "./keys.ts";
+import { cutNames } from "./midcut.ts";
 import { deleteOutcome, outcomeText, reviewUnavailable } from "./setmodel.ts";
 
 /**
@@ -87,8 +88,7 @@ export function themeSwitch(scheme: Scheme, mac = false): { on: "sun" | "moon"; 
 function sourceGroup(source: MapSource, active: boolean, controller: Controller, mac: boolean) {
   const local = source.tree === null;
   const name = el("bdi", { class: "source-name" });
-  const path = el("bdi", { attrs: { dir: "ltr" } });
-  const root = el("span", { class: "source-root", attrs: { dir: "rtl" } }, path);
+  const root = el("bdi", { class: "source-root", attrs: { dir: "ltr" } });
   const label = el("button", { class: "source-label", attrs: { type: "button" } },
     icon(local ? "drive" : "host"), el("span", { class: "source-kind", text: local ? "Local" : "SSH" }), name, root);
   label.addEventListener("click", () => controller.hosts.showSheet(source.tree, "disk"));
@@ -125,9 +125,12 @@ function sourceGroup(source: MapSource, active: boolean, controller: Controller,
     header.hidden = !multiple;
     label.title = `Show map · ${title}`;
     label.setAttribute("aria-label", label.title);
-    setText(name, source.name);
-    setText(path, source.root);
     root.hidden = !source.root;
+    if (name.dataset.cut !== source.name || root.dataset.cut !== source.root) {
+      name.dataset.cut = source.name;
+      root.dataset.cut = source.root;
+      cutNames(header, false);
+    }
     group.setAttribute("aria-label", title);
     const available = canSwitchSource(state);
     label.disabled = active ? state.switchingRoot : !available;
@@ -179,6 +182,21 @@ export function mountRail(root: HTMLElement, store: Store<AppState>, controller:
   const tabs = el("div", { class: "rail-tabs" });
   let groups: ReturnType<typeof sourceGroup>[] = [];
   let previousKeys = "";
+  const revealSource = () => {
+    if (groups.length < 2 || !tabs.clientHeight) return;
+    // Keep a keyboard user's destination in view, even on a different source.
+    const focused = tabs.querySelector<HTMLElement>(":focus-visible");
+    const group = focused?.closest<HTMLElement>(".rail-source") ?? focused ?? tabs.querySelector<HTMLElement>(".is-current");
+    if (!group) return;
+    const target = group.offsetHeight <= tabs.clientHeight ? group : focused ?? group.querySelector("[aria-current]");
+    target?.scrollIntoView({ block: "nearest" });
+  };
+  // A connection can gain a review tab after loading. The rail itself can also
+  // shrink or reappear after phone mode. Ordinary status polls must not scroll it.
+  const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+    cutNames(tabs, false);
+    revealSource();
+  });
   const signs = (["sun", "moon"] as const).map((name) => el("span", { class: "theme-sign", attrs: { "data-sign": name } }, icon(name)));
   const theme = el(
     "button",
@@ -207,14 +225,20 @@ export function mountRail(root: HTMLElement, store: Store<AppState>, controller:
       previousKeys = keys;
       groups = sources.map((source) => sourceGroup(source, source.tree === state.tree, controller, mac));
       tabs.replaceChildren(...groups.map((g) => g.group), connect);
+      sizes?.disconnect();
+      if (multiple) {
+        sizes?.observe(tabs);
+        for (const { group } of groups) sizes?.observe(group);
+      }
     }
     connect.hidden = !canOpenHosts(state) || state.hosts.length >= 4;
     connect.disabled = !canSwitchSource(state);
     for (const [i, source] of sources.entries()) groups[i]!.render(state, source, multiple);
-    if (rebuild && multiple) tabs.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
+    if (rebuild) revealSource();
   };
   store.subscribe((state, prev) => {
     if (navigationChanged(state, prev)) render(state);
+    if (changed(state, prev, "sheet", "homeOpen")) revealSource();
     if (state.palette.scheme !== prev.palette.scheme) renderTheme(state);
   });
   render(store.get());
