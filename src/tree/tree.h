@@ -143,6 +143,10 @@ struct Cut {
   std::vector<NodeRef> kept;  // strictly inside node, none inside another
 };
 
+// Keep only distinct, outermost descendants of the cut node, in first occurrence order.
+// Callers resolve paths against the appropriate scan before passing their candidates.
+void normalize_kept(const Tree& tree, NodeRef node, std::vector<NodeRef>& kept);
+
 // The tree without the cuts (none the root, none inside another): a new tree that shares the
 // names. Kept nodes stay whole, and so do the folders on the way to them and the cut node that
 // holds them, with only what is left in their totals. A surviving hard link can gain the

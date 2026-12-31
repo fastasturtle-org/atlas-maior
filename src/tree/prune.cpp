@@ -384,6 +384,26 @@ Pruned without_parts(const Tree& tree, std::span<const Cut> cuts,
                 .split_hard_links = links && links->split};
 }
 
+void normalize_kept(const Tree& tree, NodeRef node, std::vector<NodeRef>& kept) {
+  if (kept.empty()) return;
+  // Index all candidates before walking parents: a kept folder can follow its children.
+  std::unordered_set<std::uint32_t> selected;
+  selected.reserve(kept.size());
+  std::size_t count = 0;
+  for (const NodeRef item : kept) {
+    if (item != node && tree.contains(item) && selected.insert(item.value()).second)
+      kept[count++] = item;
+  }
+  kept.resize(count);
+  std::erase_if(kept, [&](NodeRef item) {
+    for (NodeRef up = tree.parent(item); up != kNoNode; up = tree.parent(up)) {
+      if (up == node) return false;
+      if (selected.contains(up.value())) return true;
+    }
+    return true;  // Outside the cut.
+  });
+}
+
 CutSize removed_by(const Tree& tree, const Cut& cut) {
   const Plan plan(tree, std::span(&cut, 1));
   CutSize size{.hard_links = plan.removes_hard_links()};

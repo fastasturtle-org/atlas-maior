@@ -547,7 +547,7 @@ TEST_CASE("a second tab cannot change marks or exclusions after another edit") {
 }
 
 TEST_CASE("sizes of the set leave out the kept items") {
-  Env env;
+  Env env(Answer::keep);
   Service& service = env.start();
   const tree::Tree& tree = *service.ready()->tree;
   env.add("t");
@@ -568,6 +568,14 @@ TEST_CASE("sizes of the set leave out the kept items") {
   CHECK(view.files == 4);
   CHECK(view.allocated == t.allocated + tree.allocated(env.node("keep/k")));
   CHECK(view.scan_id == env.scan_id());
+
+  env.delete_set();
+  REQUIRE(service.set_delete_progress().state == DeleteState::cancelled);
+  const auto asked = env.confirmation->asked_sets();
+  REQUIRE(asked.size() == 1);
+  CHECK(asked.front().allocated == view.allocated);
+  CHECK(asked.front().files == view.files);
+  CHECK(asked.front().kept == view.kept);
 }
 
 TEST_CASE("protected places, changed places and stale scans are refused") {

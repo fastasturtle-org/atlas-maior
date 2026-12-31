@@ -98,32 +98,6 @@ std::vector<std::string> names_below(std::string_view member, std::string_view k
   return names;
 }
 
-bool at_or_below(const tree::Tree& tree, tree::NodeRef node, tree::NodeRef top) {
-  for (tree::NodeRef up = node; up != tree::kNoNode; up = tree.parent(up)) {
-    if (up == top) return true;
-  }
-  return false;
-}
-
-// The kept items of a member that count: in the tree, strictly inside the member, none at or
-// inside another. Only these leave the sizes and the cuts.
-std::vector<tree::NodeRef> counted_kept(const tree::Tree& tree, tree::NodeRef member,
-                                        const std::vector<removal::KeptPlace>& kept) {
-  std::vector<tree::NodeRef> found;
-  for (const removal::KeptPlace& item : kept) {
-    const auto node = query::resolve(tree, item.path);
-    if (node && *node != member && at_or_below(tree, *node, member)) found.push_back(*node);
-  }
-  std::vector<tree::NodeRef> counted;
-  for (const tree::NodeRef node : found) {
-    const bool covered = std::ranges::any_of(found, [&](tree::NodeRef other) {
-      return other != node && at_or_below(tree, node, other);
-    });
-    if (!covered && !std::ranges::contains(counted, node)) counted.push_back(node);
-  }
-  return counted;
-}
-
 // The kept items that count, checked on disk as the delete checks them; the first that fails
 // also marks the member, as the delete skips it then.
 void check_kept_items(const tree::Tree& tree, api::SetMember& member,
@@ -981,13 +955,13 @@ std::expected<api::SetView, api::DeleteRefusal> Service::delete_set(bool check) 
         shown.changed =
             "A file replaced the marked folder. Check the file on Disk and mark it again.";
     }
-    const std::vector<tree::NodeRef> counted = shown.node != tree::kNoNode
-                                                   ? counted_kept(*tree, shown.node, member.kept)
-                                                   : std::vector<tree::NodeRef>{};
+    std::vector<tree::NodeRef> counted;
+    counted.reserve(member.kept.size());
     for (removal::KeptPlace& kept : member.kept) {
       api::SetKept item{.entry = kept.entry, .path = std::move(kept.path)};
       item.node = node_of(item.path);
       if (shown.node != tree::kNoNode) {
+        counted.push_back(item.node);
         item.unsure = unsure_kept(*tree, shown.node, shown.path, item.path);
       }
       if (item.node != tree::kNoNode) {
@@ -997,6 +971,7 @@ std::expected<api::SetView, api::DeleteRefusal> Service::delete_set(bool check) 
       shown.kept.push_back(std::move(item));
     }
     if (shown.node != tree::kNoNode) {
+      tree::normalize_kept(*tree, shown.node, counted);
       for (const tree::NodeRef node : counted) shown.kept_allocated += tree->allocated(node);
       const tree::CutSize going = tree::removed_by(*tree, {.node = shown.node, .kept = counted});
       if (going.hard_links) view.hard_links = true;
@@ -1200,12 +1175,15 @@ std::expected<std::shared_ptr<SetDeleteJob>, api::DeleteRefusal> Service::prepar
       if (!checked && checked.error().error == removal::CheckError::protected_item)
         return disk_refusal(std::move(checked.error()));
     }
+    std::vector<tree::NodeRef> kept_nodes;
+    kept_nodes.reserve(member.kept.size());
     for (const removal::KeptPlace& kept : member.kept) {
       if (auto unsure = unsure_kept(tree, *node, member.path, kept.path)) {
         job.skip = std::format("{}; nothing of this item was removed", *unsure);
         break;
       }
       const auto found = query::resolve(tree, kept.path);
+      if (found) kept_nodes.push_back(*found);
       // Gone from the tree: an item of that name that came back stays all the same.
       job.keep.add(found ? names_between(tree, *node, *found)
                          : names_below(member.path, kept.path));
@@ -1214,7 +1192,8 @@ std::expected<std::shared_ptr<SetDeleteJob>, api::DeleteRefusal> Service::prepar
       members.push_back(std::move(job));
       continue;
     }
-    job.kept = counted_kept(tree, *node, member.kept);
+    tree::normalize_kept(tree, *node, kept_nodes);
+    job.kept = std::move(kept_nodes);
     const tree::CutSize going = tree::removed_by(tree, {.node = *node, .kept = job.kept});
     job.bytes = going.allocated;
     job.files = going.files;
