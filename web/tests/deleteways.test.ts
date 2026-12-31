@@ -189,8 +189,10 @@ describe("the folder menu", () => {
       state({ deleteSet: { scanId: 1, revision: 1, places: 0, present: 0, allocated: 0, files: 0, kept: 0, members: [], warnings: [] }, ...patch }),
     );
     const calls: string[] = [];
+    const notices: string[] = [];
     const controller = {
       canReveal: false,
+      notify: (text: string) => void notices.push(text),
       selectChainRow: (i: number) => void calls.push(`select ${i}`),
       chooseChainRow: (i: number) => void calls.push(`enter ${i}`),
       deleteChainRow: (i: number) => void calls.push(`delete ${i}`),
@@ -209,7 +211,7 @@ describe("the folder menu", () => {
       const m = store.get().menu as Extract<AppState["menu"], { kind: "chain" }>;
       store.update({ menu: { ...m, rows: rows.map((r) => ({ ...r, deletable: r.deletable ?? true })) } });
     };
-    return { box, store, calls, row, filled };
+    return { box, store, calls, notices, row, filled };
   }
 
   it("marks the selected name like the path line, in red at medium weight without an underline", () => {
@@ -380,6 +382,10 @@ describe("the folder menu", () => {
     const mark = busy.box.querySelector<HTMLButtonElement>(".item-mark")!;
     mark.focus();
     mark.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", bubbles: true }));
+    const remove = busy.box.querySelector<HTMLButtonElement>(".item-delete")!;
+    remove.focus();
+    remove.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", metaKey: true, bubbles: true }));
+    expect(busy.notices).toEqual(["Wait for the delete to finish to mark items.", "Wait for the delete to finish."]);
     expect(busy.calls).toEqual([]);
     expect([...busy.box.querySelectorAll<HTMLElement>(".item-mark, .item-delete")].map((b) => [b.hidden, b.getAttribute("aria-disabled")])).toEqual([
       [false, "true"],

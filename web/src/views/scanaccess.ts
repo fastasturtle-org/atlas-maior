@@ -5,7 +5,7 @@ import { safeText } from "../format/names.ts";
 import { systemMount } from "../model/cross.ts";
 import { hostWaiting } from "../model/hosts.ts";
 import { nativePath, scannerSystem } from "../model/platform.ts";
-import { anyDeleteRuns, hostName, type AppState } from "../state/app-state.ts";
+import { hostName, removalPending, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
@@ -197,7 +197,7 @@ export function mountScanAccess(
     const report = scanAccess(state);
     if (!root.hidden && (!report || state.status?.scanId !== prev?.status?.scanId || report.title !== title.textContent ||
         state.status?.rootPath !== prev?.status?.rootPath || state.tree !== prev?.tree)) dismiss();
-    rescan.disabled = anyDeleteRuns(state);
+    rescan.disabled = removalPending(state);
     button.hidden = !report || !state.status?.ready;
     if (!report || button.hidden) return;
     const summary = report.error ? "" : [

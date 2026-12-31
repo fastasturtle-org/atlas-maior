@@ -2,7 +2,7 @@ import { Kind } from "../api/types.ts";
 import { formatFigure } from "../format/format.ts";
 import { cutHash, nodeName } from "../format/names.ts";
 import { linuxServer, notScannedNote } from "../model/cross.ts";
-import type { AppState } from "../state/app-state.ts";
+import { removalPending, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { placeRowTip, rowTipModel, type RowTipModel } from "./rowtip.ts";
@@ -319,8 +319,7 @@ export function mountTooltip(
       if (phase !== "hidden") step("hide");
       return;
     }
-    if (changed(state, prev, "labels") && phase !== "hidden") render(state);
-    if (state.selection !== prev.selection && phase !== "hidden") render(state);
+    if (phase !== "hidden" && (changed(state, prev, "labels", "selection") || removalPending(state) !== removalPending(prev))) render(state);
     if (state.hover === prev.hover && state.hoverInfo === prev.hoverInfo) return;
     step(tipHover(state, touch) ? "item" : "leave");
   });

@@ -452,6 +452,7 @@ export class SetActions {
         return;
       case "cancelled":
         next("cancelled");
+        if (removalPending(this.store.get())) void this.host.poll();
         return;
       case "failed":
         next("failed");

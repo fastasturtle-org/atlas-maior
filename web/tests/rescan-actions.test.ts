@@ -1,17 +1,21 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mockFetch } from "../mock/fetch.ts";
 import { generateTree } from "../mock/tree.ts";
+import { ApiClient } from "../src/api/client.ts";
 import { BREAKDOWN_WAIT_MS, Controller, DEFAULT_TIMING } from "../src/app/controller.ts";
 import { displayedScan, initialState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountChildList } from "../src/views/childlist.ts";
+import { commandList } from "../src/views/commands.ts";
 import { bindKeys } from "../src/views/keys.ts";
 import { keyRows } from "../src/views/legend.ts";
 import { mountMenu } from "../src/views/menu.ts";
 import { mountPlace } from "../src/views/place.ts";
 import { mountSetList } from "../src/views/setlist.ts";
+import { WAIT_DELETE_TEXT, WAIT_TEXT } from "../src/views/setmodel.ts";
 import { placeSign } from "../src/views/setsign.ts";
-import { makeServer, ROOT } from "./helpers.ts";
+import { makeServer, ROOT, TOKEN } from "./helpers.ts";
 
 const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise<void>((done) => setImmediate(done));
@@ -105,6 +109,105 @@ async function page({ marked = false, select = true, review = false } = {}) {
   };
   return { api, server, clock, store, id, key, button, list, clipboard, untouched, tryOldActions };
 }
+
+describe.each(["item", "set"] as const)("another tab starts deletion (%s)", (kind) => {
+  const secondTab = async (t: Awaited<ReturnType<typeof page>>) => {
+    const api = new ApiClient({ token: TOKEN, fetch: mockFetch(t.server) });
+    const status = await api.status();
+    api.pinScan(status.scanId);
+    if (kind === "item") await api.deleteItem(t.id, 12);
+    else await api.deleteTheSet(status.scanId!, status.set!.revision, 12);
+    await controller.poll();
+    const state = t.store.get();
+    expect(kind === "item" ? state.status?.deleteState : state.status?.setDeleteState).toBe("confirming");
+    expect(state.deletion).toBeNull();
+    expect(state.setDeletion).toBeNull();
+  };
+
+  it("disables and restores existing controls, hints and keys on status alone", async () => {
+    const t = await page({ marked: true });
+    const mark = t.button(".set-toggle");
+    const remove = t.button(".delete-now");
+    const rowMark = t.button(".row .sign-mark");
+    const rowDelete = t.button(".row .sign-delete");
+    const controls = [mark, remove, rowMark, rowDelete];
+    const off = () => controls.map((b) => b.getAttribute("aria-disabled"));
+    const enabled = off();
+    rowDelete.focus();
+    const hint = document.getElementById("sign-hint")!;
+    expect(hint.textContent).toContain("Delete now");
+    await secondTab(t);
+    expect(off()).toEqual(controls.map(() => "true"));
+    expect(document.activeElement).toBe(rowDelete);
+    expect(hint.textContent).toBe(WAIT_DELETE_TEXT);
+    expect(remove.title).toBe(WAIT_DELETE_TEXT);
+    expect(rowMark.dataset.hint).toBe(WAIT_TEXT);
+    for (const b of controls) expect(b.getAttribute("aria-keyshortcuts")).toBeNull();
+    const commands = commandList(t.store.get(), controller, () => {}, t.store);
+    const waiting = commands.filter((c) => c.detail === "after the delete");
+    expect(waiting.map((c) => c.id)).toEqual(
+      expect.arrayContaining(["delete", "set", "undo", "clear-set", "delete-set"]));
+    for (const command of waiting) {
+      expect(command.shortcut).toBeNull();
+      command.run();
+    }
+    const match = placeSign(t.store.get(), oldPath, { controller, id: t.id, name: "Documents", scanId: 1 });
+    expect(match.getAttribute("aria-disabled")).toBe("true");
+    expect(match.title).toBe(WAIT_TEXT);
+    match.click();
+    expect(t.store.get().notice).toBe(WAIT_TEXT);
+    for (const [key, ctrlKey, text] of [["m", false, WAIT_TEXT], ["Backspace", true, WAIT_DELETE_TEXT]] as const) {
+      controller.dropNotice();
+      rowDelete.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }));
+      expect(t.store.get().notice).toBe(text);
+    }
+    for (const [control, text] of [[mark, WAIT_TEXT], [remove, WAIT_DELETE_TEXT], [rowMark, WAIT_TEXT], [rowDelete, WAIT_DELETE_TEXT]] as const) {
+      controller.dropNotice();
+      control.click();
+      expect(t.store.get().notice).toBe(text);
+    }
+    for (const [key, ctrl, text] of [["m", false, WAIT_TEXT], ["Delete", false, WAIT_DELETE_TEXT],
+      ["Backspace", false, WAIT_DELETE_TEXT], ["Backspace", true, WAIT_DELETE_TEXT]] as const) {
+      controller.dropNotice();
+      t.key(key, ctrl);
+      expect(t.store.get().notice).toBe(text);
+    }
+    await settle();
+    t.untouched();
+    expect(t.store.get().selection).toBe(t.id);
+    t.clock.advance(1100);
+    await controller.poll();
+    expect(off()).toEqual(enabled);
+    expect(mark.getAttribute("aria-keyshortcuts")).toBe("M");
+    expect(remove.getAttribute("aria-keyshortcuts")).toBe("Control+Backspace");
+    expect(t.button(".row .sign-delete")).toBe(rowDelete);
+    expect(remove.title).not.toContain("Wait");
+    t.untouched();
+  });
+
+  it("repaints an open folder menu without moving focus or submitting a second request", async () => {
+    const t = await page({ marked: true });
+    await controller.openChainMenu(t.id, 30, 30);
+    await settle();
+    const controls = [".item-mark", ".item-delete", ".chain-row.is-item .sign-mark", ".chain-row.is-item .sign-delete"].map(t.button);
+    const focused = controls[1]!;
+    focused.focus();
+    await secondTab(t);
+    expect(document.activeElement).toBe(focused);
+    for (const b of controls) {
+      expect(b.getAttribute("aria-disabled")).toBe("true");
+      b.click();
+      expect(t.store.get().notice).toBe(b.className.includes("mark") ? WAIT_TEXT : WAIT_DELETE_TEXT);
+    }
+    expect(t.store.get().menu?.kind).toBe("chain");
+    t.untouched();
+    t.clock.advance(1100);
+    await controller.poll();
+    for (const b of controls) expect(b.getAttribute("aria-disabled")).toBe("false");
+    expect(document.activeElement).toBe(focused);
+    t.untouched();
+  });
+});
 
 describe("item actions while a new scan replaces the map", () => {
   it("keeps shares blank until the folder breakdown belongs to the new scan", async () => {

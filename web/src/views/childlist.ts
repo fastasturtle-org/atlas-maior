@@ -8,7 +8,7 @@ import { labelledAncestor, mapIndex } from "../model/mapindex.ts";
 import { visibleMap } from "../model/camera.ts";
 import type { MapLabel } from "../render/labels.ts";
 import { topLevelSlot } from "../model/layout.ts";
-import { displayedScan, type AppState } from "../state/app-state.ts";
+import { displayedScan, removalPending, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { revealRow } from "./listscroll.ts";
@@ -152,7 +152,8 @@ export function mountChildList(
     const id = rowId(event);
     if (id === null) return;
     // A sign acts on its row as in the folder menu; a square without an action is part of the row.
-    const act = signAct(event.target);
+    const act = signAct(event.target, controller);
+    if (act === "waiting") return;
     if (act === "set") void controller.set.toggle(id);
     else if (act === "delete") void controller.deleteListRow(id);
     else if (event.detail <= 1) {
@@ -402,7 +403,7 @@ export function mountChildList(
       if (inList) keepFocus(state, prev, focusedId);
     } else {
       if (state.deleteSet !== prev.deleteSet) repaintSigns(parts.list, state);
-      if (changed(state, prev, "deleteSet", "deletion", "setDeletion", "selectionInfo")) paintSigns(state);
+      if (changed(state, prev, "deleteSet", "selectionInfo") || removalPending(state) !== removalPending(prev)) paintSigns(state);
       if (state.layout !== prev.layout) {
         paintEntities(state);
         cutNames(parts.list, false);

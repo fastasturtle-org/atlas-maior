@@ -1163,9 +1163,15 @@ kbd {
 .delete-now[aria-disabled="true"],
 .item-mark[aria-disabled="true"],
 .item-delete[aria-disabled="true"],
-.sign-act.sign-delete[aria-disabled="true"] {
+.set-sign.is-toggle[aria-disabled="true"],
+.sign-act[data-waiting] {
   opacity: 0.4;
   cursor: default;
+}
+
+.set-toggle[aria-disabled="true"] kbd,
+.menu-item[aria-disabled="true"] .menu-key {
+  visibility: hidden;
 }
 
 .set-toggle[aria-pressed="true"] {
@@ -1270,7 +1276,7 @@ kbd {
   border-color: var(--c-text-3);
 }
 
-.set-sign.is-toggle:hover {
+.set-sign.is-toggle:not([aria-disabled="true"]):hover {
   outline: var(--hairline) solid var(--c-text-2);
   outline-offset: 2px;
 }
