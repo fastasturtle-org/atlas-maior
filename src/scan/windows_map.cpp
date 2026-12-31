@@ -157,13 +157,17 @@ void MapWindow::choose(HomeAction action) {
   if (!prepare(folder, WindowLaunch::picker)) publish(State::open_error);
 }
 
+void MapWindow::update_title() {
+  const auto source = current_->view->remote() ? L"SSH" : display_place(current_->folder.native());
+  ::SetWindowTextW(window_, (L"Atlas Maior — " + source).c_str());
+}
+
 MapWindow::Result MapWindow::commit() {
   if (!pending_->view->loaded() || !pending_->helper.running()) return fail(Result::runtime_error);
   auto previous = std::exchange(current_, std::move(pending_));
   if (previous) retire(std::move(previous));
   current_->view->show();
-  const auto title = L"Atlas Maior — " + display_place(current_->folder.native());
-  ::SetWindowTextW(window_, title.c_str());
+  update_title();
   if (current_->remember) remember_folder(data_, current_->folder.native());
   publish();
   if (::GetForegroundWindow() == window_) focus();
@@ -214,6 +218,8 @@ MapWindow::Result MapWindow::event(UINT message, WPARAM id) {
       break;
     case kViewReady:
       if (!next) {
+        if (!session.view->loaded()) break;
+        update_title();
         publish(busy_ ? State::busy : State::idle);
       } else if (!current_) {
         return commit();

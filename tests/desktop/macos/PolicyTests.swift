@@ -73,6 +73,14 @@ struct PolicyTests {
         else { fail("Malformed valid startup fixture") }
         check(origin.contains(folder), "Blocked an internal folder")
         check(origin.contains(options), "Blocked the page's view options")
+        for suffix in ["/" + fragment, "/#/folder;2", "/?theme=light#;2", "/#/work%23@other"] {
+            guard let url = URL(string: server + suffix) else { fail("Malformed local route") }
+            check(origin.windowTitle(for: url, root: "/local") == "Atlas Maior — /local", "Wrong local title")
+        }
+        for suffix in ["/#@h-0123456789/", "/?colour=age#@h-0123456789/private;2", "/#@invalid"] {
+            guard let url = URL(string: server + suffix) else { fail("Malformed SSH route") }
+            check(origin.windowTitle(for: url, root: "/local") == "Atlas Maior — SSH", "Wrong SSH title")
+        }
 
         // Each helper chooses a free port. It becomes fixed only after ready.
         let otherServer = "http://127.0.0.1:23455/"
@@ -80,6 +88,7 @@ struct PolicyTests {
         else { fail("A second helper could not use another free port") }
         check(other.contains(otherPage), "Second helper could not load its own map")
         check(!origin.contains(otherPage) && !other.contains(folder), "Navigation crossed session ports")
+        check(origin.windowTitle(for: otherPage, root: "/local") == nil, "Untrusted page changed the title")
         places(origin, other)
 
         let denied = ["https://127.0.0.1:23456/", "http://localhost:23456/", "file:///tmp/test",

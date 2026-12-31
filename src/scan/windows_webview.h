@@ -31,7 +31,8 @@ class MapView final : public std::enable_shared_from_this<MapView> {
   void check_ready();
   void check_switch(UINT_PTR candidate);
   [[nodiscard]] std::optional<Check> take_check(UINT_PTR candidate);
-  [[nodiscard]] bool loaded() const { return loaded_; }
+  [[nodiscard]] bool loaded() const { return loaded_.has_value(); }
+  [[nodiscard]] bool remote() const { return loaded_ == PageSource::ssh; }
 
   [[nodiscard]] ICoreWebView2* page() const { return view_.Get(); }
 
@@ -40,14 +41,14 @@ class MapView final : public std::enable_shared_from_this<MapView> {
   bool configure(ICoreWebView2Controller* controller);
   HRESULT navigate(ICoreWebView2NavigationStartingEventArgs* args);
   void choose(HomeAction action, std::string_view path);
-  [[nodiscard]] bool trusted() const;
+  [[nodiscard]] std::optional<PageSource> trusted_source() const;
   void check(const wchar_t* code, UINT message, UINT_PTR candidate);
   void fail();
 
   HWND window_;
   const UINT_PTR id_;
   bool visible_;
-  bool loaded_ = false;
+  std::optional<PageSource> loaded_;
   HomeSnapshot snapshot_;
   std::optional<HomeAction> action_;
   UINT_PTR checked_id_ = 0;

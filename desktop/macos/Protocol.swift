@@ -23,6 +23,12 @@ struct PageOrigin {
         else { return false }
         return (parts.queryItems ?? []).allSatisfy { $0.name == "theme" || $0.name == "colour" }
     }
+
+    func windowTitle(for url: URL, root: String) -> String? {
+        guard contains(url) else { return nil }
+        // Even a malformed host route belongs to the SSH connection sheet.
+        return url.fragment?.hasPrefix("@") == true ? "Atlas Maior — SSH" : "Atlas Maior — \(root)"
+    }
 }
 
 struct PlacesSnapshot: Encodable {

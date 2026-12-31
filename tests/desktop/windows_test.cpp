@@ -67,15 +67,19 @@ TEST_CASE("Windows picker and direct launches omit reader options and keep remov
 
 TEST_CASE("Windows desktop accepts only its own loopback origin and the map document") {
   REQUIRE(startup_origin(kUrl) == kOrigin);
-  CHECK(page_allowed(kOrigin, kUrl));
-  CHECK(page_allowed(kOrigin, "http://127.0.0.1:41234/#@h-1234567890/"));
-  CHECK(page_allowed(kOrigin, "http://127.0.0.1:41234/?colour=age#/work"));
+  CHECK(page_source(kOrigin, kUrl) == PageSource::local);
+  CHECK(page_source(kOrigin, "http://127.0.0.1:41234/#@h-1234567890/") == PageSource::ssh);
+  CHECK(page_source(kOrigin, "http://127.0.0.1:41234/?theme=dark#@h-1234567890/demo;2") ==
+        PageSource::ssh);
+  CHECK(page_source(kOrigin, "http://127.0.0.1:41234/#@invalid") == PageSource::ssh);
+  CHECK(page_source(kOrigin, "http://127.0.0.1:41234/?colour=age#/work") == PageSource::local);
+  CHECK(page_source(kOrigin, "http://127.0.0.1:41234/#/work#@h-1234567890") == PageSource::local);
   for (const auto* url :
        {"file:///C:/Work", "javascript:void(0)", "about:blank", "https://127.0.0.1:41234/",
         "http://127.0.0.1:41235/", "http://127.0.0.1:41234@other/",
         "http://127.0.0.1:41234/api/v1/status", "http://127.0.0.1:41234//other",
         "http://localhost:41234/", "http://127.0.0.1:41234.example/"}) {
-    CHECK_FALSE(page_allowed(kOrigin, url));
+    CHECK_FALSE(page_source(kOrigin, url));
     CHECK_FALSE(startup_origin(url));
   }
   CHECK_FALSE(startup_origin("http://127.0.0.1:0/#token=0123456789abcdef0123456789abcdef"));
@@ -457,6 +461,44 @@ TEST_CASE("Windows Home keeps the current map when starting a replacement throws
   CHECK(map.close());
   check_closed(first);
   check_closed(second);
+}
+
+TEST_CASE("Windows titles follow SSH and local reloads in the same hidden map window") {
+  const test::TempDir h;
+  const test::TempHome home(h.path());
+  test::require_test_home();
+  const auto base = fs::canonical(h.path());
+  const auto first = base / "first";
+  test::write_file(first / "item", 1024);
+  TestHost host;
+  REQUIRE(host.window);
+  REQUIRE_FALSE(::IsWindowVisible(host.window));
+  if (!runtime_available()) SKIP("WebView2 runtime unavailable");
+  MapWindow map(base / "App", test_places, TestPicker::pick);
+  host.map = &map;
+  REQUIRE(map.start(host.window, {first, WindowLaunch::command}));
+  const auto title = [&] {
+    std::wstring text(::GetWindowTextLengthW(host.window) + 1, L'\0');
+    text.resize(::GetWindowTextW(host.window, text.data(), static_cast<int>(text.size())));
+    return text;
+  };
+  const auto local = L"Atlas Maior — " + display_place(first.native());
+  REQUIRE(host.wait([&] { return map.page() && title() == local; }));
+  auto* page = map.page();
+  // The fake address names no open connection. It never asks the broker to open one.
+  REQUIRE(host.evaluate(
+      page, LR"(history.pushState(null, "", "/?theme=dark#@h-0123456789/private;2"); true)"));
+  REQUIRE(SUCCEEDED(page->Reload()));
+  REQUIRE(host.wait([&] { return title() == L"Atlas Maior — SSH"; }));
+  REQUIRE(host.evaluate(page, LR"(document.title = "misleading document title"; true)"));
+  CHECK(title() == L"Atlas Maior — SSH");
+  REQUIRE(host.evaluate(page, LR"(history.pushState(null, "", "/"); true)"));
+  REQUIRE(SUCCEEDED(page->Reload()));
+  REQUIRE(host.wait([&] { return title() == local; }));
+  CHECK(map.page() == page);
+  CHECK_FALSE(::IsWindowVisible(host.window));
+  CHECK(map.close());
+  check_closed(first);
 }
 
 TEST_CASE("Windows opening keeps the first WebView hidden until its page is loaded") {

@@ -151,7 +151,11 @@ final class MapWindow: NSObject, NSWindowDelegate {
 
     fileprivate func loaded(_ session: MapSession) {
         guard !closing else { return }
-        if current === session { publish(); return }
+        if current === session {
+            updateTitle()
+            publish()
+            return
+        }
         guard opening === session else { return }
         guard let previous = current else { install(session); return }
         Task { [weak self] in
@@ -175,12 +179,18 @@ final class MapWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    private func updateTitle() {
+        guard let current, let root = current.root, let url = current.page?.url,
+              let title = current.origin?.windowTitle(for: url, root: root) else { return }
+        window.title = title
+    }
+
     private func install(_ session: MapSession) {
         guard let root = session.root, let web = session.page, session.trusted else { reject(session); return }
         let previous = current
         current = session
         opening = nil
-        window.title = "Atlas Maior — \(root)"
+        updateTitle()
         window.contentView = web
         window.makeFirstResponder(web)
         if session.folder.source == .welcome { welcome.remember(root) }

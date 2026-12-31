@@ -698,6 +698,7 @@ class MapSession:
         self.root = root
         self.origin = None
         self.loaded = False
+        self.remote = False
         self.poll = 0
         self.child = None
         self.view = None
@@ -798,6 +799,11 @@ class MapSession:
             self.loaded = False
             if self is self.owner.current:
                 self.owner.cancel_switch()
+        if event == WebKit2.LoadEvent.COMMITTED:
+            # A cancelled navigation may finish without replacing the document.
+            uri = view.get_uri()
+            if allowed_page(self.origin, uri):
+                self.remote = uri.partition("#")[2].startswith("@")
         if event != WebKit2.LoadEvent.FINISHED:
             return
         if not allowed_page(self.origin, view.get_uri()):
@@ -885,6 +891,7 @@ class MapWindow:
             self.window.set_default_size(1024, 700)
         self.window.connect("destroy", self.destroyed)
         self.window.connect("key-press-event", self.key)
+        self.copy_item = Gtk.MenuItem(label="Copy scanned root")
         self.window.set_titlebar(self.header())
         self.window.add(self.stack)
 
@@ -915,12 +922,11 @@ class MapWindow:
         bar = Gtk.HeaderBar(title=shown(self.root.name) or APP, subtitle=shown(self.root), show_close_button=True)
         bar.set_tooltip_text(shown(self.root))
         actions = Gtk.Menu()
-        for title, action in (
-            ("Open another folder…", self.open_folder),
-            ("Copy scanned root", self.copy_root),
-            ("Close window", self.close),
+        for item, action in (
+            (Gtk.MenuItem(label="Open another folder…"), self.open_folder),
+            (self.copy_item, self.copy_root),
+            (Gtk.MenuItem(label="Close window"), self.close),
         ):
-            item = Gtk.MenuItem(label=title)
             item.connect("activate", action)
             actions.append(item)
         actions.show_all()
@@ -958,6 +964,8 @@ class MapWindow:
         self.current.send('window.dispatchEvent(new Event("maior:resume"))')
 
     def copy_root(self, *args):
+        if self.current.remote or not self.current.trusted():
+            return
         clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         clipboard.set_text(str(self.root), -1)
 
@@ -971,6 +979,15 @@ class MapWindow:
                           + json.dumps(data, separators=(",", ":")) + '}))')
 
     def opened(self):
+        if self.current.trusted():
+            remote = self.current.remote
+            source = "SSH" if remote else shown(self.root)
+            self.window.set_title(f"{APP} — {source}")
+            bar = self.window.get_titlebar()
+            bar.set_title(APP if remote else shown(self.root.name) or APP)
+            bar.set_subtitle(source)
+            bar.set_tooltip_text(source)
+            self.copy_item.set_sensitive(not remote)
         if self.from_welcome:
             self.from_welcome = False
             self.app.history.update(self.root)
@@ -1050,11 +1067,6 @@ class MapWindow:
             self.busy = False
             session.finish_loading()
             self.stack.set_visible_child(self.view)
-            self.window.set_title(f"{APP} — {shown(self.root)}")
-            bar = self.window.get_titlebar()
-            bar.set_title(shown(self.root.name) or APP)
-            bar.set_subtitle(shown(self.root))
-            bar.set_tooltip_text(shown(self.root))
             previous.close()
             self.from_welcome = True
             self.opened()

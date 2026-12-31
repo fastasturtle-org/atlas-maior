@@ -147,13 +147,14 @@ def check_switches(atlas, temp):
     class Page:
         def __init__(self, origin):
             self.origin = origin
+            self.route = "/"
             self.probes = []
             self.events = []
             self.grab_focus = Mock()
             self.destroy = Mock()
 
         def get_uri(self):
-            return self.origin + "/"
+            return self.origin + self.route
 
         def evaluate_javascript(self, script, length, world, uri, cancel, callback, user):
             if callback:
@@ -183,7 +184,7 @@ def check_switches(atlas, temp):
     gtk, glib = Mock(), SimpleNamespace(Error=RuntimeError, SOURCE_REMOVE=False, timeout_add=Mock(return_value=7))
     display = gtk.Window.return_value.get_display.return_value
     display.get_primary_monitor.return_value = display.get_monitor.return_value = None
-    events = SimpleNamespace(STARTED=0, FINISHED=3)
+    events = SimpleNamespace(STARTED=0, COMMITTED=2, FINISHED=3)
     webkit = SimpleNamespace(LoadEvent=events)
     with (patch.object(atlas, "Gtk", gtk, create=True), patch.object(atlas, "GLib", glib, create=True),
           patch.object(atlas, "WebKit2", webkit, create=True), patch.object(atlas, "current_mounts", return_value=[]),
@@ -199,6 +200,27 @@ def check_switches(atlas, temp):
         old.child = Mock()
         old.load_changed(page, events.FINISHED)
         check(page.snapshot()["generation"] == 1 and not app.history.update.called, "CLI root added to history")
+        bar = native.get_titlebar()
+        for route in ["/?theme=dark#@h-0123456789/private;2", "/#@invalid"]:
+            page.route = route
+            for event in (events.STARTED, events.COMMITTED, events.FINISHED):
+                old.load_changed(page, event)
+            native.set_title.assert_called_with("Atlas Maior — SSH")
+            bar.set_title.assert_called_with(atlas.APP)
+            bar.set_subtitle.assert_called_with("SSH")
+            bar.set_tooltip_text.assert_called_with("SSH")
+            window.copy_item.set_sensitive.assert_called_with(False)
+            window.copy_root()
+            gtk.Clipboard.get.assert_not_called()
+        page.route = "/#/local%23@folder"
+        old.load_changed(page, events.STARTED)
+        old.load_changed(page, events.FINISHED)  # No commit: the SSH document stays.
+        native.set_title.assert_called_with("Atlas Maior — SSH")
+        for event in (events.STARTED, events.COMMITTED, events.FINISHED):
+            old.load_changed(page, event)
+        native.set_title.assert_called_with(f"{atlas.APP} — {a}")
+        bar.set_subtitle.assert_called_with(str(a))
+        window.copy_item.set_sensitive.assert_called_with(True)
 
         def link(key):
             return window.current.origin + f"/.maior/places/{window.generation}/" + key
@@ -277,6 +299,9 @@ def check_switches(atlas, temp):
         page.resolve(atlas.SWITCH_SAFE, True)
         check(window.current is pending and window.root == b and window.window is native and app.windows == {window},
               "Windows changed during handover")
+        native.set_title.assert_called_with(f"{atlas.APP} — {b}")
+        old.load_changed(page, events.FINISHED)
+        native.set_title.assert_called_with(f"{atlas.APP} — {b}")
         check(old.closed and page.destroy.called and old.child.stdin.close.called and not pending.closed,
               "Old helper survived or new map was closed")
         app.history.update.assert_called_once_with(b)

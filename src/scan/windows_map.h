@@ -31,6 +31,7 @@ class MapWindow {
   Result on_session(Session& session);
   Result fail(Result problem);
   Result commit();
+  void update_title();
   void choose(HomeAction action);
   void retire(std::unique_ptr<Session> session);
   void collect();

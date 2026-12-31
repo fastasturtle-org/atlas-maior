@@ -188,13 +188,14 @@ bool MapView::configure(ICoreWebView2Controller* controller) {
         if (SUCCEEDED(args->get_IsSuccess(&success)) && success) {
           ComPtr<ICoreWebView2NavigationCompletedEventArgs2> response;
           int status = 0;
+          const auto source = self->trusted_source();
           if (FAILED(args->QueryInterface(IID_PPV_ARGS(&response))) ||
-              FAILED(response->get_HttpStatusCode(&status)) || status != 200 || !self->trusted() ||
+              FAILED(response->get_HttpStatusCode(&status)) || status != 200 || !source ||
               FAILED(self->view_->ExecuteScript(kWatchClicks, nullptr))) {
             self->fail();
             return S_OK;
           }
-          self->loaded_ = true;
+          self->loaded_ = source;
           ::PostMessageW(self->window_, kViewReady, self->id_, 0);
         } else {
           COREWEBVIEW2_WEB_ERROR_STATUS reason{};
@@ -219,18 +220,18 @@ bool MapView::configure(ICoreWebView2Controller* controller) {
   return SUCCEEDED(view_->Navigate(url.c_str()));
 }
 
-bool MapView::trusted() const {
+std::optional<PageSource> MapView::trusted_source() const {
   ComText source;
-  return view_ && SUCCEEDED(view_->get_Source(&source.value)) && source.value &&
-         page_allowed(origin_, to_utf8(source.value));
+  if (!view_ || FAILED(view_->get_Source(&source.value)) || !source.value) return std::nullopt;
+  return page_source(origin_, to_utf8(source.value));
 }
 
 HRESULT MapView::navigate(ICoreWebView2NavigationStartingEventArgs* args) {
   ComText uri;
   if (FAILED(args->get_Uri(&uri.value)) || !uri.value) return args->put_Cancel(TRUE);
   const auto url = to_utf8(uri.value);
-  if (page_allowed(origin_, url)) {
-    loaded_ = false;
+  if (page_source(origin_, url)) {
+    loaded_.reset();
     snapshot_ = {};
     action_.reset();
     checked_.reset();
@@ -238,7 +239,7 @@ HRESULT MapView::navigate(ICoreWebView2NavigationStartingEventArgs* args) {
   }
   const auto cancelled = args->put_Cancel(TRUE);
   BOOL user = FALSE, redirect = TRUE;
-  if (FAILED(cancelled) || !loaded_ || !visible_ || action_ || !trusted() ||
+  if (FAILED(cancelled) || !loaded_ || !visible_ || action_ || !trusted_source() ||
       FAILED(args->get_IsUserInitiated(&user)) || FAILED(args->get_IsRedirected(&redirect)))
     return cancelled;
   if (auto action = snapshot_.action(origin_, url, user != FALSE, redirect != FALSE))
@@ -268,7 +269,7 @@ void MapView::choose(HomeAction action, std::string_view path) {
 std::optional<HomeAction> MapView::take_action() { return std::exchange(action_, std::nullopt); }
 
 void MapView::publish(HomeSnapshot snapshot) {
-  if (!loaded_ || !trusted()) return;
+  if (!loaded_ || !trusted_source()) return;
   action_.reset();
   snapshot_ = std::move(snapshot);
   const auto script = L"window.dispatchEvent(new CustomEvent('maior:places',{detail:" +
@@ -277,12 +278,12 @@ void MapView::publish(HomeSnapshot snapshot) {
 }
 
 void MapView::home() {
-  if (loaded_ && trusted())
+  if (loaded_ && trusted_source())
     view_->ExecuteScript(L"window.dispatchEvent(new Event('maior:home'))", nullptr);
 }
 
 void MapView::resume() {
-  if (loaded_ && trusted())
+  if (loaded_ && trusted_source())
     view_->ExecuteScript(L"window.dispatchEvent(new Event('maior:resume'))", nullptr);
 }
 
@@ -316,7 +317,7 @@ void MapView::check(const wchar_t* code, UINT message, UINT_PTR candidate) {
         }
         return S_OK;
       });
-  if (!loaded_ || !trusted() || FAILED(view_->ExecuteScript(code, callback.Get()))) {
+  if (!loaded_ || !trusted_source() || FAILED(view_->ExecuteScript(code, callback.Get()))) {
     checked_ = message == kMapReady ? Check::waiting : Check::failed;
     ::PostMessageW(window_, message, candidate, 0);
   }
@@ -348,7 +349,7 @@ void MapView::focus() {
 }
 
 void MapView::fail() {
-  loaded_ = false;
+  loaded_.reset();
   action_.reset();
   checked_.reset();
   if (window_) ::PostMessageW(window_, kViewFailed, id_, 0);
@@ -356,7 +357,7 @@ void MapView::fail() {
 
 void MapView::close() {
   window_ = nullptr;
-  loaded_ = false;
+  loaded_.reset();
   if (controller_) controller_->Close();
   view_.Reset();
   controller_.Reset();

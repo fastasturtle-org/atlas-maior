@@ -27,7 +27,8 @@ struct WindowEvent {
 };
 
 [[nodiscard]] std::optional<std::string> startup_origin(std::string_view url);
-[[nodiscard]] bool page_allowed(std::string_view origin, std::string_view url);
+enum class PageSource { local, ssh };
+[[nodiscard]] std::optional<PageSource> page_source(std::string_view origin, std::string_view url);
 [[nodiscard]] std::optional<WindowEvent> startup_event(std::string_view text,
                                                        std::string_view root);
 

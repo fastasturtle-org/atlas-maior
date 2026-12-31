@@ -72,10 +72,14 @@ std::optional<std::string> startup_origin(std::string_view url) {
   return std::string(url.substr(0, slash));
 }
 
-bool page_allowed(std::string_view origin, std::string_view url) {
-  if (origin.empty() || !url.starts_with(origin)) return false;
+std::optional<PageSource> page_source(std::string_view origin, std::string_view url) {
+  if (origin.empty() || !url.starts_with(origin)) return std::nullopt;
   const auto tail = url.substr(origin.size());
-  return tail == "/" || tail.starts_with("/#") || tail.starts_with("/?");
+  if (tail != "/" && !tail.starts_with("/#") && !tail.starts_with("/?")) return std::nullopt;
+  // The fragment can contain a startup token or a private path. Keep only the route kind.
+  const auto hash = tail.find('#');
+  return hash != tail.npos && tail.substr(hash).starts_with("#@") ? PageSource::ssh
+                                                                  : PageSource::local;
 }
 
 std::optional<WindowEvent> startup_event(std::string_view text, std::string_view root) {
