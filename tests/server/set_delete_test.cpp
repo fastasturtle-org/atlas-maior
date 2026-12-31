@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "api/api.h"
 #include "query/node.h"
 #include "query/treemap.h"
 #include "server/service.h"
@@ -21,6 +22,7 @@
 #include "support/counting_memory.h"
 #include "support/delete_fakes.h"
 #include "support/files.h"
+#include "support/json_body.h"
 #include "support/temp_dir.h"
 #include "tree/builder.h"
 #include "util/json_value.h"
@@ -1537,6 +1539,70 @@ TEST_CASE("a remove of several entries is one change") {
       service.remove_from_set(std::array<std::uint64_t, 1>{999999}, service.status().set->revision);
   REQUIRE_FALSE(none);
   CHECK(none.error().error == DeleteError::not_found);
+}
+
+TEST_CASE("one large group unmark and Undo preserve its neighbours, exclusions and entry IDs") {
+  Env env(Answer::keep);
+  std::vector<SavedMember> saved{
+      {.path = env.path("t/a"), .kept = {env.path("t/a/b")}, .kind = removal::MarkKind::folder}};
+  for (int i = 0; i < 1001; ++i) {
+    const std::string name = std::format("batch/file-{}", i);
+    test::write_text(env.root / name, "sample");
+    saved.push_back({.path = env.path(name), .kind = removal::MarkKind::file});
+  }
+  saved.push_back({.path = env.path("gone"), .kind = removal::MarkKind::file});
+  saved.push_back({.path = env.path("t/c"), .kind = removal::MarkKind::file});  // now a folder
+  REQUIRE(save_delete_set(env.set_file, env.root.generic_string(), saved));
+  auto& service = env.start();
+  const api::Api api(service, {.token = "test", .port = 4321}, {});
+  const auto remove = [&](std::uint64_t revision, const std::string& mask) {
+    return api.handle({.method = "POST",
+                       .path = "/api/v1/set/remove",
+                       .params = {{"revision", std::to_string(revision)}, {"selection", mask}},
+                       .host = "127.0.0.1:4321",
+                       .token = "test"});
+  };
+  const auto before = env.view();
+  REQUIRE(before.members.size() == 1004);
+  REQUIRE(before.present == 1002);
+  const auto revision = before.revision;
+  // The excluded child has its own entry number but no position in the mask.
+  const auto digits = "e" + std::string(249, 'f') + "3";
+  const auto group = "1004-" + digits;
+  for (const auto& stale : {remove(revision, "1003-" + digits), remove(revision - 1, group)}) {
+    CHECK(stale.status == 409);
+    CHECK(test::error_code(stale) == "stale_revision");
+  }
+  CHECK(env.view().revision == revision);
+  const auto removed = remove(revision, group);
+  REQUIRE(removed.status == 200);
+  CHECK(test::json(removed).find("removed")->number()->count == 1001);
+  const auto after = env.view();
+  CHECK(after.revision == revision + 1);
+  REQUIRE(after.members.size() == 3);
+  CHECK(after.present == 1);
+  CHECK(after.kept == 1);
+  const auto disk = load_delete_set(env.set_file, env.root.generic_string());
+  REQUIRE(disk);
+  CHECK(disk->members == std::vector<SavedMember>{saved.front(), saved[1002], saved[1003]});
+  CHECK(remove(revision, group).status == 409);
+  REQUIRE(service.undo_set(after.revision));
+  CHECK(load_delete_set(env.set_file, env.root.generic_string())->members == saved);
+  const auto restored = env.view();
+  REQUIRE(restored.members.size() == before.members.size());
+  for (std::size_t i = 0; i < restored.members.size(); ++i) {
+    REQUIRE(restored.members[i].path == before.members[i].path);
+    REQUIRE(restored.members[i].entry == before.members[i].entry);
+  }
+  CHECK(nothing_to_undo(service));
+  // Both absent and paused members can still be explicitly unmarked.
+  const auto inactive = remove(restored.revision, "1004-" + std::string(250, '0') + "c");
+  REQUIRE(inactive.status == 200);
+  CHECK(test::json(inactive).find("removed")->number()->count == 2);
+  CHECK(env.view().members.size() == 1002);
+  CHECK(env.view().kept == 1);
+  CHECK(env.confirmation->asked_sets().empty());
+  CHECK(test::read_text(env.root / "batch/file-1000") == "sample");
 }
 
 TEST_CASE("a place that is gone comes back as gone") {

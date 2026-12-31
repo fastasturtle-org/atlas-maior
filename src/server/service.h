@@ -108,7 +108,7 @@ class Service final : public api::Backend {
   [[nodiscard]] std::expected<api::SetEditDone, api::DeleteRefusal> keep_in_set(
       std::uint64_t scan_id, tree::NodeRef node, std::uint64_t expected) override;
   [[nodiscard]] std::expected<api::SetRemoveDone, api::DeleteRefusal> remove_from_set(
-      std::span<const std::uint64_t> entries, std::uint64_t expected) override;
+      const removal::SetSelection& selection, std::uint64_t expected) override;
   [[nodiscard]] std::expected<std::uint64_t, api::DeleteRefusal> unkeep_in_set(
       std::uint64_t entry, std::uint64_t expected) override;
   [[nodiscard]] std::expected<std::uint64_t, api::DeleteRefusal> clear_set(

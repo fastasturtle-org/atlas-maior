@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "removal/set_selection.h"
 #include "util/drive_review.h"
 
 namespace maior::removal {
@@ -43,8 +44,6 @@ struct SetEdit {
   std::size_t absorbed = 0;  // entries that the new one took the place of
 };
 
-inline constexpr std::size_t kMaxSetEntries = 10000;
-
 // Is path strictly inside folder? Both absolute, without a trailing '/'.
 [[nodiscard]] bool is_inside(std::string_view path, std::string_view folder);
 
@@ -62,6 +61,8 @@ class DeleteSet {
   // nullopt: the place is not strictly inside a member.
   std::optional<SetEdit> keep(std::string path);
   bool remove(std::uint64_t entry);
+  // nullopt when a positional selection names a different number of members.
+  std::optional<std::size_t> remove_selected(const SetSelection& selection);
   bool unkeep(std::uint64_t entry);
   void clear() { members_.clear(); }
   // Puts back members of an earlier state of this set, with their entry numbers.

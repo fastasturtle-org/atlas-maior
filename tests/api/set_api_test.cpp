@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <format>
@@ -66,8 +67,17 @@ class SetBackend final : public Backend {
     return SetEditDone{.result = SetResult::inside, .revision = 7};
   }
   std::expected<SetRemoveDone, DeleteRefusal> remove_from_set(
-      std::span<const std::uint64_t> entries, std::uint64_t revision) override {
+      const removal::SetSelection& selection, std::uint64_t revision) override {
     CHECK(revision == 5);
+    if (const auto* mask = std::get_if<removal::MemberMask>(&selection)) {
+      calls.emplace_back("selection");
+      if (refusal) return std::unexpected(*refusal);
+      selected = mask->selected;
+      return SetRemoveDone{
+          .removed = static_cast<std::uint64_t>(std::count(selected.begin(), selected.end(), true)),
+          .revision = 8};
+    }
+    const auto entries = std::get<removal::EntryNumbers>(selection);
     std::string call = "remove";
     for (const std::uint64_t entry : entries) call += std::format(" {}", entry);
     calls.push_back(std::move(call));
@@ -103,6 +113,7 @@ class SetBackend final : public Backend {
 
   Status current{.state = ScanState::ready, .root_path = "/r", .delete_enabled = true};
   SetView view;
+  std::vector<bool> selected;
   SetDeleteProgress progress;
   std::optional<DeleteRefusal> refusal;
   mutable std::vector<std::string> calls;
@@ -307,6 +318,66 @@ TEST_CASE("set/remove takes 1 to 1000 entries as one call") {
           400);
   }
   CHECK(env.backend.calls.empty());
+}
+
+TEST_CASE("set/remove accepts exactly one revision and one selection or entry") {
+  Env env;
+  const std::string path = "/api/v1/set/remove";
+  for (const auto& params : std::vector<std::vector<std::pair<std::string, std::string>>>{
+           {{"revision", "5"}},
+           {{"selection", "1-1"}},
+           {{"entry", "2"}},
+           {{"entry", "2"}, {"selection", "1-1"}},
+           {{"revision", "5"}, {"selection", "1-1"}, {"entry", "1"}},
+           {{"revision", "5"}, {"selection", "1-1"}, {"selection", "1-1"}},
+           {{"revision", "5"}, {"selection", "2-1"}, {"selection", "2-2"}},
+           {{"revision", "5"}, {"entry", "1"}, {"entry", "2"}},
+           {{"revision", "5"}, {"revision", "5"}, {"selection", "1-1"}},
+           {{"revision", "5"}, {"revision", "6"}, {"selection", "1-1"}},
+           {{"revision", "5"}, {"revision", "6"}, {"entry", "1"}},
+           {{"revision", "5"}, {"selection", "1-1"}, {"other", "1"}},
+           {{"revision", "5"}, {"entry", "1"}, {"other", "1"}},
+           {{"revision", ""}, {"selection", "1-1"}}}) {
+    const auto response = env.call("POST", path, params);
+    CHECK(response.status == 400);
+    CHECK(code(response) == "bad_parameter");
+  }
+  const std::string too_many = "10001-" + std::string(2500, 'f') + "1";
+  const std::vector<std::string> invalid{
+      "",     "-",    "-1",  "1-",    "1",    "0-0",  "0-1",  "01-1",   "+1-1",
+      "1-0",  "1-2",  "1-f", "2-4",   "3-8",  "4-01", "4-F",  "4-g",    "4- ",
+      " 4-f", "4--f", "5-9", "5-900", "5-00", "5-92", "8-0F", too_many, "18446744073709551616-1"};
+  for (const auto& bad : invalid) {
+    INFO(bad);
+    const auto response = env.call("POST", path, {{"revision", "5"}, {"selection", bad}});
+    CHECK(response.status == 400);
+    CHECK(code(response) == "bad_parameter");
+  }
+  CHECK(env.backend.calls.empty());
+}
+
+TEST_CASE("set/remove decodes low bits first in one review-only request") {
+  Env env;
+  env.backend.current.delete_enabled = false;
+  env.backend.current.review_enabled = true;
+  const auto remove = [&](std::string value) {
+    return env.call("POST", "/api/v1/set/remove", {{"selection", value}, {"revision", "5"}});
+  };
+  CHECK(remove("5-91").body == R"({"removed":3,"revision":8})");
+  CHECK(env.backend.selected == std::vector<bool>{true, false, false, true, true});
+  CHECK(remove("1-1").body == R"({"removed":1,"revision":8})");
+  CHECK(remove("1000-" + std::string(250, 'f')).body == R"({"removed":1000,"revision":8})");
+  CHECK(remove("1001-" + std::string(250, 'f') + "1").body == R"({"removed":1001,"revision":8})");
+  CHECK(remove("10000-" + std::string(2500, 'f')).body == R"({"removed":10000,"revision":8})");
+  CHECK(env.backend.selected.size() == 10000);
+  CHECK(env.backend.calls == std::vector<std::string>(5, "selection"));
+  env.backend.refusal = DeleteRefusal{.error = DeleteError::stale_revision, .message = "changed"};
+  const auto stale = remove("4-f");
+  CHECK(stale.status == 409);
+  CHECK(code(stale) == "stale_revision");
+  env.backend.current.review_enabled = false;
+  CHECK(remove("4-f").status == 403);
+  CHECK(env.backend.calls.size() == 6);
 }
 
 TEST_CASE("set/undo takes the revision and nothing else") {

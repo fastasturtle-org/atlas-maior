@@ -1051,16 +1051,16 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::keep_in_set(std::ui
 }
 
 std::expected<api::SetRemoveDone, api::DeleteRefusal> Service::remove_from_set(
-    std::span<const std::uint64_t> entries, std::uint64_t expected) {
+    const removal::SetSelection& selection, std::uint64_t expected) {
   SetStore::Access access = set_.lock();
   if (auto idle = refuse_while_deleting(); !idle) return std::unexpected(idle.error());
   if (auto error = access.check(expected)) return std::unexpected(*error);
-  std::uint64_t removed = 0;
-  for (const std::uint64_t entry : entries) removed += access.set().remove(entry) ? 1 : 0;
-  if (removed == 0) return refuse(DeleteError::not_found, "no such marked item");
+  const auto removed = access.set().remove_selected(selection);
+  if (!removed) return refuse(DeleteError::stale_revision, "the marked items changed; reload them");
+  if (*removed == 0) return refuse(DeleteError::not_found, "no such marked item");
   const auto revision = access.commit();
   if (!revision) return std::unexpected(revision.error());
-  return api::SetRemoveDone{.removed = removed, .revision = *revision};
+  return api::SetRemoveDone{.removed = *removed, .revision = *revision};
 }
 
 std::expected<std::uint64_t, api::DeleteRefusal> Service::unkeep_in_set(std::uint64_t entry,

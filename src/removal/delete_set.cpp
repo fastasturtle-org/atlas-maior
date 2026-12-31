@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <unordered_set>
 
 #include "util/path_root.h"
 
@@ -71,6 +72,25 @@ std::optional<SetEdit> DeleteSet::keep(std::string path) {
 
 bool DeleteSet::remove(std::uint64_t entry) {
   return std::erase_if(members_, [&](const SetMember& m) { return m.entry == entry; }) > 0;
+}
+
+std::optional<std::size_t> DeleteSet::remove_selected(const SetSelection& selection) {
+  std::unordered_set<std::uint64_t> chosen;
+  if (const auto* entries = std::get_if<EntryNumbers>(&selection)) {
+    if (entries->size() == 1) return remove(entries->front()) ? 1 : 0;
+    chosen.insert(entries->begin(), entries->end());
+  } else {
+    const auto& mask = std::get<MemberMask>(selection).selected;
+    if (mask.size() != members_.size()) return std::nullopt;
+    std::vector<std::uint64_t> order;
+    order.reserve(members_.size());
+    for (const auto& member : members_) order.push_back(member.entry);
+    std::ranges::sort(order);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      if (mask[i]) chosen.insert(order[i]);
+    }
+  }
+  return std::erase_if(members_, [&](const SetMember& m) { return chosen.contains(m.entry); });
 }
 
 bool DeleteSet::unkeep(std::uint64_t entry) {

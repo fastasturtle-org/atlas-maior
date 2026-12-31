@@ -123,7 +123,8 @@ class GoldenBackend final : public Backend {
     return std::unexpected(DeleteRefusal{.error = DeleteError::stale_scan, .scan_id = 7});
   }
   [[nodiscard]] std::expected<SetRemoveDone, DeleteRefusal> remove_from_set(
-      std::span<const std::uint64_t> entries, std::uint64_t) override {
+      const removal::SetSelection& selection, std::uint64_t) override {
+    const auto entries = std::get<removal::EntryNumbers>(selection);
     return SetRemoveDone{.removed = entries.size(), .revision = 9};
   }
   [[nodiscard]] std::expected<std::uint64_t, DeleteRefusal> undo_set(std::uint64_t) override {

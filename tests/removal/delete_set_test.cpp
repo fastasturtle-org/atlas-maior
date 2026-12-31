@@ -140,6 +140,24 @@ TEST_CASE("entries are removed by number, with their kept items") {
   CHECK(set.empty());
 }
 
+TEST_CASE("a member mask follows entry numbers, including gaps and restored order") {
+  DeleteSet set;
+  set.restore({{.entry = 65, .path = "/r/f"},
+               {.entry = 12, .path = "/r/b", .kept = {{.entry = 13, .path = "/r/b/keep"}}},
+               {.entry = 50, .path = "/r/e"},
+               {.entry = 2, .path = "/r/a"},
+               {.entry = 41, .path = "/r/c"}});
+  CHECK_FALSE(set.remove_selected(MemberMask{{true, true, true, true}}));
+  CHECK(set.members().size() == 5);
+  CHECK(set.remove_selected(MemberMask{{true, false, false, true, true}}) == 3);
+  CHECK(paths(set) == std::vector<std::string>{"/r/b", "/r/c"});
+  CHECK(kept(set, "/r/b") == std::vector<std::string>{"/r/b/keep"});
+  const std::vector<std::uint64_t> entries{41, 13, 41};
+  CHECK(set.remove_selected(entries) == 1);
+  CHECK(paths(set) == std::vector<std::string>{"/r/b"});
+  CHECK(kept(set, "/r/b") == std::vector<std::string>{"/r/b/keep"});
+}
+
 TEST_CASE("entry numbers are not used twice") {
   DeleteSet set;
   REQUIRE(set.add("/a").change == SetChange::added);
