@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Kind, type LiveCell, type LiveSizes } from "../src/api/types.ts";
+import { Kind, type LiveCell, type LiveFolderMap, type LiveSizes } from "../src/api/types.ts";
 import { layoutTreemap } from "../mock/layout.ts";
 import { FogModel, guessWeight, INK_FLOOR, INK_MAX, type FogOptions } from "../src/model/fog.ts";
 import { FogBackground } from "../src/render/fogbg.ts";
@@ -215,7 +215,7 @@ describe("fog of the live map", () => {
   });
 
   it("keeps the hierarchy of each inner map in a private id space and assigns Place inks to adjacent siblings", () => {
-    const detail = {
+    const detail: LiveFolderMap = {
       id: 1,
       w: 100,
       h: 50,

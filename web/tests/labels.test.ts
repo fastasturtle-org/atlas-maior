@@ -4,8 +4,8 @@ import { makeScenarioServer } from "../mock/scenarios.ts";
 import { generateTree } from "../mock/tree.ts";
 import { regions as regionsOfMap } from "../src/model/regions.ts";
 import { mapIndex } from "../src/model/mapindex.ts";
-import { Kind } from "../src/api/types.ts";
-import { buildLayout, type LayoutInput, type TreemapLayout, type WireRect } from "../src/model/layout.ts";
+import { Kind, type WireRect } from "../src/api/types.ts";
+import { buildLayout, type LayoutInput, type TreemapLayout } from "../src/model/layout.ts";
 import {
   folderCaption,
   LABEL_MIN_H,

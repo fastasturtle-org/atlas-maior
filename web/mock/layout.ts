@@ -1,5 +1,4 @@
-import { Kind, type Metric } from "../src/api/types.ts";
-import type { WireRect } from "../src/model/layout.ts";
+import { Kind, type Metric, type WireRect } from "../src/api/types.ts";
 import type { MockNode } from "./tree.ts";
 
 interface Box {

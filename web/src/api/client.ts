@@ -1,5 +1,5 @@
 import { span } from "../app/spans.ts";
-import { buildLayout, type TreemapLayout, type WireRect } from "../model/layout.ts";
+import { buildLayout, type TreemapLayout } from "../model/layout.ts";
 import { ApiError, isForbidden, MapReplacedError, NotReadyError, StaleScanError } from "./errors.ts";
 import {
   toNodeRules,
@@ -35,6 +35,7 @@ import type {
   RulesStamp,
   ScanStatus,
   TreemapRequest,
+  WireRect,
   WireRemovalProgress,
 } from "./types.ts";
 import { readErrorSample, removalProgress } from "./types.ts";

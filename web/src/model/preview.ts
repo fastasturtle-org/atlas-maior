@@ -1,6 +1,6 @@
-import { Kind, type LiveFolderMap } from "../api/types.ts";
+import { Kind, type LiveFolderMap, type WireRect } from "../api/types.ts";
 import type { FogCell } from "./fog.ts";
-import { buildLayout, type TreemapLayout, type WireRect } from "./layout.ts";
+import { buildLayout, type TreemapLayout } from "./layout.ts";
 
 export interface Preview {
   layout: TreemapLayout;
@@ -25,16 +25,16 @@ export function previewOf(
     if (!cell.leaf || !cell.read) continue;
     const detail = details.get(cell.id);
     if (!detail?.rects.length || detail.w <= 0 || detail.h <= 0) continue;
-    const parents = new Map([[detail.rects[0]![0]!, i + 1]]);
+    const parents = new Map([[detail.rects[0]![0], i + 1]]);
     const { x, y, w, h } = cell.rect;
     for (let k = 1; k < detail.rects.length; k++) {
-      const r = detail.rects[k]!;
-      const parent = parents.get(r[1]!);
+      const [id, parentId, , kind, group, left, top, width, height] = detail.rects[k]!;
+      const parent = parents.get(parentId);
       if (parent === undefined) continue;
       const slot = rects.length;
-      if (r[3] === Kind.Dir) parents.set(r[0]!, slot);
-      rects.push([slot, parent, rects[parent]![2] + 1, r[3]!, r[4]!,
-        x + r[5]! * w / detail.w, y + r[6]! * h / detail.h, r[7]! * w / detail.w, r[8]! * h / detail.h]);
+      if (kind === Kind.Dir) parents.set(id, slot);
+      rects.push([slot, parent, rects[parent]![2] + 1, kind, group,
+        x + left * w / detail.w, y + top * h / detail.h, width * w / detail.w, height * h / detail.h]);
       ink.push(cell.ink);
     }
   }

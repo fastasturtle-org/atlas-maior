@@ -3,7 +3,8 @@ import { MockServer, type MockServerOptions } from "../mock/server.ts";
 import { generateTree, type TreeOptions } from "../mock/tree.ts";
 import { ApiClient } from "../src/api/client.ts";
 import type { PlaceRule } from "../src/api/rules.ts";
-import { buildLayout, type TreemapLayout, type WireRect } from "../src/model/layout.ts";
+import type { WireRect } from "../src/api/types.ts";
+import { buildLayout, type TreemapLayout } from "../src/model/layout.ts";
 
 export const TOKEN = "t0k3n";
 export const ROOT = "/Users/test";
@@ -47,17 +48,15 @@ export function makeServer(
  * an "other" block in dir 1. `ages` gives the age class of each slot.
  */
 export function sampleLayout(ages?: readonly number[]): TreemapLayout {
-  const plain: WireRect[] = [
+  const plain = [
     [0, -1, 0, 1, -1, 0, 0, 200, 100],
     [1, 0, 1, 1, -1, 2, 16, 120, 82],
     [2, 0, 1, 0, 5, 122, 16, 76, 82],
     [3, 1, 2, 0, 1, 4, 32, 60, 64],
     [4, 1, 2, 0, 4, 64, 32, 40, 64],
     [-1, 1, 2, 2, -1, 104, 32, 16, 64],
-  ];
-  const rects: WireRect[] = ages
-    ? plain.map((r, i) => [...r, ages[i]!] as unknown as WireRect)
-    : plain;
+  ] satisfies WireRect[];
+  const rects: WireRect[] = ages ? plain.map((r, i) => [...r, ages[i]!]) : plain;
   return buildLayout({
     scanId: 1,
     rootId: 0,

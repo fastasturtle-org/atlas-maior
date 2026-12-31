@@ -338,12 +338,20 @@ export interface LiveCell {
   name?: string;
 }
 
+type RectWithoutAge = readonly [
+  id: number, parentId: number, depth: number, kind: number, group: number,
+  x: number, y: number, width: number, height: number,
+];
+
+/** `treemap`, `shape` and `scan/folder` share this tuple. Older maps omit the age class. */
+export type WireRect = RectWithoutAge | readonly [...RectWithoutAge, age: number];
+
 /** The inner map of a folder that the walk has read all of: rects as `treemap`, in a w x h box. */
 export interface LiveFolderMap {
   id: number;
   w: number;
   h: number;
-  rects: readonly (readonly number[])[];
+  rects: readonly WireRect[];
 }
 
 /** One answer of `scan/map`: the cells of the scan, at any depth; the page lays them out. */

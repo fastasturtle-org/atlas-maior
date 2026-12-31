@@ -295,7 +295,7 @@ describe("Controller navigation", () => {
     controllers.push(t.controller);
     const layout = t.store.get().layout!;
     const fileInSubdir = [...Array(layout.count).keys()].find(
-      (s) => layout.kind[s] === Kind.File && layout.depth[s] === 2,
+      (s) => layout.kind[s] === Kind.File && layout.parent[s]! > 0,
     )!;
     const parentId = layout.id[layout.parent[fileInSubdir]!]!;
     await t.controller.enterSlot(fileInSubdir);
@@ -306,8 +306,9 @@ describe("Controller navigation", () => {
     const t = await ready();
     controllers.push(t.controller);
     const layout = t.store.get().layout!;
-    const topFile = [...Array(layout.count).keys()].find((s) => layout.kind[s] === Kind.File && layout.depth[s] === 1);
-    if (topFile !== undefined) await t.controller.enterSlot(topFile);
+    const topFile = [...Array(layout.count).keys()].find((s) => layout.kind[s] === Kind.File && layout.parent[s] === 0);
+    expect(topFile).toBeDefined();
+    await t.controller.enterSlot(topFile!);
     await t.controller.enterSlot(0);
     expect(t.store.get().current?.id).toBe(0);
     expect(t.pushes).toEqual([]);

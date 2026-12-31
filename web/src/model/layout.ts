@@ -1,12 +1,6 @@
 import type { EntityRef, PlaceRule } from "../api/rules.ts";
-import { Kind, type RulesStamp } from "../api/types.ts";
+import { Kind, type RulesStamp, type WireRect } from "../api/types.ts";
 import { safeText } from "../format/names.ts";
-
-/** One wire rect: [id, parent_id, depth, kind, group, x, y, w, h, age]; an older server sends no age. */
-export type WireRect =
-  | readonly [number, number, number, number, number, number, number, number, number]
-  | readonly [number, number, number, number, number, number, number, number, number, number]
-  | readonly [number, number, number, number, number, number, number, number, number, number, number];
 
 /**
  * A treemap as flat typed arrays, one slot per rect, in paint order.
@@ -24,8 +18,6 @@ export interface TreemapLayout {
   readonly id: Int32Array;
   /** Slot of the parent rect, -1 for the root. */
   readonly parent: Int32Array;
-  /** Tree depth below the shown directory; a collapsed chain counts all its members. */
-  readonly depth: Uint16Array;
   /** Nesting level on the map: 0 for the root, 1 for its child rects, and so on. */
   readonly level: Uint8Array;
   readonly kind: Uint8Array;
@@ -84,7 +76,6 @@ export function buildLayout(input: LayoutInput): TreemapLayout {
   const n = input.rects.length;
   const id = new Int32Array(n);
   const parent = new Int32Array(n);
-  const depth = new Uint16Array(n);
   const level = new Uint8Array(n);
   const kind = new Uint8Array(n);
   const group = new Int16Array(n);
@@ -100,7 +91,6 @@ export function buildLayout(input: LayoutInput): TreemapLayout {
   for (let i = 0; i < n; i++) {
     const r = input.rects[i]!;
     id[i] = r[0];
-    depth[i] = r[2];
     kind[i] = r[3];
     group[i] = r[4];
     age[i] = r[9] ?? -1;
@@ -150,7 +140,6 @@ export function buildLayout(input: LayoutInput): TreemapLayout {
     count: n,
     id,
     parent,
-    depth,
     level,
     kind,
     group,

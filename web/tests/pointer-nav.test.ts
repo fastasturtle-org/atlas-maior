@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Kind, type NodeInfo } from "../src/api/types.ts";
+import { Kind, type NodeInfo, type WireRect } from "../src/api/types.ts";
 import { formatFigure } from "../src/format/format.ts";
 import { Controller, DEFAULT_TIMING, type HashHistory } from "../src/app/controller.ts";
 import { chainItem, chainRows, deeperTarget, descentTo, placeMenu, sameMap, upTarget, type ChainRow } from "../src/model/chain.ts";
-import { buildLayout, type WireRect } from "../src/model/layout.ts";
+import { buildLayout } from "../src/model/layout.ts";
 import { initialState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { chainBarShare, chainRowText } from "../src/views/chainmenu.ts";

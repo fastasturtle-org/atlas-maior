@@ -1,5 +1,5 @@
 import { Kind, type Metric, type ReadError, type ScanSystem } from "../src/api/types.ts";
-import { layoutTreemap } from "./layout.ts";
+import { layoutTreemap, type MockTreemap } from "./layout.ts";
 import { LiveScan, olderTree } from "./livescan.ts";
 import { cutsOf, filesOf, MockSet } from "./deleteset.ts";
 import type { MockHosts } from "./hosts.ts";
@@ -452,8 +452,8 @@ export class MockServer {
   }
 
   /** Members at or inside the node of a map of the set without a rect of their own or a place in a chain. */
-  private hiddenMembers(tree: MockTree, node: MockNode, map: { rects: readonly (readonly number[])[]; chains: Record<string, number[]> }) {
-    const shown = new Set<number>([...map.rects.map((r) => r[0]!), ...Object.values(map.chains).flat()]);
+  private hiddenMembers(tree: MockTree, node: MockNode, map: MockTreemap) {
+    const shown = new Set<number>([...map.rects.map((r) => r[0]), ...Object.values(map.chains).flat()]);
     let hidden = 0;
     let hiddenAllocated = 0;
     for (const m of this.set.members) {
