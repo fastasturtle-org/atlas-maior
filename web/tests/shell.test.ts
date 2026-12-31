@@ -46,9 +46,10 @@ function mountRig(width: number, storage = makeStorage()): Rig {
       <main id="body">
         <section id="map"></section>
         <div id="edge" role="separator" tabindex="0"></div>
-        <aside id="panel"><div id="grabber"></div><div id="head"></div>
+        <aside id="panel"><div id="grabber" tabindex="0"></div><div id="head"></div>
           <button id="close" type="button">x</button>
-          <ol id="list" role="listbox" tabindex="0"></ol></aside>
+          <section class="set-sheet"><button type="button" id="delete">Delete</button></section>
+          <div class="panel-body"><ol id="list" role="listbox" tabindex="0"></ol></div></aside>
       </main>
     </div>`;
   const q = (id: string) => document.getElementById(id)!;
@@ -125,6 +126,32 @@ describe("edgeKeyWidth", () => {
   it("stays inside the limits and ignores other keys", () => {
     expect(edgeKeyWidth("PageUp", LIMITS.max - 4, LIMITS)).toBe(LIMITS.max);
     expect(edgeKeyWidth("a", 300, LIMITS)).toBeNull();
+  });
+});
+
+describe("bottom sheet focus", () => {
+  it.each(["list", "delete"])("moves focus away from %s at peek and restores access on expansion", (id) => {
+    const rig = mountRig(640);
+    const button = document.getElementById(id)!;
+    const grabber = document.getElementById("grabber")!;
+    expect(button.closest("[inert]")).not.toBeNull();
+    expect(grabber.closest("[inert]")).toBeNull();
+    rig.store.update({ panelOpen: true });
+    expect(button.closest("[inert]")).toBeNull();
+    button.focus();
+    rig.store.update({ panelOpen: false });
+    expect(document.activeElement).toBe(grabber);
+    expect(button.closest("[inert]")).not.toBeNull();
+    rig.store.update({ shell: "dock", panelOpen: true });
+    expect(button.closest("[inert]")).toBeNull();
+  });
+
+  it("does not steal focus from outside the panel", () => {
+    const rig = mountRig(640);
+    rig.store.update({ panelOpen: true });
+    rig.opener.focus();
+    rig.store.update({ panelOpen: false });
+    expect(document.activeElement).toBe(rig.opener);
   });
 });
 

@@ -97,6 +97,7 @@ type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
  */
 export function mountShell(parts: ShellElements, store: Store<AppState>, controller: Controller, storage: Storage): void {
   const { app, body, panel, edge, grabber, sheetHead } = parts;
+  const contents = panel.querySelectorAll<HTMLElement>(".panel-body, .set-sheet");
   let limits = panelWidthLimits(window.innerWidth);
   let width = clampWidth(Number(storage.getItem(WIDTH_KEY)) || limits.initial, limits);
   let stop: SheetStop = "peek";
@@ -111,6 +112,16 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
     edge.setAttribute("aria-valuenow", String(width));
   };
   const peekHeight = () => Math.ceil(sheetHead.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) || 96;
+  const syncPanelFocus = (layout: ShellLayout, open: boolean) => {
+    // At peek the tabs and grabber still work, but neither list may keep focus
+    // or receive a key below the window. Move focus before hiding its owner.
+    const collapsed = layout === "sheet" && !open;
+    panel.toggleAttribute("inert", layout !== "sheet" && !open);
+    for (const section of contents) {
+      if (collapsed && section.contains(document.activeElement)) grabber.focus({ preventScroll: true });
+      section.toggleAttribute("inert", collapsed);
+    }
+  };
   const applySheet = () => {
     if (store.get().shell !== "sheet") return;
     const peek = peekHeight();
@@ -139,13 +150,13 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
     if (state.shell === prev.shell && state.panelOpen === prev.panelOpen) return;
     app.dataset.layout = state.shell;
     app.dataset.panel = state.panelOpen ? "open" : "closed";
+    syncPanelFocus(state.shell, state.panelOpen);
     if (state.shell === "dock" && state.shell === prev.shell) storage.setItem(OPEN_KEY, state.panelOpen ? "1" : "0");
     if (state.shell === "sheet") {
       if (state.panelOpen && stop === "peek") stop = "half";
       if (!state.panelOpen) stop = "peek";
       applySheet();
     }
-    panel.toggleAttribute("inert", state.shell !== "sheet" && !state.panelOpen);
     if (state.shell === "drawer" && prev.shell === "drawer") moveDrawerFocus(state.panelOpen);
   });
 
@@ -238,6 +249,8 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
   grabber.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
+    event.stopPropagation(); // Enter expands the sheet without opening the selection on the map.
+    if (event.repeat) return;
     stop = stop === "peek" ? "half" : stop === "half" ? "full" : "peek";
     if (store.get().panelOpen !== (stop !== "peek")) controller.setPanelOpen(stop !== "peek");
     applySheet();
@@ -268,7 +281,7 @@ export function mountShell(parts: ShellElements, store: Store<AppState>, control
   app.dataset.layout = first;
   app.dataset.sheet = store.get().sheet;
   app.dataset.panel = store.get().panelOpen ? "open" : "closed";
-  panel.toggleAttribute("inert", first !== "sheet" && !store.get().panelOpen);
+  syncPanelFocus(first, store.get().panelOpen);
   applySheet();
   // The phone header's switch, volume and scan line mount later in this
   // task. Include them in the first measurement before painting the map.
