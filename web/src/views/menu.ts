@@ -59,7 +59,7 @@ export function moreItems(context: MoreContext, controller: Controller): MenuIte
       (move): MenuItem => ({
         label: safeText(move.label),
         disabled: move.disabled,
-        detail: move.disabled ? move.detail : undefined,
+        detail: move.detail ? safeText(move.detail) : undefined,
         icon: move.kind === "back" ? "back" : move.kind === "close" ? "close" : "host",
         shortcut: null,
         run: done(() => controller.hosts.run(move)),

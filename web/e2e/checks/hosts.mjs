@@ -29,6 +29,58 @@ async function hostId(origin, token) {
   return (await r.json()).sources.find((s) => s.kind === "ssh")?.id ?? null;
 }
 
+async function homeFolders(p, ctx) {
+  const hashes = new Map();
+  for (const folder of ["work", "archive"]) {
+    p.step = `open build-host with ~/${folder}`;
+    await command(p, "ssh");
+    if (!(await until(() => p.visible("#host-path"), { timeout: 3000 }))) throw Error("missing host form");
+    await p.type("build-host");
+    await p.key("Tab");
+    await p.key("End");
+    await p.type("/" + folder);
+    await p.key("Enter");
+    if (!(await until(async () => /^#@h-/.test(await hashOf(p)), { timeout: 5000 })) || !(await p.waitReady(20000)))
+      throw Error(`cannot open ~/${folder}`);
+    hashes.set(folder, await hashOf(p));
+    await command(p, "back to this");
+    if (!(await until(async () => (await hashOf(p)) === "", { timeout: 5000 })) || !(await p.waitReady(20000)))
+      throw Error("cannot return to this computer");
+  }
+  if (new Set(hashes.values()).size !== 2) throw Error("expected two distinct host sessions");
+  for (const folder of ["archive", "work"]) {
+    p.step = `select ~/${folder} on Home`;
+    if (folder === "work") {
+      await p.viewport(390, 844, 1, true);
+      await p.key("t");
+    }
+    await p.key("h");
+    if (!(await until(() => p.js(`document.querySelectorAll(".home-hosts bdi").length === ${hashes.size}`), { timeout: 5000 })))
+      throw Error("missing folder on Home");
+    const tree = await p.send("Accessibility.getFullAXTree");
+    const names = tree.result.nodes.filter(n => n.role?.value === "button").map(n => n.name?.value ?? "");
+    for (const path of hashes.keys()) {
+      if (!names.some(n => n.includes("build-host") && n.includes("~/" + path))) throw Error(`missing accessible path to ~/${path}`);
+    }
+    const point = await p.js(`(() => {
+      const path = [...document.querySelectorAll(".home-hosts bdi")].find(e => e.textContent === "~/${folder}");
+      if (!path) return null;
+      path.scrollIntoView({ block: "center" });
+      const r = path.getBoundingClientRect();
+      return r.width && r.height ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+    })()`);
+    if (!point) throw Error(`missing visible path to ~/${folder}`);
+    await p.shot(join(ctx.out, `home-${folder}.png`));
+    await p.click(...point);
+    if (!(await until(async () => (await hashOf(p)) === hashes.get(folder), { timeout: 5000 })) || !(await p.waitReady(20000)))
+      throw Error(`wrong tree for ~/${folder}`);
+    await command(p, "close build");
+    if (!(await until(async () => (await hashOf(p)) === "", { timeout: 5000 })) || !(await p.waitReady(20000)))
+      throw Error(`cannot close ~/${folder}`);
+    hashes.delete(folder);
+  }
+}
+
 export default async function hosts(ctx) {
   const failures = [];
   const notes = [];
@@ -103,6 +155,7 @@ export default async function hosts(ctx) {
     await p.waitReady(20000);
     const left = await (await fetch(`${ctx.origin}/api/v1/sources`, { headers: { "X-Maior-Token": "ssh-local" } })).json();
     if (left.sources.length !== 1) fail(`after Close the server lists ${left.sources.length} trees`);
+    await homeFolders(p, ctx);
     for (const e of errorsOf(p)) fail(`${e.kind} ${e.text?.slice(0, 160) ?? e.status}`);
   } finally {
     await p.close();

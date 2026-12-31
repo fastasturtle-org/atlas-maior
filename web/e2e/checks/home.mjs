@@ -100,6 +100,8 @@ export default async function home(ctx) {
     await check("document.documentElement.dataset.scheme === 'light'", "second T failed");
     await click("#home-current");
     if ((await p.js(remember)) !== before) failures.push("return changed the selected folder, zoom, route or map");
+    await dispatch("resume");
+    if ((await p.js(remember)) !== before) failures.push("a local focus request reloaded or reset the map");
     await p.key("2", { code: "Digit2" });
     await p.key("h");
     await check(open, "H did not open Home from To delete");
@@ -150,18 +152,35 @@ export default async function home(ctx) {
     p.step = "native local choice while viewing an SSH map";
     await p.viewport(1280, 800);
     const ssh = await ctx.scenario("ssh-connect-fast");
-    const response = await fetch(ctx.origin + "/api/v1/sources", { headers: { "X-Maior-Token": "ssh-connect-fast" } });
-    const host = (await response.json()).sources.find((s) => s.kind === "ssh");
-    await p.nav(ssh + "#@" + host.id + "/");
-    if (!(await p.waitReady(15000))) throw Error("missing the generated remote map");
-    await places(1);
-    await dispatch("home");
-    await click("#home-current");
-    await check("location.hash.startsWith('#@')", "return to the current map changed the SSH session");
-    await dispatch("home");
-    await dispatch("resume");
-    if (!(await wait("location.hash === ''")) || !(await p.waitReady(15000))) {
-      failures.push("choosing the desktop root from a remote map did not return to this computer");
+    const local = async (path) => (await fetch(ctx.origin + "/api/v1/" + path, { headers: { "X-Maior-Token": "ssh-connect-fast" } })).json();
+    const host = (await local("sources")).sources.find((s) => s.kind === "ssh");
+    const scan = await local("status");
+    for (const viaHome of [false, true]) {
+      p.step = viaHome ? "choose the local root on Home" : "CLI focus while viewing an SSH map";
+      await p.nav(ssh + "#@" + host.id + "/");
+      if (!(await p.waitReady(15000))) throw Error("missing the generated remote map");
+      await places(1);
+      if (viaHome) {
+        await dispatch("home");
+        await click("#home-current");
+        await check("location.hash.startsWith('#@')", "return to the current map changed the SSH session");
+        await dispatch("home");
+      } else {
+        await click("#commands");
+        await dispatch("resume");
+        await check("!document.querySelector('#commands-root').hidden && location.hash.startsWith('#@')", "focus interrupted Find");
+        await p.key("Escape");
+      }
+      const source = viaHome ? "home" : "map";
+      await p.shot(join(ctx.out, `remote-${source}.png`));
+      await dispatch("resume");
+      if (!(await wait("location.hash === '' && document.querySelector('#path-host')?.hidden")) || !(await p.waitReady(15000))) {
+        failures.push(`${p.step}: did not return to this computer`);
+        continue;
+      }
+      const now = await local("status");
+      if (now.state !== "ready" || now.scan_id !== scan.scan_id) failures.push(`${p.step}: restarted the scan`);
+      await p.shot(join(ctx.out, `resumed-from-${source}.png`));
     }
     const errors = p.takeErrors();
     if (errors.length) failures.push("page errors " + JSON.stringify(errors));

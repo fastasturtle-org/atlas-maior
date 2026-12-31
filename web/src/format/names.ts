@@ -145,3 +145,27 @@ export function cutToWidth(text: string, maxW: number, width: (s: string) => num
   }
   return cutMiddle(text, lo);
 }
+
+/** A fixed column cannot make room like the path line can. Shorten both
+ * ends as needed, keeping the extension intact whenever it fits. */
+export function fitName(text: string, fits: (s: string) => boolean): string {
+  if (fits(text)) return text;
+  if (!fits("…")) return "";
+  const chars = graphemes(text);
+  const ext = graphemes(extensionOf(text)).length;
+  const preferredTail = Math.max(8, ext + 3);
+  const cut = (keep: number) => {
+    // Share space between the two ends until the preferred suffix fits.
+    const half = Math.floor(keep / 2);
+    const tail = Math.min(keep, Math.max(ext, Math.min(half, preferredTail)));
+    return `${chars.slice(0, keep - tail).join("").trimEnd()}…${chars.slice(chars.length - tail).join("").trimStart()}`;
+  };
+  let lo = 0;
+  let hi = chars.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fits(cut(mid))) lo = mid;
+    else hi = mid - 1;
+  }
+  return cut(lo);
+}
