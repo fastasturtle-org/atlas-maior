@@ -63,7 +63,10 @@ bool MapWindow::prepare(const fs::path& folder, WindowLaunch launch) {
   if (folder.empty() || pending_ || retiring_.size() == kMaxRetiring) return false;
   if (!::SetTimer(window_, kMapTimer, 125, nullptr)) return false;
   auto next = std::make_unique<Session>(window_, ++last_id_, folder, launch, !current_);
-  if (!next->helper.start(window_, tree_path(folder.native()), launch, spawn_)) return false;
+  if (!next->helper.start(window_, tree_path(folder.native()), launch, spawn_)) {
+    if (next->helper.running()) retire(std::move(next));
+    return false;
+  }
   pending_ = std::move(next);
   return true;
 }

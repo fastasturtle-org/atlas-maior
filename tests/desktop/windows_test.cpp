@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -360,6 +361,95 @@ void check_closed(const fs::path& root) {
   CHECK(result->status.code == 3);
 }
 
+Fd duplicate(const Fd& file) {
+  HANDLE copy = nullptr;
+  const auto self = ::GetCurrentProcess();
+  REQUIRE(::DuplicateHandle(self, handle_of(file), self, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS));
+  return own(copy);
+}
+
+TEST_CASE("Windows Home keeps the current map when starting a replacement throws") {
+  const test::TempDir h;
+  const test::TempHome home(h.path());
+  test::require_test_home();
+  const auto base = fs::canonical(h.path());
+  const auto first = base / "first";
+  const auto second = base / "second";
+  const auto data = base / "App";
+  for (const auto& folder : {first, second}) test::write_file(folder / "work/item", 1024);
+  TestHost host;
+  REQUIRE(host.window);
+  REQUIRE_FALSE(::IsWindowVisible(host.window));
+  if (!runtime_available()) SKIP("WebView2 runtime unavailable");
+
+  unsigned attempts = 0;
+  std::optional<Child> held;
+  Fd process;
+  MapWindow map(
+      data, test_places, TestPicker::pick,
+      [&](std::span<const std::string> argv, wchar_t* env, Fd& child) {
+        if (argv.back() != second.generic_string() || ++attempts > 2)
+          return start_window_helper(argv, env, child);
+        if (attempts == 2) {
+          // Fail after creating the helper, keeping it alive until Home responds.
+          auto result = start_window_helper(argv, env, child);
+          REQUIRE(result);
+          held.emplace(std::move(*result));
+          process = duplicate(child);
+        }
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+      });
+  host.map = &map;
+  REQUIRE(map.start(host.window, {first, WindowLaunch::command}));
+  const auto ready = [&] {
+    return map.page() &&
+           host.evaluate(map.page(), LR"(!!document.querySelector('#app[data-tree="shown"]'))");
+  };
+  REQUIRE(host.wait(ready));
+  auto* original = map.page();
+  REQUIRE(host.evaluate(original,
+                        LR"((() => {
+    window.errors = 0;
+    window.addEventListener('maior:places', ({detail}) => {
+      if (!detail.busy && detail.error === 'open') ++window.errors;
+    });
+    return true;
+  })())"));
+  host.click(original, LR"(.rail-tab[data-sheet="home"])");
+  constexpr auto next = LR"(a[data-place-action="place/1"])";
+  REQUIRE(host.wait([&] {
+    return host.evaluate(original,
+                         LR"(!!document.querySelector('a[data-place-action="place/1"]'))");
+  }));
+  for (unsigned attempt = 1; attempt <= 2; ++attempt) {
+    host.click(original, next);
+    const auto reported = std::format(L"window.errors === {}", attempt);
+    REQUIRE(host.wait(
+        [&] { return map.page() == original && host.evaluate(original, reported.c_str()); }));
+    CHECK(attempts == attempt);
+    CHECK_FALSE(map.pending_page());
+    CHECK(recent_folders(data).empty());
+    CHECK(host.navigations == 1);
+    check_marks(first, 0, false);
+  }
+  REQUIRE(map.draining());
+  REQUIRE(process.get() != -1);
+  CHECK(::WaitForSingleObject(handle_of(process), 0) == WAIT_TIMEOUT);
+  REQUIRE(held);
+  held->input = Fd();
+  REQUIRE(host.wait([&] { return !map.draining(); }));
+  CHECK(::WaitForSingleObject(handle_of(process), 0) == WAIT_OBJECT_0);
+  held.reset();
+  check_closed(second);
+  host.click(original, next);
+  REQUIRE(host.wait([&] { return map.page() != original && ready(); }));
+  CHECK(attempts == 3);
+  CHECK_FALSE(::IsWindowVisible(host.window));
+  CHECK(map.close());
+  check_closed(first);
+  check_closed(second);
+}
+
 TEST_CASE("Windows Home stays responsive while the old helper stops") {
   const test::TempDir h;
   const test::TempHome home(h.path());
@@ -377,12 +467,6 @@ TEST_CASE("Windows Home stays responsive while the old helper stops") {
   CAPTURE(reject);
   const auto slow = (reject ? second : first).generic_string();
   Fd writer, process;
-  const auto duplicate = [](const Fd& file) {
-    HANDLE copy = nullptr;
-    const auto self = ::GetCurrentProcess();
-    REQUIRE(::DuplicateHandle(self, handle_of(file), self, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS));
-    return own(copy);
-  };
   MapWindow map(base / "App", test_places, TestPicker::pick,
                 [&](std::span<const std::string> argv, wchar_t* env, Fd& child) {
                   auto result = start_window_helper(argv, env, child);
