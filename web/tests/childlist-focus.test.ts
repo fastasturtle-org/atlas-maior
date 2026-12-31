@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { Kind, type ChildItem, type NodeInfo } from "../src/api/types.ts";
 import type { Controller } from "../src/app/controller.ts";
+import { buildLayout } from "../src/model/layout.ts";
+import type { MapLabel } from "../src/render/labels.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountChildList } from "../src/views/childlist.ts";
@@ -25,8 +27,8 @@ const folder = (id: number, name: string, ancestors: NodeInfo["ancestors"]): Nod
   ancestors,
 });
 
-function rig() {
-  const parts = { title: el("h2"), summary: el("div"), list: el("ol"), more: el("button") as HTMLButtonElement };
+function rig(labels?: () => MapLabel[]) {
+  const parts = { labels, title: el("h2"), summary: el("div"), list: el("ol"), more: el("button") as HTMLButtonElement };
   parts.list.tabIndex = 0;
   document.body.replaceChildren(parts.list);
   const children = (dirId: number, items: ChildItem[]) => ({ dirId, total: items.length, items, loading: false });
@@ -52,6 +54,39 @@ function rig() {
 }
 
 describe("focus of the index across a change of folder", () => {
+  it("keeps folder rows through camera moves but follows visible names in the map index", () => {
+    let slot = 1;
+    const { parts, store } = rig(() => [{
+      type: "tab", slot, level: 1, text: slot === 1 ? "a" : "b", font: "", figFont: "",
+      fig: null, box: { x: 0, y: 0, w: 60, h: 20 },
+    }]);
+    const layout = buildLayout({
+      scanId: 1, rootId: 1, width: 200, height: 100, truncated: false,
+      rects: [
+        [1, -1, 0, Kind.Dir, -1, 0, 0, 200, 100],
+        [10, 1, 1, Kind.Dir, -1, 0, 0, 100, 100],
+        [11, 1, 1, Kind.Dir, -1, 100, 0, 100, 100],
+      ],
+      labels: { 10: "a", 11: "b" }, values: { 10: 10, 11: 10 },
+    });
+    store.update({ layout, folderContents: true });
+    const row = parts.list.querySelector<HTMLElement>('[data-id="11"]')!;
+    row.focus();
+    parts.list.scrollTop = 42;
+    for (let i = 1; i <= 30; i++) store.update({ camera: { zoom: 2, x: i / 100, y: 0 } });
+    store.update({ zoomNames: { source: layout, scale: 2, labels: layout.labels, values: layout.values } });
+    expect(parts.list.querySelector('[data-id="11"]')).toBe(row);
+    expect(document.activeElement).toBe(row);
+    expect(parts.list.scrollTop).toBe(42);
+    store.update({ folderContents: false });
+    expect(parts.list.querySelector('[data-id="10"]')).not.toBeNull();
+    expect(parts.list.querySelector('[data-id="11"]')).toBeNull();
+    slot = 2;
+    store.update({ camera: { zoom: 2, x: 0.5, y: 0 } });
+    expect(parts.list.querySelector('[data-id="10"]')).toBeNull();
+    expect(parts.list.querySelector('[data-id="11"]')).not.toBeNull();
+  });
+
   it("stays in the list after going into a folder", () => {
     const { parts, into } = rig();
     (parts.list.querySelector('[data-id="10"]') as HTMLElement).focus();

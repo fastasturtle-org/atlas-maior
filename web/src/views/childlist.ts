@@ -241,8 +241,8 @@ export function mountChildList(
     signs = new Map();
     hints.hide();
     const fragment = document.createDocumentFragment();
-    const layout = visibleMap(state);
-    const items = parts.labels && layout && state.sheet === "disk" && layout.rootId === state.current?.id && !state.folderContents
+    const layout = !state.folderContents && state.sheet === "disk" ? visibleMap(state) : null;
+    const items = parts.labels && layout && layout.rootId === state.current?.id
       ? mapIndex(layout, parts.labels()) : [];
     mapped = items.length > 0;
     const title = mapped ? "On this map" : "In this folder";
@@ -394,7 +394,9 @@ export function mountChildList(
       parts.list.inert = !!state.current && !!state.status && displayedScan(state) === null;
     }
     const signsChanged = setShown(state) !== setShown(prev);
-    const indexChanged = !!parts.labels && changed(state, prev, "layout", "camera", "zoomNames", "folderContents", "sheet", "palette");
+    // The full folder list is independent of which labels fit in the viewport.
+    const indexChanged = !!parts.labels && (state.folderContents !== prev.folderContents ||
+      (!state.folderContents && changed(state, prev, "layout", "camera", "zoomNames", "sheet", "palette")));
     if (indexChanged || (!mapped && state.children?.items !== prev.children?.items) || state.current !== prev.current || signsChanged) {
       const active = document.activeElement;
       const inList = active instanceof HTMLElement && parts.list.contains(active);
