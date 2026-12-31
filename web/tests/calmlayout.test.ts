@@ -168,6 +168,30 @@ describe("calm layout of the live map", () => {
     }
   });
 
+  it("preserves fractional cuts in both copies of a moving folder across frames", () => {
+    // Let A relocate when B grows, keeping its four children in the same two columns.
+    const st = createCalmState({ W: 311.25, H: 209.625, B: 17.125, cooldown: 1, relCost: 0, planEvery: 10 });
+    const children = [5, 4, 3, 2].map((size, i) => ({ id: String(i), size }));
+    const sizes = (size: number): CalmItem[] => [{ id: "A", children }, { id: "B", size }, { id: "C", size: 2 }];
+    calmStep(st, sizes(1));
+    const previous = calmStep(st, sizes(14));
+    const current = calmStep(st, sizes(14));
+
+    // The bottom-right child gets the remainder on each axis. The heights use normalized shares.
+    const bottomRight = (frame: CalmFrame, ghost: boolean) => {
+      const parent = frame.tops.find((t) => t.uid === "A" && t.ghost === ghost)!;
+      const left = parent.w * (9 / 14);
+      const upper = parent.h * ((3 / 14) / (3 / 14 + 2 / 14));
+      return [parent.x + left, parent.y + upper, parent.w - left, parent.h - upper];
+    };
+    const copies = current.rects.filter((r) => r.uid === "A/3");
+    expect(copies.map((r) => r.ghost)).toEqual([false, true]);
+    for (const r of copies) {
+      expect([r.px, r.py, r.pw, r.ph]).toEqual(bottomRight(previous, r.ghost));
+      expect([r.x, r.y, r.w, r.h]).toEqual(bottomRight(current, r.ghost));
+    }
+  });
+
   it("comes to rest after the sizes stop, with exact areas", () => {
     for (const sc of scenarios()) {
       const frames = run(sc, 150);
