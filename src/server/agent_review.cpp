@@ -203,11 +203,9 @@ std::string agent_review(Service& service, std::string_view request) {
       paths->array()->size() > kMaxPaths)
     return invalid();
 
-  auto access = service.set_.lock();
-  const auto scan = service.scan_for_change(scan_id, tree::kRoot);
-  if (!scan) return api::delete_refused(scan.error()).body;
-  if (auto refusal = access.check(revision)) return api::delete_refused(*refusal).body;
-  const auto& tree = *(*scan)->tree;
+  auto draft = service.begin_marks(revision, Service::MarkTarget{scan_id, tree::kRoot});
+  if (!draft) return api::delete_refused(draft.error()).body;
+  const auto& tree = *draft->scan()->tree;
   const auto& root = service.root_path_;
   if (service.agent_root_identity(root) != service.agent_root_) {
     return problem("changed", "The scanned folder was replaced.");
@@ -233,7 +231,7 @@ std::string agent_review(Service& service, std::string_view request) {
     if (!node || tree.path(*node) != *path) {
       return problem("not_found", "No item with this exact path in the scan.", *path);
     }
-    if (Service::overlaps_paused(tree, access.set(), *path, true))
+    if (Service::overlaps_paused(tree, draft->set(), *path, true))
       return problem("changed", "Review the paused mark in To delete first.", *path);
     if (removal::drive_child(*path, service.places_)) {
       // Only an explicit path qualifies for the same ownership check as a manual mark.
@@ -256,17 +254,15 @@ std::string agent_review(Service& service, std::string_view request) {
   bool changed = false;
   for (auto index : order) {
     auto& proposal = proposals[index];
-    proposal.result = add(access.set(), *proposal.path, proposal.kind);
+    proposal.result = add(draft->set(), *proposal.path, proposal.kind);
     if (proposal.result == "full") return problem("set_full", "The review list is full.");
     changed |= proposal.result == "added";
   }
 
-  // A rescan may have started while a large batch was being checked. Pin the final commit too.
-  const std::lock_guard lock(service.mutex_);
-  if (service.scanning_) return problem("scan_running", "Wait for the scan to finish.");
-  if (service.ready_ != *scan) return api::stale_scan(service.ready_->id).body;
-  if (!changed) return results(scan_id, revision, proposals);
-  const auto committed = access.commit();
+  if (service.agent_root_identity(root) != service.agent_root_)
+    return problem("changed", "The scanned folder was replaced.");
+  const auto committed = service.commit_marks(
+      *draft, changed ? Service::MarkWrite::change : Service::MarkWrite::unchanged);
   if (!committed) return api::delete_refused(committed.error()).body;
   return results(scan_id, *committed, proposals);
 }

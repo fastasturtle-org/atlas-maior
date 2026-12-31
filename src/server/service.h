@@ -140,6 +140,7 @@ class Service final : public api::Backend {
 
  private:
   friend std::string agent_review(Service&, std::string_view);
+  friend struct MarkCommitTest;
   static std::optional<os::FileIdentity> agent_root_identity(std::string_view root);
   [[nodiscard]] api::Status scan_status() const;
   void start_scan_locked();
@@ -164,10 +165,27 @@ class Service final : public api::Backend {
   void end_delete(bool rescan);
   [[nodiscard]] std::uint64_t install(const api::ReadyScan& old, tree::Pruned pruned);
 
-  // The ready tree for a set change: review on, no delete runs, a tree, the scan and the node.
-  [[nodiscard]] std::expected<std::shared_ptr<const api::ReadyScan>, api::DeleteRefusal>
-  scan_for_change(std::uint64_t scan_id, tree::NodeRef node) const;
-  [[nodiscard]] std::expected<void, api::DeleteRefusal> refuse_while_deleting() const;
+  // An edit owns the draft and keeps the scan used to check its paths alive until commit.
+  struct MarkTarget {
+    std::uint64_t scan_id;
+    tree::NodeRef node;
+  };
+  class MarkEdit {
+   public:
+    [[nodiscard]] const api::ReadyScan* scan() const { return scan_.get(); }
+    [[nodiscard]] removal::DeleteSet& set() { return access_.set(); }
+
+   private:
+    friend class Service;
+    explicit MarkEdit(SetStore& store) : access_(store.lock()) {}
+    SetStore::Access access_;
+    std::shared_ptr<const api::ReadyScan> scan_;
+  };
+  enum class MarkWrite { change, unchanged, clear_empty, undo };
+  [[nodiscard]] std::optional<api::DeleteRefusal> mark_refusal_locked() const;
+  [[nodiscard]] std::expected<MarkEdit, api::DeleteRefusal> begin_marks(
+      std::uint64_t revision, std::optional<MarkTarget> target = std::nullopt);
+  [[nodiscard]] SetStore::Written commit_marks(MarkEdit& edit, MarkWrite write = MarkWrite::change);
   // Only an explicit mark of the replacement itself in the map can resume a paused entry.
   static bool overlaps_paused(const tree::Tree& tree, const removal::DeleteSet& set,
                               std::string_view path, bool include_self);
@@ -191,11 +209,11 @@ class Service final : public api::Backend {
   // A log that cannot be written fails nothing: the job result tells it.
   template <class Job>
   void log_removal(Job& job, std::string_view ended_early);
-  template <class Job, class Prepare>
+  template <class Job, class Target>
   std::expected<void, api::DeleteRefusal> start_job(
-      std::uint64_t scan_id, std::uint64_t attempt, std::shared_ptr<Job>& current,
+      std::uint64_t scan_id, std::uint64_t attempt, Target target, std::shared_ptr<Job>& current,
       std::uint64_t& current_attempt,
-      void (Service::*run)(const std::shared_ptr<Job>&, std::stop_token), Prepare prepare);
+      void (Service::*run)(const std::shared_ptr<Job>&, std::stop_token));
 
   const std::string root_path_;
   const ScanFunction scan_;
@@ -208,6 +226,9 @@ class Service final : public api::Backend {
   const Launch launch_;
   LastScan cache_;
 
+  // Lock order: SetStore, publication_, mutex_. Only starting a scan and committing a draft
+  // contend for publication_. Status skips it, and disk I/O never holds the service mutex.
+  std::mutex publication_;
   mutable std::mutex mutex_;
   mutable std::condition_variable idle_;
   std::shared_ptr<const api::ReadyScan> ready_;
@@ -232,8 +253,6 @@ class Service final : public api::Backend {
   std::uint64_t set_job_attempt_ = 0;
   std::jthread delete_thread_;
 
-  // Its lock is taken before mutex_, never after it: a file write never holds up a status
-  // request.
   mutable SetStore set_;
 
   // Near the end, so its thread stops before the rest goes.

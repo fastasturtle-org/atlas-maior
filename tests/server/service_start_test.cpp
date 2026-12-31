@@ -120,6 +120,12 @@ TEST_CASE("a failed delete launch releases its reservation without claiming an a
   REQUIRE(scan);
   const auto node = query::resolve(*scan->tree, file.generic_string());
   REQUIRE(node);
+  const auto empty = batch ? service.start_set_delete(scan->id, service.status().set->revision, 9)
+                           : service.start_delete(scan->id, tree::kRoot, 9);
+  REQUIRE_FALSE(empty);
+  CHECK(empty.error().error ==
+        (batch ? api::DeleteError::set_empty : api::DeleteError::protected_item));
+  CHECK_FALSE(service.delete_progress().busy);
   const auto mark = service.add_to_set(scan->id, *node, service.status().set->revision);
   REQUIRE(mark);
   const auto saved = load_delete_set(marks, root.generic_string());
@@ -134,7 +140,7 @@ TEST_CASE("a failed delete launch releases its reservation without claiming an a
   const auto last_attempt = [&] {
     return batch ? service.set_delete_progress().attempt : service.delete_progress().attempt;
   };
-  // A preparation refusal and a launch exception take the same rollback path.
+  // Invalid requests are rejected before reserving a worker.
   const auto refused = batch ? service.start_set_delete(scan->id, mark->revision + 1, 10)
                              : service.start_delete(scan->id, tree::kNoNode, 10);
   CHECK_FALSE(refused);
