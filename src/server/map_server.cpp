@@ -12,11 +12,13 @@ MapServer::MapServer(MapServerOptions options)
                std::move(options.volume), std::move(options.deletion), std::move(options.estimates),
                std::move(options.rules), std::move(options.cache), options.agent_review_enabled),
       sources_(std::move(options.ssh)),
-      http_([this](const api::Request& request) {
-        auto result = api_->handle(request);
-        if (request.path.starts_with("/api/") && result.status != 403) note_client();
-        return result;
-      }) {
+      http_(
+          [this](const api::Request& request) {
+            auto result = api_->handle(request);
+            if (request.path.starts_with("/api/") && result.status != 403) note_client();
+            return result;
+          },
+          std::move(options.http_queue)) {
   note_client();
 }
 
@@ -48,8 +50,7 @@ std::expected<std::unique_ptr<MapServer>, std::string> MapServer::start(
           .token = server->token_, .port = *port, .public_origin = std::move(public_origin)},
       assets, &server->sources_);
   server->service_.start_initial_scan();
-  server->thread_ = std::thread([raw = server.get()] { (void)raw->http_.run(); });
-  server->http_.wait_until_ready();
+  if (auto started = server->http_.start(); !started) return std::unexpected(started.error());
   return server;
 } catch (const std::system_error& error) {
   return std::unexpected(std::format("could not start the map server: {}", error.what()));
@@ -60,7 +61,6 @@ MapServer::~MapServer() { stop(); }
 void MapServer::stop() {
   sources_.close_all();
   http_.stop();
-  if (thread_.joinable()) thread_.join();
 }
 
 }  // namespace maior::server

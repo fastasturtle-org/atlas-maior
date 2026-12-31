@@ -4,13 +4,17 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <chrono>
 #include <format>
+#include <future>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "query/groups.h"
 #include "server/web_assets.h"
+#include "support/ports.h"
 #include "support/sample_tree.h"
 #include "util/json_value.h"
 
@@ -19,16 +23,18 @@ namespace {
 
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::StartsWith;
+using namespace std::chrono_literals;
+
+ScanOutcome sample(const std::string&, ScanProgress&, std::stop_token) {
+  return ScanOutcome{.tree = test::sample_tree()};
+}
 
 struct Env {
   explicit Env(std::optional<std::string> token = std::nullopt,
                std::optional<WebOrigin> public_origin = std::nullopt) {
     auto started = MapServer::start({
         .root = "/r",
-        .scan = [](const std::string&, ScanProgress&,
-                   std::stop_token) -> std::expected<ScanOutcome, std::string> {
-          return ScanOutcome{.tree = test::sample_tree()};
-        },
+        .scan = sample,
         .reveal =
             [this](const std::string& path) {
               revealed.push_back(path);
@@ -48,6 +54,53 @@ struct Env {
   std::vector<std::string> revealed;
   std::unique_ptr<MapServer> server;
 };
+
+TEST_CASE("a map waits for the HTTP worker pool before publishing its URL", "[startup]") {
+  std::promise<void> entered;
+  std::promise<void> release;
+  auto gate = release.get_future();
+  auto started = std::async(std::launch::async, [&] {
+    return MapServer::start({
+        .root = "/r",
+        .scan = sample,
+        .http_queue =
+            [&] {
+              entered.set_value();
+              gate.wait();
+              return std::make_unique<httplib::ThreadPool>(1);
+            },
+    });
+  });
+  const auto reached = entered.get_future().wait_for(3s);
+  const auto before_pool = started.wait_for(100ms);
+  release.set_value();
+  const auto server = started.get();
+  REQUIRE(reached == std::future_status::ready);
+  CHECK(before_pool == std::future_status::timeout);
+  REQUIRE(server);
+  httplib::Client client("127.0.0.1", (*server)->port());
+  const httplib::Headers auth{{"X-Maior-Token", (*server)->token()}};
+  const auto status = client.Get("/api/v1/status", auth);
+  REQUIRE(status);
+  CHECK(status->status == 200);
+}
+
+TEST_CASE("a failed HTTP worker pool startup releases the map port for a retry", "[startup]") {
+  const auto port = test::fixed_port();
+  const auto failed = MapServer::start({
+      .root = "/r",
+      .scan = sample,
+      .port = port,
+      .http_queue = []() -> std::unique_ptr<httplib::TaskQueue> {
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+      },
+  });
+  REQUIRE_FALSE(failed);
+  CHECK_THAT(failed.error(), ContainsSubstring("HTTP"));
+  const auto retry = MapServer::start({.root = "/r", .scan = sample, .port = port});
+  REQUIRE(retry);
+  CHECK((*retry)->port() == port);
+}
 
 TEST_CASE("the URL has the port and a token") {
   const Env env;
