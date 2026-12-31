@@ -213,6 +213,12 @@ final class WindowDriver: NSObject, NSApplicationDelegate {
               places.recent == [otherRoot] else { return false }
         let windowNumber = window.window.windowNumber
         let target = home.appendingPathComponent("New map – 日本")
+        // Foundation may shorten /private/var to /var. The CLI reports a physical path.
+        func showsTarget() -> Bool {
+            guard let root = window.root else { return false }
+            return URL(fileURLWithPath: root).resolvingSymlinksInPath().path ==
+                target.resolvingSymlinksInPath().path
+        }
         do {
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
             try Data("fixture".utf8).write(to: target.appendingPathComponent("file"))
@@ -255,18 +261,18 @@ final class WindowDriver: NSObject, NSApplicationDelegate {
         window.raiseWindow()
         guard await wait({ window.window.isKeyWindow }), await activate(window, "recent/1"),
               await wait({
-                guard window.root == target.path, window.page !== original,
+                guard showsTarget(), window.page !== original,
                       window.window.windowNumber == windowNumber, window.window.isVisible else { return false }
                 return await self.check(window, """
                     document.querySelector('#app')?.dataset.homeState === 'ready' && !window.fixtureLoaded
                     """)
-              }), places.recent.first == target.path else { return false }
+              }), places.recent.first == window.root else { return false }
         window.showHome()
         guard await wait({ await self.check(window, """
                 document.querySelector('a[data-place-action="clear"]')?.closest('[inert]') === null
                 """) }),
               await activate(window, "clear") else { return false }
-        return await wait { self.places.recent.isEmpty && window.root == target.path }
+        return await wait { self.places.recent.isEmpty && showsTarget() }
     }
 
     private func duplicate(_ window: MapWindow) async -> Bool {
