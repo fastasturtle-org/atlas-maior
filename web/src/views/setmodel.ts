@@ -160,6 +160,12 @@ export function reviewModel(state: AppState): ReviewModel {
   };
 }
 
+/** The server already supplies the affected name, reason and next action. */
+export function changeWarning(reason: string): string {
+  const text = safeText(reason).trimEnd();
+  return /[.!?]$/.test(text) ? text : text + ".";
+}
+
 /** Paths in the rows start below the scan root, which the heading names. */
 function reviewRow(m: SetMember, root: string): ReviewRow {
   const gone = m.id === null;
@@ -169,7 +175,7 @@ function reviewRow(m: SetMember, root: string): ReviewRow {
   if (gone) warnings.push("Gone: not in the last scan, so it is skipped.");
   if (keptUnsure) warnings.push("An excluded item here cannot be checked safely, so this folder is skipped. To delete it whole, use Mark to delete on that item.");
   else if (keptChanged) warnings.push("An excluded item below changed on disk, so this folder is skipped. Use Mark to delete on that item, or rescan.");
-  else if (m.changed) warnings.push(`Changed since the scan: ${safeText(m.changed)}`);
+  else if (m.changed) warnings.push(changeWarning(m.changed));
   if (!gone && m.kept.some((k) => k.id === null)) {
     warnings.push("An excluded item is not in the last scan: all the rest of this folder will be deleted.");
   }

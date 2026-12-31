@@ -12,7 +12,7 @@ import { anyDeleteRuns, canDeleteSet, displayedScan, hostName, isScanning, type 
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
-import { causeLine, deleteOutcome, EMPTY_SET_TEXT, REVIEW_ONLY_TEXT, reviewPhase, reviewUnavailable, LARGE_BYTES, MANY_FILES, type DeleteOutcome, type ReviewPhase } from "./setmodel.ts";
+import { causeLine, changeWarning, deleteOutcome, EMPTY_SET_TEXT, REVIEW_ONLY_TEXT, reviewPhase, reviewUnavailable, LARGE_BYTES, MANY_FILES, type DeleteOutcome, type ReviewPhase } from "./setmodel.ts";
 import { placeSign } from "./setsign.ts";
 import { mapReference, NO_REFERENCE } from "./sheetframe.ts";
 import { cutNames, cutSpan, keepNamesCut } from "./midcut.ts";
@@ -102,7 +102,7 @@ function rowWarnings(m: SetMember): string[] {
   if (m.ownerReviewed) out.push("Owned by another user or group.");
   if (m.kept.some((k) => k.unsure)) out.push("An excluded item here cannot be checked safely, so this folder is skipped.");
   else if (m.kept.some((k) => k.changed)) out.push("An excluded item changed on disk, so this folder is skipped.");
-  else if (m.changed) out.push(`Changed since the scan: ${safeText(m.changed)}.`);
+  else if (m.changed) out.push(changeWarning(m.changed));
   if (m.kept.some((k) => k.id === null)) out.push("An excluded item is not in the last scan: all the rest of this folder will be deleted.");
   if (m.allocated >= LARGE_BYTES) out.push("Over 10 GB.");
   if (m.files >= MANY_FILES) out.push(`Over 100,000 files: ${formatCount(m.files)}.`);

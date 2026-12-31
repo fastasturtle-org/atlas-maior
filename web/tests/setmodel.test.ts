@@ -363,7 +363,7 @@ describe("the review", () => {
     ]);
     expect(model.rows[0]!.warnings).toEqual(["Very large.", "Many files: 200,000."]);
     expect(model.rows[0]!.kept).toEqual([{ entry: 3, path: "keep", size: "5 B", gone: false, warning: null }]);
-    expect(model.rows[1]!.warnings[0]).toMatch(/^Changed since the scan/);
+    expect(model.rows[1]!.warnings[0]).toBe("a.txt changed since the scan; rescan first.");
     expect(model.rows[2]!.warnings).toEqual(["Gone: not in the last scan, so it is skipped."]);
     expect(model.rows.map((r) => r.files)).toEqual(["200,000 files", "10 files", ""]);
     expect(model.summary).toMatch(/^Deletes 60\.0 GB, 200,010 files, in 2 items\. 1 excluded item stays\.$/);

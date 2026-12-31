@@ -60,6 +60,14 @@ function state(patch: Partial<AppState> = {}): AppState {
 }
 
 describe("setListModel", () => {
+  it("shows a changed item's reason and next action only once", () => {
+    for (const reason of ["a.txt changed since the scan; rescan first", "The scanned folder moved."]) {
+      const file = member(1, "a.txt", 1024, { isDir: false, changed: reason });
+      const list = setListModel(state({ deleteSet: view([file]) }), "place");
+      expect(list.groups[0]!.rows[0]!.warnings).toEqual([reason.endsWith(".") ? reason : reason + "."]);
+    }
+  });
+
   it("groups by the folder under the root with the inner folders all rows share, largest group first, rows largest first", () => {
     const m = setListModel(state(), "place");
     expect(m.groups.map((g) => g.head)).toEqual(["Photos/", "fixtures/tools/", "src/"]);
