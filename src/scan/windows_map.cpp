@@ -118,7 +118,12 @@ MapWindow::Result MapWindow::on_session(Session& session) {
       publish();
       return Result::handled;
     case WindowEvent::Kind::focus:
-      if (&session == current_.get() && !busy_) show_root();
+      if (&session == current_.get()) {
+        // An explicit reopen of the current root supersedes a pending choice on Home.
+        // Messages still queued for the retired view carry its own session id.
+        if (pending_) retire(std::move(pending_));
+        show_root();
+      }
       return Result::raise;
     case WindowEvent::Kind::ready:
       if (!session.view->start(data_ / L"WebView2", event->url)) return fail(Result::runtime_error);
@@ -136,7 +141,8 @@ void MapWindow::choose(HomeAction action) {
   publish(State::busy);
   if (action.kind == HomeAction::Kind::browse) {
     auto picked = picker_(window_);
-    if (!window_) return;
+    // The native picker pumps messages and can receive a focus request too.
+    if (!window_ || !busy_) return;
     if (!picked) return publish();
     action.path = std::move(*picked);
   }

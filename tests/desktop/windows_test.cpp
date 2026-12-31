@@ -227,6 +227,11 @@ class TestHost {
             REQUIRE(candidate);
             REQUIRE(report_failed_scan(candidate));
           }
+          if (message.message == kMaySwitch && hold_switch) {
+            hold_switch = false;
+            delayed_switch = message.wParam;
+            continue;
+          }
           const auto result = map->event(message.message, message.wParam);
           if (fail_next_load && message.message == kPlaceChosen)
             REQUIRE(map->event(kOpenPlaces, message.wParam) == MapWindow::Result::handled);
@@ -312,6 +317,8 @@ class TestHost {
   bool fail_next_load = false;
   bool fail_next_scan = false;
   bool close_during_switch = false;
+  bool hold_switch = false;
+  WPARAM delayed_switch = 0;
   unsigned navigations = 0;
 
  private:
@@ -687,6 +694,33 @@ TEST_CASE("Windows Home switches roots in one hidden window and restores each re
   REQUIRE(host.wait([&] { return !map.draining(); }));
   check_closed(second);
   check_marks(first, 1, false);
+
+  // Both renderers are ready. Delay the final permission to swap until after a
+  // real CLI request has asked the window to show the original root again.
+  host.hold_switch = true;
+  choose(L"place/1");
+  REQUIRE(host.wait([&] { return host.delayed_switch != 0; }));
+  REQUIRE(map.pending_page());
+  const std::vector<std::string> reopen{MAIOR_BINARY, "open", first.generic_string(), "--wait",
+                                        "--json"};
+  const auto reply = os::run_command(reopen, Output::discard);
+  REQUIRE(reply);
+  REQUIRE(reply->status.code == 0);
+  REQUIRE(host.wait(
+      [&] {
+        return !map.pending_page() && map.page() == original &&
+               host.evaluate(original,
+                             L"!snapshot.busy && !snapshot.error && "
+                             L"document.querySelector('#home-page').hidden");
+      },
+      5s));
+  CHECK(map.event(kMaySwitch, host.delayed_switch) == MapWindow::Result::handled);
+  CHECK(map.page() == original);
+  REQUIRE(host.wait([&] { return !map.draining(); }));
+  check_closed(second);
+  check_marks(first, 1, false);
+  host.click(original, LR"(.rail-tab[data-sheet="home"])");
+  REQUIRE(host.wait(on_home));
   browse(second);
   REQUIRE(host.wait([&] { return map.page() != original && ready(); }));
   REQUIRE_FALSE(::IsWindowVisible(host.window));

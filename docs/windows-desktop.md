@@ -18,8 +18,10 @@ the current folder returns to its map without restarting the scan. Use
 **Open Folder…**, a drive or a recent folder to switch to a different root.
 The current map stays open until the new one can take over. Cancelling the
 picker or choosing an unavailable folder keeps the original scan. If the
-folder already has its own window, that window comes forward. Each root
-keeps its own marked items and exclusions.
+folder already has its own window, that window comes forward. If you run
+`maior open` for the current folder while another map is loading, the
+window cancels the switch and returns to the current map. Each root keeps
+its own marked items and exclusions.
 
 On the map, **M** acts on the selection first. Press Escape to clear it
 before marking the item under the pointer. In the folder menu, the focused
