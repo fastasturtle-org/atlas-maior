@@ -30,6 +30,7 @@ const CHECKS = {
   matches: "recognized items, rule switches and navigation leave marks alone in all three access modes (mock only)",
   climb: "Up and Down along the trail: the selection moves, the path line and the plate follow, nothing moves; each level of the path line shows its size on pointer and focus",
   hosts: "SSH hosts (mock only): unavailable build, Connect, helper installation, host identity, Back, Go to, Close, a failure, a phone, the delete text",
+  "source-sheets": "local and SSH sheets, separate review lists, history, replaced helpers and phone navigation (mock only)",
   keys: "shortcuts in other layouts: the Russian L and Mod+K act, a Russian letter goes into Find, the Dvorak n on the place of L does nothing",
   home: "Home and the live scan, selection, zoom, theme, native snapshots, SSH and phone (mock only)",
   "drive-marks": "Windows drive ownership, selection, M, row actions and single-child folders (mock only)",
@@ -38,7 +39,7 @@ const CHECKS = {
   shots: "screenshots of the main states for review (not run by default)",
   styles: "computed styles of every element, to compare two builds with stylediff.mjs (not run by default)",
 };
-const DEFAULT = ["layout", "access", "expiry", "blink", "paneljump", "hovertab", "nav", "late-menu", "toprow", "setmap", "setreview", "sheet", "deletelog", "exclusions", "scanframe", "livemap", "preview", "zoom", "climb", "named", "matches", "keys", "hosts", "home", "drive-marks", "drive-review"];
+const DEFAULT = ["layout", "access", "expiry", "blink", "paneljump", "hovertab", "nav", "late-menu", "toprow", "setmap", "setreview", "sheet", "deletelog", "exclusions", "scanframe", "livemap", "preview", "zoom", "climb", "named", "matches", "keys", "hosts", "source-sheets", "home", "drive-marks", "drive-review"];
 
 const args = process.argv.slice(2);
 const option = (name) => {

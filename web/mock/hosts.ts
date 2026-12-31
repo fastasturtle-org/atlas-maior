@@ -21,7 +21,7 @@ export interface MockHostsOptions {
   /** The names of `ssh/hosts`, as from ~/.ssh/config. */
   names: readonly string[];
   plan: MockHostPlan;
-  /** The server of a host tree, made when the host is ready the first time. */
+  /** Each connection starts a fresh remote helper, even for the same host and path. */
   makeServer: (host: string, path: string) => MockServer;
   now: () => number;
   token: string;
@@ -111,6 +111,7 @@ class MockHost {
   }
 
   reconnect(): void {
+    this.server = null;
     this.startedAt = this.hosts.now();
     this.failedSince = null;
   }

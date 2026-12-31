@@ -139,6 +139,7 @@ class HttpError extends Error {
 
 /** An in-memory model of the server API, close to the contract in shapes and errors. */
 export class MockServer {
+  private instance = crypto.randomUUID().replaceAll("-", "");
   private readonly now: () => number;
   private running: RunningScan | null;
   private ready: ReadyScan | null = null;
@@ -214,7 +215,10 @@ export class MockServer {
     const outage = this.options.outage;
     if (!outage) return false;
     const since = this.now() - this.startedAt - outage.afterMs;
-    if (since >= outage.forMs && !this.build.endsWith("-restarted")) this.build += "-restarted";
+    if (since >= outage.forMs && !this.build.endsWith("-restarted")) {
+      this.build += "-restarted";
+      this.instance = crypto.randomUUID().replaceAll("-", "");
+    }
     return since >= 0 && since < outage.forMs;
   }
 
@@ -236,11 +240,6 @@ export class MockServer {
 
   handle(request: MockRequest): MockResponse {
     if (this.down()) return { status: 0 };
-    const hostAnswer = this.hosts?.handle(request, this.options.rootPath);
-    if (hostAnswer) return hostAnswer;
-    this.advance();
-    this.advanceDelete();
-    this.advanceSetDelete();
     try {
       return this.route(request);
     } catch (e) {
@@ -637,6 +636,17 @@ export class MockServer {
       throw new HttpError(403, { error: "forbidden", message: "bad token" });
     }
     const q = url.searchParams;
+    // The local broker forwards the remote helper's guard untouched.
+    if (!url.pathname.startsWith("/api/v1/trees/") && q.has("map_instance")) {
+      if (q.get("map_instance") !== this.instance) throw new HttpError(409, { error: "map_replaced", message: "The map session changed." });
+      if (q.getAll("map_instance").length !== 1) throw badParam("map_instance");
+      q.delete("map_instance");
+    }
+    const hostAnswer = this.hosts?.handle(request, this.options.rootPath);
+    if (hostAnswer) return hostAnswer;
+    this.advance();
+    this.advanceDelete();
+    this.advanceSetDelete();
     const endpoint = `${request.method} ${url.pathname}`;
     if (SET_ENDPOINTS.has(endpoint)) {
       if (!this.reviewing() || (endpoint.endsWith("/delete") && !this.options.delete)) throw deleteOff();
@@ -868,6 +878,7 @@ export class MockServer {
       set: this.reviewing() ? { revision: this.set.revision, places: this.set.members.length } : null,
       set_delete_state: this.setJob?.state ?? "idle",
       build: this.build,
+      map_instance: this.instance,
       rules: this.withRules
         ? { revision: this.rules.revision, state: this.rulesMatching() ? "matching" : "ready", errors: this.rules.errors.length }
         : null,

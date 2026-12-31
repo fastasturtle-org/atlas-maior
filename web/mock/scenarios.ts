@@ -26,6 +26,8 @@ interface SshScenario {
   plan: MockHostPlan;
   /** `build-host` with the folder `~` is open at the start: `/?token=<name>#@h-…/` (the id from `GET /api/v1/sources`). */
   open?: boolean;
+  /** Ready sources with a distinct folder already marked in each root. */
+  sources?: { host: string; path: string; mark: string; seed: number }[];
   /** The first scan on a host takes this long; 0: its map is there at once. */
   scanMs: number;
   /** As `--allow-delete` on the host; without it, the delete of this computer's scenario. */
@@ -38,6 +40,21 @@ export const SSH_HOSTS = ["build-host", "nas"];
 /** The folder of a host tree in the mock: a home on Linux. */
 export const HOST_ROOT = "/home/demo";
 const HOST_TOP = ["projects", "go", ".cache", ".local", "Downloads", "data", "builds", ".docker"];
+
+// Keep every top-level entry a folder. Node 1 and mark 1 intentionally mean
+// something different in each tree, even when both share the same SSH host.
+function sourceTree(mark: string, seed: number): Pick<TreeOptions, "seed" | "topNames"> {
+  return {
+    seed,
+    topNames: [mark, ...HOST_TOP, "tools", "packages", "reports", "images", "backups", "logs", "docs",
+      "releases", "models", "drafts", "examples", "notes"],
+  };
+}
+
+function readyWithMark(server: MockServer): void {
+  server.finishScan();
+  server.set.add(server.currentTree!.byId.get(1)!.path);
+}
 
 /** A local tree that can open hosts, with a host plan; `open` opens build-host at the start. */
 function ssh(description: string, plan: MockHostPlan, more: Partial<SshScenario> = {}): Scenario {
@@ -439,6 +456,21 @@ export const SCENARIOS: Record<string, Scenario> = {
     { connectMs: 1500, checkMs: 1500 },
     { open: false, scanMs: 2000 },
   ),
+  "ssh-sheets": {
+    description: "local and four SSH maps, including two roots on build-host, with independent review lists",
+    tree: sourceTree("Screen recordings", 7),
+    setup: readyWithMark,
+    ssh: {
+      plan: { connectMs: 0, checkMs: 0 },
+      scanMs: 0,
+      sources: [
+        { host: "build-host", path: "~/work", mark: "Build outputs", seed: 23 },
+        { host: "build-host", path: "~/archive", mark: "Old snapshots", seed: 41 },
+        { host: "nas", path: "/srv/media", mark: "Transcodes", seed: 61 },
+        { host: "lab", path: "/opt/datasets", mark: "Training runs", seed: 83 },
+      ],
+    },
+  },
   "ssh-connect": ssh("build-host is open: it connects for 8 s, checks Atlas Maior for 8 s, then shows its map", { connectMs: 8000, checkMs: 8000 }),
   "ssh-connect-fast": ssh("the same in 0.6 s and 0.6 s, for tests", { connectMs: 600, checkMs: 600 }),
   "ssh-install": ssh("copy a matching Linux helper before opening a view-only map", { connectMs: 300, installMs: 2200, checkMs: 500 }, { viewOnly: true }),
@@ -518,20 +550,28 @@ function hostsOf(plan: SshScenario, local: MockServer, base: ScenarioBase): Mock
     now,
     token: base.token,
     build: () => local.build,
-    makeServer: () => {
+    makeServer: (host, path) => {
+      const rootPath = path.startsWith("~") ? HOST_ROOT + path.slice(1) : path;
+      const source = plan.sources?.find((s) => s.host === host && s.path === path);
+      const tree = source ? sourceTree(source.mark, source.seed) : { seed: 23, topNames: HOST_TOP };
       const server = new MockServer({
         token: base.token,
-        rootPath: HOST_ROOT,
+        rootPath,
         scanMs: Math.max(1, plan.scanMs),
         now,
         noReveal: true,
         delete: plan.viewOnly ? undefined : plan.delete ?? DELETE,
-        makeTree: (n, deleted) => generateTree({ rootPath: HOST_ROOT, nodes: 3000, seed: 23, sizeSpread: base.sizeSpread, chainShare: 0.1, topNames: HOST_TOP, omit: deleted, idOffset: (n - 1) * 1_000_003 }),
+        makeTree: (n, deleted) => generateTree({
+          rootPath, nodes: 3000, sizeSpread: base.sizeSpread, chainShare: 0.1,
+          ...tree, omit: deleted, idOffset: (n - 1) * 1_000_003,
+        }),
       });
-      if (plan.scanMs === 0) server.finishScan();
+      if (source) readyWithMark(server);
+      else if (plan.scanMs === 0) server.finishScan();
       return server;
     },
   });
   if (plan.open) hosts.openHost("build-host");
+  for (const { host, path } of plan.sources ?? []) hosts.openHost(host, path);
   return hosts;
 }
