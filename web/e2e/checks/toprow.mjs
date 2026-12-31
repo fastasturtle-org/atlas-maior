@@ -1,7 +1,7 @@
 // Sweep the map with the pointer. The masthead, footer and map stay put,
 // the path follows the pointer without a popup and returns to the selection on exit.
 import { join } from "node:path";
-import { launch, sleep } from "../cdp.mjs";
+import { launch, sleep, until } from "../cdp.mjs";
 
 /**
  * The callouts of the path line: key (the path to the folder), its name, rule, leader and title as
@@ -250,6 +250,61 @@ async function hoverRules(ctx, failures, notes) {
   }
 }
 
+/** Marking a folder adds Review and Undo alongside the age key and any access warning. */
+async function ageNotices(ctx, failures) {
+  if (!ctx.mock) return;
+  const p = await launch({ w: 1366, h: 768, headed: ctx.headed });
+  const click = async (selector, count = 1) => {
+    const r = await p.rect(selector);
+    if (!r?.w) throw Error(`${p.step}: missing ${selector}`);
+    await p.click(r.x + r.w / 2, r.y + r.h / 2, { count });
+  };
+  try {
+    for (const [scenario, theme] of [["set-warnings", "light"], ["partial-windows", "dark"]]) {
+      p.step = `Age with review and notices: ${scenario}`;
+      await p.viewport(1366, 768);
+      await p.nav(ctx.with({ theme }, await ctx.scenario(scenario)));
+      if (!(await p.waitReady())) throw Error("the map did not appear");
+      if (scenario === "partial-windows") {
+        const edge = await p.rect("#panel-edge");
+        const x = edge.x + edge.w / 2;
+        await p.mouse("mousePressed", x, 200, { button: "left", buttons: 1 });
+        await p.mouse("mouseMoved", x - 60, 200, { button: "left", buttons: 1 });
+        await p.mouse("mouseReleased", x - 60, 200, { button: "left" });
+        await sleep(350);
+      }
+      await click("#list .row", 2);
+      if (!(await until(() => p.visible("#up"), { timeout: 5000 }))) throw Error("the folder did not open");
+      await click("#key-mode [data-mode=age]");
+      const before = await p.text("#review-marks b");
+      await click(".set-toggle");
+      if (!(await until(() => p.visible("#status-message .notice-action"), { timeout: 5000 }))) throw Error("missing Undo");
+      for (const width of [1366, 1322, 1200, 1600, 1024, 700]) {
+        await p.viewport(width, 768);
+        await sleep(180);
+        const clipped = await p.js(`(() => {
+          const selectors = ["#scan-root", "#status-message .notice-action", "#commands", "#rescan", "#names"];
+          if (${scenario === "partial-windows"}) selectors.push("#scan-access");
+          return selectors.filter(selector => {
+            const el = document.querySelector(selector);
+            const r = el.getBoundingClientRect();
+            return r.width < 12 || r.right > innerWidth || el.scrollWidth > el.clientWidth + 1 ||
+              !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+          });
+        })()`);
+        if (clipped.length) failures.push(`${scenario} at ${width}px: clipped ${clipped.join(", ")}`);
+        if (width === 1366 || width === 1322 || width === 700) await p.shot(join(ctx.out, `age-${scenario}-${width}.png`));
+      }
+      await click("#status-message .notice-action");
+      if (!(await until(async () => (await p.text("#review-marks b")) === before || !(await p.visible("#review-marks")), { timeout: 5000 })))
+        failures.push(`${scenario}: Undo did not restore the marks`);
+    }
+    for (const e of p.takeErrors()) failures.push(`${e.kind} ${e.text ?? e.status}`);
+  } finally {
+    await p.close();
+  }
+}
+
 export default async function toprow(ctx) {
   const failures = [];
   const notes = [];
@@ -265,5 +320,6 @@ export default async function toprow(ctx) {
     await run(ctx, size, failures, notes);
   await upright(ctx, failures, notes);
   await hoverRules(ctx, failures, notes);
+  await ageNotices(ctx, failures);
   return { failures, notes };
 }

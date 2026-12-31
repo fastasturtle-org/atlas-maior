@@ -14,8 +14,16 @@
 .app[data-layout="sheet"] .folio-notices:has(.scan-access:not([hidden])) { display: flex; }
 .app[data-layout="sheet"] .folio-notices > :not(.scan-access) { display: none; }
 .app[data-layout="sheet"] .scan-access { font-size: 12px; }
-@media (max-width: 460px) {
+@media (max-width: 479px) {
   .topbar:has(.scan-access:not([hidden])) .names-toggle { display: none; }
+}
+@media (max-width: 420px) {
+  .app[data-layout="sheet"] .topbar:has(.scan-access:not([hidden])) { padding-inline: 6px; gap: 4px; }
+}
+@media (max-width: 380px) {
+  /* The To delete tab remains in the sheet header. */
+  .app[data-layout="sheet"] .topbar:has(.scan-access:not([hidden])):has(#up:not([hidden])) .review-marks { display: none; }
+  .app[data-layout="sheet"] .scan-access .icon { display: none; }
 }
 .title-block[data-kind="failed"] .tb-row { flex-wrap: wrap; }
 .title-block[data-kind="failed"] .tb-note {
