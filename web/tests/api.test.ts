@@ -3,6 +3,7 @@ import { mockFetch } from "../mock/fetch.ts";
 import { ApiClient, TOKEN_HEADER } from "../src/api/client.ts";
 import { ApiError, isNotFound, NotReadyError, StaleScanError } from "../src/api/errors.ts";
 import { NodeCache } from "../src/api/nodes.ts";
+import type { SetView } from "../src/api/set.ts";
 import { Kind, type NodeInfo } from "../src/api/types.ts";
 import { makeServer, ROOT } from "./helpers.ts";
 
@@ -16,6 +17,37 @@ function recordingFetch(status: number, body: unknown) {
 }
 
 describe("ApiClient requests", () => {
+  it("uses one bounded request in entry order for a large group on a host", async () => {
+    const { calls, fetch } = recordingFetch(200, { revision: 12 });
+    const api = new ApiClient({ token: "secret", tree: "h-0123456789", fetch });
+    const ids = Array.from({ length: 10_000 }, (_, i) => 20_000 + 3 * i);
+    const view = { revision: 11, places: ids.length, members: [...ids].reverse().map((entry) => ({ entry })) } as SetView;
+    const group = ids.filter((_, i) => i % 4 === 0 || i % 4 === 3);
+    await expect(api.removeFromSet(group, 11, view)).resolves.toBe(12);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.init?.method).toBe("POST");
+    const url = new URL(calls[0]!.url, "http://localhost");
+    expect(url.pathname).toBe("/api/v1/trees/h-0123456789/set/remove");
+    expect(url.searchParams.get("selection")).toBe("10000-" + "9".repeat(2500));
+    expect(url.searchParams.get("revision")).toBe("11");
+    expect(url.searchParams.has("entry")).toBe(false);
+    expect(url.href.length).toBeLessThan(2700);
+    await expect(api.removeFromSet(group, 10, view)).rejects.toMatchObject({ code: "stale_revision" });
+    await expect(api.removeFromSet([...group, 19], 11, view)).rejects.toMatchObject({ code: "stale_revision" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps ordinary unmarks simple and switches before long IDs exhaust the URL", async () => {
+    const { calls, fetch } = recordingFetch(200, { revision: 2 });
+    const api = new ApiClient({ token: "secret", fetch });
+    await api.removeFromSet([5, 3], 1);
+    expect(calls[0]!.url).toBe("/api/v1/set/remove?entry=5%2C3&revision=1");
+    const members = Array.from({ length: 1000 }, (_, i) => ({ entry: i + 999_999 }));
+    const view = { members, revision: 2, places: members.length } as SetView;
+    await api.removeFromSet(members.map((m) => m.entry), 2, view);
+    expect(calls[1]!.url).toContain("selection=1000-" + "f".repeat(250));
+  });
+
   it("sends a reviewed drive folder only to the local, pinned scan", async () => {
     const { calls, fetch } = recordingFetch(200, { result: "added", revision: 12, absorbed: 0 });
     const api = new ApiClient({ token: "secret", fetch });

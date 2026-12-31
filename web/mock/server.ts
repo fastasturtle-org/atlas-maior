@@ -555,7 +555,7 @@ export class MockServer {
       case "POST /api/v1/set/keep":
         return this.editSet(q, true);
       case "POST /api/v1/set/remove": {
-        const entries = entryList(q);
+        const entries = entryList(q, this.set.members);
         if (this.deleting()) throw new HttpError(409, { error: "delete_running", message: "a delete runs" });
         const removed = this.set.removeEntries(entries);
         if (removed === 0) throw new HttpError(404, { error: "not_found", message: "no such marked item" });
@@ -1016,8 +1016,21 @@ function badParam(name: string): HttpError {
   return new HttpError(400, { error: "bad_parameter", message: `bad parameter ${name}` });
 }
 
-/** `entry=3,5,9`: 1 to 1000 entries, each a whole number from 1; a repeated one counts once. */
-function entryList(q: URLSearchParams): number[] {
+/** Small lists use entry IDs. A large group addresses a subset of one exact revision. */
+function entryList(q: URLSearchParams, members: readonly { entry: number }[]): number[] {
+  if (q.getAll("revision").length !== 1 || q.getAll("entry").length + q.getAll("selection").length !== 1)
+    throw badParam("query");
+  if (q.has("selection")) {
+    const match = /^([1-9]\d{0,4})-([0-9a-f]{1,2500})$/.exec(q.get("selection")!);
+    if (!match) throw badParam("selection");
+    const count = Number(match[1]);
+    const digits = match[2]!;
+    if (count > 10_000 || digits.length !== Math.ceil(count / 4) || /^0+$/.test(digits) ||
+        (count % 4 !== 0 && parseInt(digits.at(-1)!, 16) >= 1 << (count % 4))) throw badParam("selection");
+    if (count !== members.length) throw new HttpError(409, { error: "stale_revision", message: "The marks changed." });
+    return members.map((m) => m.entry).sort((a, b) => a - b)
+      .filter((_, i) => parseInt(digits[i >> 2]!, 16) & (1 << (i % 4)));
+  }
   const text = q.get("entry");
   if (text === null) throw badParam("entry");
   const parts = text.split(",");

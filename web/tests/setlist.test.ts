@@ -268,6 +268,18 @@ describe("the set list on sheet II", () => {
     expect(t.controller.set.removeEntries).toHaveBeenCalledWith([3, 4, 6], 5);
   });
 
+  it("keeps the rows mounted while a pending edit disables submission", () => {
+    const t = rig();
+    const first = t.root.querySelector(".set-list-main");
+    const button = t.root.querySelector<HTMLButtonElement>(".set-list-delete")!;
+    t.store.update({ pendingMarks: 1 });
+    expect(button.disabled).toBe(true);
+    expect(t.root.querySelector(".set-list-main")).toBe(first);
+    t.store.update({ pendingMarks: 0 });
+    expect(button.disabled).toBe(false);
+    expect(t.root.querySelector(".set-list-main")).toBe(first);
+  });
+
   it("shows marks, exclusions and Undo when the host only allows review", () => {
     const t = rig({ status: { ...status(false), reviewEnabled: true } });
     expect(t.root.querySelectorAll(".set-list-row")).toHaveLength(MEMBERS.length);

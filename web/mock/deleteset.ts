@@ -70,7 +70,8 @@ export class MockSet {
   /** Takes out the members of these entries as one change; the number taken out. */
   removeEntries(entries: readonly number[]): number {
     const before = this.copy();
-    this.members = this.members.filter((m) => !entries.includes(m.entry));
+    const selected = new Set(entries);
+    this.members = this.members.filter((m) => !selected.has(m.entry));
     const removed = before.length - this.members.length;
     this.changed(removed > 0, before);
     return removed;

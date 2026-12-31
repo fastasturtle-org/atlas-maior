@@ -222,6 +222,27 @@ describe("mock undo and list remove of the set", () => {
     expect(set.members).toEqual(before);
   });
 
+  it("binds a group selection to the member count and revision, with one Undo", () => {
+    const { server } = makeServer({ review: true });
+    server.finishScan();
+    const call = (path: string) => server.handle({ method: "POST", url: "/api/v1/" + path, headers: { "x-maior-token": TOKEN } });
+    for (const name of ["d", "c", "a", "e", "b"]) server.set.add("/root/" + name);
+    server.set.keep("/root/c/kept");
+    const before = structuredClone(server.set.members);
+    const rev = server.set.revision;
+    for (const bad of ["5-00", "05-91", "5-9", "5-93", "5-Z1", "5-91&entry=1", "5-91&selection=5-91", "5-91&revision=" + rev])
+      expect(call("set/remove?revision=" + rev + "&selection=" + bad).status).toBe(400);
+    expect(call("set/remove?revision=" + (rev - 1) + "&selection=5-91").status).toBe(409);
+    expect(call("set/remove?revision=" + rev + "&selection=4-9").status).toBe(409);
+    expect(server.set.members).toEqual(before);
+    expect(call("set/remove?revision=" + rev + "&selection=5-91")).toMatchObject({
+      status: 200, body: { removed: 3, revision: rev + 1 },
+    });
+    expect(server.set.members).toEqual(before.slice(1, 3));
+    expect(call("set/undo?revision=" + (rev + 1)).status).toBe(200);
+    expect(server.set.members).toEqual(before);
+  });
+
   it("answers set/remove with a list as one change, set/undo, and the rule of each member", () => {
     const { server } = makeServer({ delete: { answer: "confirm", confirmMs: 1000, removeMs: 1000 } });
     server.finishScan();

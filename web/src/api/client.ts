@@ -38,6 +38,20 @@ import { readErrorSample, toCauses } from "./types.ts";
 
 export const TOKEN_HEADER = "X-Maior-Token";
 
+/** One bit per top-level mark in entry-ID order. Display order can change on a rescan. */
+function memberSelection(ids: readonly number[], revision: number, view?: SetView | null): string {
+  const stale = () => new ApiError(409, "stale_revision", "The review list changed.");
+  if (!view || view.revision !== revision || view.places !== view.members.length) throw stale();
+  const order = view.members.map((m) => m.entry).sort((a, b) => a - b);
+  const selected = new Set(ids);
+  const digits = new Uint8Array(Math.ceil(order.length / 4));
+  order.forEach((id, i) => {
+    if (selected.delete(id)) digits[i >> 2]! |= 1 << (i % 4);
+  });
+  if (selected.size) throw stale();
+  return order.length + "-" + Array.from(digits, (digit) => digit.toString(16)).join("");
+}
+
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface ApiClientOptions {
@@ -384,10 +398,15 @@ export class ApiClient {
     return this.request<SetEdit>("POST", "set/keep", this.pinned({ id, revision }));
   }
 
-  /** Takes out 1 to 1000 places as one change. */
-  async removeFromSet(entries: number | readonly number[], revision: number): Promise<number> {
-    const entry = typeof entries === "number" ? String(entries) : entries.join(",");
-    return (await this.request<{ revision: number }>("POST", "set/remove", { entry, revision })).revision;
+  /** One request, one revision and one Undo even when a group exceeds the URL budget. */
+  async removeFromSet(entries: number | readonly number[], revision: number, view?: SetView | null): Promise<number> {
+    const ids = typeof entries === "number" ? [entries] : entries;
+    const entry = ids.join(",");
+    // URLSearchParams escapes each comma as %2C. Leave room for the remote route and revision.
+    const query: Query = ids.length <= 1000 && entry.length + 2 * (ids.length - 1) <= 7000
+      ? { entry, revision }
+      : { selection: memberSelection(ids, revision, view), revision };
+    return (await this.request<{ revision: number }>("POST", "set/remove", query)).revision;
   }
 
   /** Puts back the set as before its newest change, when `revision` is still the current one. */

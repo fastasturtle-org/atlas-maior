@@ -165,26 +165,25 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
   const bySize = (a: { bytes: number; gone: boolean }, b: { bytes: number; gone: boolean }) => Number(a.gone) - Number(b.gone) || b.bytes - a.bytes;
   const groupOf = (head: string | null, list: typeof rows): SetListGroup => {
     const bytes = list.reduce((sum, r) => sum + r.bytes, 0);
-    return { head, count: plural(list.length, "item", "items"), size: formatFigure(bytes), bytes, rows: [...list].sort(bySize) };
+    return { head, count: plural(list.length, "item", "items"), size: formatFigure(bytes), bytes, rows: list.sort(bySize) };
   };
   let groups: SetListGroup[];
   if (sort === "size") {
     for (const r of rows) r.folder = folder(r.segments.slice(0, -1));
     groups = rows.length ? [groupOf(null, rows)] : [];
-  } else if (sort === "reason") {
-    const by = new Map<string, typeof rows>();
-    for (const r of rows) {
-      r.folder = folder(r.segments.slice(0, -1));
-      by.set(r.reason, [...(by.get(r.reason) ?? []), r]);
-    }
-    groups = [...by].map(([reason, list]) => groupOf(reason, list));
   } else {
     const by = new Map<string, typeof rows>();
     for (const r of rows) {
-      const top = r.segments.length > 1 ? r.segments[0]! : "";
-      by.set(top, [...(by.get(top) ?? []), r]);
+      const key = sort === "reason" ? r.reason : r.segments.length > 1 ? r.segments[0]! : "";
+      const list = by.get(key);
+      if (list) list.push(r);
+      else by.set(key, [r]);
     }
-    groups = [...by].map(([, list]) => {
+    groups = [...by].map(([key, list]) => {
+      if (sort === "reason") {
+        for (const r of list) r.folder = folder(r.segments.slice(0, -1));
+        return groupOf(key, list);
+      }
       const shared = common(list.map((r) => r.segments.slice(0, -1)));
       for (const r of list) {
         const inner = r.segments.slice(shared.length, -1);
@@ -478,12 +477,14 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   store.subscribe((state, prev) => {
     if (
       changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "deletion", "selection", "viewport") ||
-      canDeleteSet(state) !== canDeleteSet(prev) || removalPending(state) !== removalPending(prev) || staleSetMap(state) !== staleSetMap(prev) ||
+      removalPending(state) !== removalPending(prev) || staleSetMap(state) !== staleSetMap(prev) ||
       (state.sheet === "set" && (changed(state, prev, "layout", "camera", "current") || displayedScan(state) !== displayedScan(prev))) ||
       state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
       canReview(state.status) !== canReview(prev.status) || state.status?.deleteEnabled !== prev.status?.deleteEnabled
     ) {
       render(state);
+    } else if (state.sheet === "set" && canDeleteSet(state) !== canDeleteSet(prev)) {
+      remove.disabled = !canDeleteSet(state);
     }
   });
   render(store.get());

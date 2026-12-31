@@ -243,10 +243,12 @@ export class SetActions {
   /** Takes places out of the set as one change. */
   removeEntries(entries: readonly number[], revision = this.store.get().deleteSet?.revision): Promise<void> {
     if (revision === undefined) return this.refresh();
-    const members = (this.store.get().deleteSet?.members ?? []).filter((m) => entries.includes(m.entry));
+    const view = this.store.get().deleteSet;
+    const selected = new Set(entries);
+    const members = (view?.members ?? []).filter((m) => selected.has(m.entry));
     const bytes = members.reduce((sum, m) => sum + (m.id === null ? 0 : m.allocated), 0);
     const what = members.length === 1 ? lastName(members[0]!.path) : plural(entries.length, "item", "items");
-    return this.change(() => this.api.removeFromSet(entries, revision), `Unmarked ${what}${sized(bytes)}`);
+    return this.change(() => this.api.removeFromSet(entries, revision, view), `Unmarked ${what}${sized(bytes)}`);
   }
 
   removeEntry(entry: number): Promise<void> {

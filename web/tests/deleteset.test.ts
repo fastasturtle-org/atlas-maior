@@ -55,6 +55,27 @@ function dirs(node: MockNode): MockNode[] {
 }
 
 describe("the delete set in the page", () => {
+  it.each([1000, 1001])("unmarks %i items together and restores the entire group and exclusions once", async (size) => {
+    const t = await ready({ review: true });
+    const set = t.server.set;
+    set.batch(() => {
+      set.add(ROOT + "/Archive");
+      set.keep(ROOT + "/Archive/pin.txt");
+      for (let i = 0; i < size; i++) set.add(ROOT + "/Photos/p" + i);
+      set.keep(ROOT + "/Photos/p1/keep");
+    });
+    await t.controller.set.refresh();
+    const before = structuredClone(set.members);
+    const revision = set.revision;
+    const ids = before.slice(1).reverse().map((m) => m.entry);
+    await t.controller.set.removeEntries(ids, revision);
+    expect(set.revision).toBe(revision + 1);
+    expect(set.members).toEqual([before[0]]);
+    await t.controller.set.undo();
+    expect(set.revision).toBe(revision + 2);
+    expect(set.members).toEqual(before);
+  });
+
   it("checks the disk on review even when the previous unchecked list is still arriving", async () => {
     const t = await ready();
     const [a] = dirs(t.tree().root);
