@@ -251,6 +251,10 @@ export function bindKeys(
     const origin = event.target as Element | null;
     const inField = !!origin?.closest?.("input, textarea, select, [contenteditable]");
     const state = store.get();
+    // Tab can reach a different machine before Enter switches to it. Never send
+    // a map action (including Undo) to the source behind that focused button.
+    if (origin?.closest?.(".rail-source:not(.is-current)") &&
+        action !== "escape" && action !== "commands" && action !== "home" && action !== "theme") return;
     if (state.homeOpen && !modalOpen() && !state.hostDialog) {
       // Enter and Space activate the focused link or button. No edit, delete
       // or navigation shortcut may reach the map under this page.
@@ -300,8 +304,6 @@ export function bindKeys(
     // Plain keys belong to text fields, buttons and menus that have focus.
     if (inField || store.get().commandsOpen || store.get().menu || store.get().matchesOpen || store.get().hostDialog) return;
     if (action === "open" && origin?.closest?.("button, a, [role=option]")) return;
-    // Keyboard focus on another machine's sheet must never edit the current map.
-    if (origin?.closest?.(".rail-source:not(.is-current)") && (action === "set" || action === "delete")) return;
     // An arrow that a focused control used (the panel edge) is not a map key.
     if (event.key.startsWith("Arrow") && event.defaultPrevented) return;
     // Up and Down move the selection only while the focus is on the map, the path line, the chain or the page.
