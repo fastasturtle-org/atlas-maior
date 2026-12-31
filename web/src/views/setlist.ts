@@ -8,7 +8,7 @@ import { visibleMap } from "../model/camera.ts";
 import { nativePath } from "../model/platform.ts";
 import { shortcutKey } from "./layoutkey.ts";
 import { ROOT_ID } from "../model/setsheet.ts";
-import { anyDeleteRuns, canDeleteSet, displayedScan, hostName, isScanning, type AppState } from "../state/app-state.ts";
+import { canDeleteSet, displayedScan, hostName, isScanning, removalPending, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 import { icon } from "./icons.ts";
@@ -121,7 +121,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
   const separator = nativePath("/", state.status);
   const folder = (names: string[]) => names.length ? safeText(names.join(separator)) + separator : "";
   const off = state.status !== null && !canReview(state.status);
-  const runs = anyDeleteRuns(state);
+  const runs = removalPending(state);
   const layout: TreemapLayout | null = state.layout?.rootId === ROOT_ID ? visibleMap(state) : null;
   const work = new Map(runs ? (state.setDeletion?.progress?.members ?? []).map((p) => [p.path, WORK_WORDS[p.state]]) : []);
   const outcome = deleteOutcome(state.setDeletion, root, isScanning(state), state.status);
@@ -473,7 +473,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   store.subscribe((state, prev) => {
     if (
       changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "deletion", "selection", "viewport") ||
-      canDeleteSet(state) !== canDeleteSet(prev) ||
+      canDeleteSet(state) !== canDeleteSet(prev) || removalPending(state) !== removalPending(prev) ||
       (state.sheet === "set" && (changed(state, prev, "layout", "camera", "current") || displayedScan(state) !== displayedScan(prev))) ||
       state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
       canReview(state.status) !== canReview(prev.status) || state.status?.deleteEnabled !== prev.status?.deleteEnabled

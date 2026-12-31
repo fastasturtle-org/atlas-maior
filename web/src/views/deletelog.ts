@@ -5,9 +5,13 @@ import type { AppState } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
 
-/** Keep the outcome with the warning even when the map replaces the original selection or review. */
-export function unloggedDeletion(p: DeleteProgress | SetDeleteProgress): string | null {
-  if (p.logError == null || (p.state !== "done" && p.state !== "failed")) return null;
+/** A reload can lose the original selection. Keep the recovered result even if the log succeeded. */
+export function deletionReport(p: DeleteProgress | SetDeleteProgress, recovered = false): AppState["deletionReport"] {
+  if ((!recovered && p.logError == null) || (p.state !== "done" && p.state !== "failed")) return null;
+  return { outcome: outcomeText(p), logFailed: p.logError != null };
+}
+
+function outcomeText(p: DeleteProgress | SetDeleteProgress): string {
   if (p.errors > 0) return `${plural(p.removed.files, "file", "files")} deleted. ${plural(p.errors, "deletion error", "deletion errors")}.`;
   if (p.state === "failed" || p.problem) {
     if ("id" in p && !p.rescan && !p.removed.files && !p.removed.bytes) return "Nothing was deleted.";
@@ -25,15 +29,18 @@ export function mountDeleteLog(root: HTMLElement, store: Store<AppState>): void 
   const outcome = el("span");
   const warning = el("strong");
   const dismiss = el("button", { class: "link-button", text: "Dismiss", attrs: { type: "button", "aria-label": "Dismiss deletion log warning" } });
-  dismiss.addEventListener("click", () => store.update({ unloggedDeletion: null }));
+  dismiss.addEventListener("click", () => store.update({ deletionReport: null }));
   root.replaceChildren(el("p", { attrs: { role: "status", "aria-atomic": "true" } }, outcome, " ", warning), dismiss);
   const render = (state: AppState) => {
-    root.hidden = state.unloggedDeletion === null;
-    setText(outcome, state.unloggedDeletion ?? "");
-    setText(warning, root.hidden ? "" : "Could not write to the deletion log.");
+    const report = state.deletionReport;
+    root.hidden = report === null;
+    root.classList.toggle("is-warning", !!report?.logFailed);
+    setText(outcome, report?.outcome ?? "");
+    setText(warning, report?.logFailed ? "Could not write to the deletion log." : "");
+    dismiss.setAttribute("aria-label", report?.logFailed ? "Dismiss deletion log warning" : "Dismiss deletion result");
   };
   store.subscribe((state, prev) => {
-    if (state.unloggedDeletion !== prev.unloggedDeletion) render(state);
+    if (state.deletionReport !== prev.deletionReport) render(state);
   });
   render(store.get());
 }

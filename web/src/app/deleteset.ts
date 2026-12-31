@@ -7,9 +7,9 @@ import { safeText } from "../format/names.ts";
 import { currentDriveReview, driveReviewTarget, reviewableDriveFolder } from "../model/drivereview.ts";
 import { nativePath } from "../model/platform.ts";
 import { placeState, setMove } from "../model/setstate.ts";
-import { unloggedDeletion } from "../views/deletelog.ts";
+import { deletionReport } from "../views/deletelog.ts";
 import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
-import { anyDeleteRuns, canDeleteSet, deleteRuns, displayedScan, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
+import { canDeleteSet, deleteRuns, displayedScan, removalPending, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
 
@@ -89,7 +89,7 @@ export class SetActions {
     }
     if (status.deleteEnabled && !this.resumed) {
       this.resumed = true;
-      void this.resume();
+      if (!this.store.get().deletion) void this.resume();
     }
     const { deleteSet: shown, marksRefreshing } = this.store.get();
     if (!marksRefreshing && shown && shown.revision === status.set.revision && shown.scanId === status.scanId) return;
@@ -314,7 +314,7 @@ export class SetActions {
       }
       return false;
     }
-    if (anyDeleteRuns(state)) {
+    if (removalPending(state)) {
       this.host.notify(RUNS_TEXT);
       return false;
     }
@@ -341,7 +341,7 @@ export class SetActions {
       const revision = this.store.get().deleteSet?.revision ?? null;
       this.store.update({
         setDeletion: { phase: progress.state, progress, message: null, revision },
-        unloggedDeletion: unloggedDeletion(progress),
+        deletionReport: deletionReport(progress),
       });
     }
   }
@@ -363,7 +363,7 @@ export class SetActions {
     if (this.stopped || !status || !deleteSet || !canDeleteSet(state)) return;
     this.host.showSheet("set");
     this.host.dropNotice();
-    this.store.update({ setDeletion: { phase: "asking", progress: null, message: null }, unloggedDeletion: null });
+    this.store.update({ setDeletion: { phase: "asking", progress: null, message: null }, deletionReport: null });
     const attempt = newDeleteAttempt();
     try {
       if (deleteSet.scanId === null || deleteSet.scanId !== displayedScan(this.store.get()) || deleteSet.scanId !== this.api.scanId) {
@@ -415,7 +415,7 @@ export class SetActions {
             progress.members.every((m) => m.state === "removed")) this.host.showSheet("disk");
         if (progress.result && (this.api.scanId ?? 0) < progress.result.scanId) await this.host.openTree(progress.result.scanId);
         if (this.stopped) return;
-        next("done", { unloggedDeletion: unloggedDeletion(progress) });
+        next("done", { deletionReport: deletionReport(progress) });
         this.tellResult();
         await this.refresh(true);
         void this.host.poll();
@@ -424,7 +424,7 @@ export class SetActions {
         next("cancelled");
         return;
       case "failed":
-        next("failed", { unloggedDeletion: unloggedDeletion(progress) });
+        next("failed", { deletionReport: deletionReport(progress) });
         this.tellResult();
         void this.refresh(true);
         void this.host.poll();
@@ -436,13 +436,13 @@ export class SetActions {
 
   /** The result of the delete: on sheet II when it has something to read, else in the status line. */
   private tellResult(): void {
-    const { setDeletion, sheet, status, unloggedDeletion } = this.store.get();
+    const { setDeletion, sheet, status, deletionReport } = this.store.get();
     if (!setDeletion || sheet === "set") return;
     const p = setDeletion.progress;
     const result = reviewPhase(setDeletion, status?.rootPath ?? "");
     const read = result.tone === "error" || p?.state === "failed" || (p?.members ?? []).some((m) => m.state === "not_reached");
     if (!read) {
-      if (!unloggedDeletion) this.host.notify(result.text);
+      if (!deletionReport) this.host.notify(result.text);
       return;
     }
     this.host.showSheet("set");

@@ -26,27 +26,32 @@ export function readToken(url: URL): string | null {
 }
 
 const TOKEN_KEY = "maior.token";
+export const ITEM_ATTEMPT_KEY = "maior.itemAttempt";
 
-type TokenStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 /**
  * The token of this tab: from the address if it has one (it replaces the
  * stored one), else from session storage, so that a reload keeps working.
  * Session storage belongs to the origin and ends with the tab.
  */
-export function loadToken(url: URL, storage: TokenStorage): string | null {
+export function loadToken(url: URL, storage: TabStorage): string | null {
   const fromUrl = readToken(url);
   try {
-    if (fromUrl) storage.setItem(TOKEN_KEY, fromUrl);
+    if (fromUrl && fromUrl !== storage.getItem(TOKEN_KEY)) {
+      storage.removeItem(ITEM_ATTEMPT_KEY);
+      storage.setItem(TOKEN_KEY, fromUrl);
+    }
     return fromUrl ?? storage.getItem(TOKEN_KEY);
   } catch {
     return fromUrl;
   }
 }
 
-export function forgetToken(storage: TokenStorage): void {
+export function forgetToken(storage: TabStorage): void {
   try {
     storage.removeItem(TOKEN_KEY);
+    storage.removeItem(ITEM_ATTEMPT_KEY);
   } catch {
     // Storage that is not available holds no token.
   }

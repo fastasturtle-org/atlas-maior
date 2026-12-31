@@ -8,7 +8,7 @@ import { mapIndex } from "../model/mapindex.ts";
 import type { MapLabel } from "../render/labels.ts";
 import { deeperTarget } from "../model/chain.ts";
 import { narrowTarget, widenTarget } from "../model/trail.ts";
-import { anyDeleteRuns, canDeleteSet, colourModes, isScanning, marksPending, type AppState } from "../state/app-state.ts";
+import { canDeleteSet, colourModes, isScanning, marksPending, removalPending, type AppState } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { el } from "./dom.ts";
 import { foundCommands } from "./found.ts";
@@ -183,7 +183,7 @@ function setCommands(
   const words = setMoveWords(state, shownPlace(state));
   const set = state.deleteSet;
   const on = canReview(state.status) && set !== null;
-  const runs = anyDeleteRuns(state);
+  const runs = removalPending(state);
   // While a delete runs the commands stay in the list, off: the second column says so and a run only says why.
   const later = (c: Command | null, text = WAIT_TEXT): Command | null => (c && runs ? { ...c, detail: AFTER_DELETE, run: () => controller.notify(text) } : c);
   const action = (id: string, label: string, run: () => void, iconName: IconName = "set"): Command => ({ id, label, detail: "", icon: iconName, shortcut: null, section: "Actions", run });
@@ -402,7 +402,7 @@ export function mountCommands(
   store.subscribe((state, prev) => {
     // Saving a preview can finish after the map and its commands are already visible.
     if (state.commandsOpen && prev.commandsOpen &&
-        (state.deleteSet !== prev.deleteSet || canDeleteSet(state) !== canDeleteSet(prev) ||
+        (state.deleteSet !== prev.deleteSet || canDeleteSet(state) !== canDeleteSet(prev) || removalPending(state) !== removalPending(prev) ||
          state.selection !== prev.selection || state.hosts !== prev.hosts ||
          state.layout !== prev.layout || state.status?.lastScanSaved !== prev.status?.lastScanSaved ||
          state.status?.sshSources !== prev.status?.sshSources || state.status?.sshBundleMissing !== prev.status?.sshBundleMissing)) renderList(true);

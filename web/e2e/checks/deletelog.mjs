@@ -1,6 +1,61 @@
 import { join } from "node:path";
 import { launch, sleep, until } from "../cdp.mjs";
 
+// On reload, hold the first progress reply until both the review and the new map have loaded.
+function waitForProgress() {
+  const send = window.fetch;
+  window.posts = window.reads = 0;
+  window.fetch = async (url, options) => {
+    const path = new URL(url, location.href).pathname;
+    if (path.endsWith("/delete") && options?.method === "POST") window.posts++;
+    const response = await send(url, options);
+    if (path === "/api/v1/delete" && options?.method === "GET" && ++window.reads === 1) {
+      await new Promise((resolve) => { window.release = resolve; });
+    }
+    return response;
+  };
+}
+
+async function reloadItem(ctx, page, wait) {
+  page.step = "reload while the mock is removing a single folder";
+  await page.viewport(1320, 845);
+  await page.nav(await ctx.scenario("delete-log-error"));
+  if (!(await page.waitReady())) throw new Error("Missing mock map");
+  await page.js("document.querySelector('#list .row').click()");
+  if (!(await wait("document.querySelector('.delete-now:enabled')?.offsetWidth > 0"))) throw new Error("Missing Delete now");
+  await page.js("document.querySelector('.delete-now').click()");
+  if (!(await wait("document.body.innerText.includes('Deleting build')"))) throw new Error("No running job");
+  const hook = await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "(" + waitForProgress.toString() + ")()" });
+  await page.send("Page.reload");
+  if (!(await wait("!!window.release && document.querySelector('#list .row')?.offsetWidth > 0"))) throw new Error("No recovery read");
+  await page.key("2");
+  if (!(await wait("document.querySelector('.set-list-delete')?.disabled && document.querySelector('.set-list-clear')?.disabled"))) {
+    throw new Error("The new page allowed changes before the first progress reply");
+  }
+  await page.key("1");
+  await page.js("window.release()");
+  const warning = "document.querySelector('#delete-log:not([hidden]) p')?.innerText.includes('Item deleted. Could not write to the deletion log.')";
+  if (!(await wait(warning + " && !window.posts"))) throw new Error("The recovered outcome is missing or a POST was replayed");
+  await sleep(700);
+  await page.shot(join(ctx.out, "item-reloaded.png"));
+  await page.js("document.querySelector('#delete-log button').click()");
+  await page.send("Page.reload");
+  if (!(await page.waitReady()) || !(await page.js("!window.posts && !window.reads && document.querySelector('#delete-log').hidden"))) {
+    throw new Error("Dismissed item result came back");
+  }
+  await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: hook.result.identifier });
+  page.step = "blocked tab storage still lets the original page follow a cancelled request";
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: "for (const key of ['getItem', 'setItem', 'removeItem']) Object.defineProperty(sessionStorage, key, { value() { throw new Error('Storage disabled'); } })",
+  });
+  await page.nav(await ctx.scenario("delete-cancel"));
+  if (!(await page.waitReady())) throw new Error("Missing map without tab storage");
+  await page.js("document.querySelector('#list .row').click()");
+  if (!(await wait("document.querySelector('.delete-now:enabled')?.offsetWidth > 0"))) throw new Error("Missing Delete now");
+  await page.js("document.querySelector('.delete-now').click()");
+  if (!(await wait("document.body.innerText.includes('Cancelled. Nothing was deleted.')"))) throw new Error("Missing cancellation");
+}
+
 export default async function deletelog(ctx) {
   const failures = [];
   if (!ctx.mock || process.env.MAIOR_API) return { failures, notes: ["mock only"] };
@@ -43,6 +98,8 @@ export default async function deletelog(ctx) {
       if (await page.visible("#delete-log")) failures.push(`${kind}: Dismiss left the warning open`);
       for (const error of page.takeErrors()) failures.push(`${kind}: ${error.kind} ${error.text ?? error.status}`);
     }
+    await reloadItem(ctx, page, wait);
+    for (const error of page.takeErrors()) failures.push("reload: " + error.text);
   } finally {
     await page.close();
   }

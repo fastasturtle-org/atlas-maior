@@ -40,7 +40,7 @@ import {
   type Viewport,
 } from "../state/app-state.ts";
 import { DEFAULT_INPUTS, type Scheme, type ThemeChoice, type ThemeInputs } from "../theme/inputs.ts";
-import { hashFor, parentPath, pathFromHash, sheetFromHash, withSheet } from "../state/location.ts";
+import { hashFor, parentPath, pathFromHash, sheetFromHash, withSheet, type TabStorage } from "../state/location.ts";
 import { changed, type Store } from "../state/store.ts";
 import { safeText } from "../format/names.ts";
 
@@ -155,6 +155,7 @@ export class Controller {
     private readonly build?: BuildWatch,
     /** Loads the page again on another tree (a host id, null: this computer), or on the same tree. */
     private readonly go: (tree: string | null) => void = () => undefined,
+    session?: TabStorage,
   ) {
     this.nodes = new NodeCache((id, signal) => this.api.node(id, signal));
     api.session.addEventListener("abort", () => this.denyAccess(), { once: true });
@@ -170,7 +171,7 @@ export class Controller {
       notify: (text) => this.notify(text),
       pollMs: timing.pollDeleteMs,
       retryMs: timing.retryMs,
-    });
+    }, session);
     this.set = new SetActions(api, store, {
       notify: (text, action) => this.notify(text, action),
       dropNotice: () => this.dropNotice(),
@@ -331,6 +332,7 @@ export class Controller {
       const status = answer;
       this.store.update({ status, error: null, remote: status.remote ?? null });
       this.build?.see(status.build);
+      this.itemDelete.resume(status);
       this.set.see(status);
       this.rules.see(status);
       void this.syncShape();

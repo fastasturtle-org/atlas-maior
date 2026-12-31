@@ -3,6 +3,7 @@ import {
   colourFromUrl,
   forgetToken,
   hashForPath,
+  ITEM_ATTEMPT_KEY,
   loadToken,
   parentPath,
   pathFromHash,
@@ -179,14 +180,20 @@ describe("token storage", () => {
   it("lets a token in the address replace the stored one", () => {
     const storage = memoryStorage();
     loadToken(page("?token=old"), storage);
+    storage.setItem(ITEM_ATTEMPT_KEY, "previous attempt");
+    loadToken(page("?token=old"), storage);
+    expect(storage.getItem(ITEM_ATTEMPT_KEY)).toBe("previous attempt");
     expect(loadToken(page("?token=new"), storage)).toBe("new");
+    expect(storage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
     expect(loadToken(page(), storage)).toBe("new");
   });
 
   it("forgets the token", () => {
     const storage = memoryStorage();
     loadToken(page("?token=abc"), storage);
+    storage.setItem(ITEM_ATTEMPT_KEY, "pending");
     forgetToken(storage);
+    expect(storage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
     expect(loadToken(page(), storage)).toBeNull();
   });
 

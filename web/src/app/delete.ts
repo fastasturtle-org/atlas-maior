@@ -1,9 +1,10 @@
 import type { ApiClient } from "../api/client.ts";
 import { errorText, isForbidden, NotReadyError, StaleScanError } from "../api/errors.ts";
-import type { DeleteProgress, NodeInfo } from "../api/types.ts";
-import { deleteRuns, displayedScan, type AppState, type Deletion } from "../state/app-state.ts";
+import type { DeleteProgress, NodeInfo, ScanStatus } from "../api/types.ts";
+import { deleteRuns, displayedScan, removalPending, type AppState, type Deletion } from "../state/app-state.ts";
+import { ITEM_ATTEMPT_KEY, type TabStorage } from "../state/location.ts";
 import type { Store } from "../state/store.ts";
-import { unloggedDeletion } from "../views/deletelog.ts";
+import { deletionReport } from "../views/deletelog.ts";
 import { deleteTarget } from "../views/placemodel.ts";
 import { WAIT_DELETE_TEXT } from "../views/setmodel.ts";
 import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
@@ -26,6 +27,12 @@ export interface DeleteHost {
   readonly retryMs: number;
 }
 
+interface ItemAttempt {
+  attempt: number;
+  scanId: number;
+  id: number;
+}
+
 /**
  * Deletes one item: the place of the block ("Delete now…", Mod+Backspace,
  * the command list) or a row of the folder menu. Every way comes here with a
@@ -35,12 +42,64 @@ export interface DeleteHost {
 export class ItemDelete {
   private readonly watch = new DeleteWatch();
   private stopped = false;
+  private checked = false;
+  private recovering = false;
+  private saved: string | null = null;
 
   constructor(
     private readonly api: ApiClient,
     private readonly store: Store<AppState>,
     private readonly host: DeleteHost,
-  ) {}
+    private readonly session?: TabStorage,
+  ) {
+    api.session.addEventListener("abort", () => this.forget(), { once: true });
+    store.subscribe((state, prev) => {
+      if ((prev.deletionReport && !state.deletionReport) || state.setDeletion?.phase === "asking") this.forget();
+    });
+  }
+
+  /** Save only the IDs needed to match a progress GET, never a path or a credential. */
+  private remember(request: ItemAttempt): void {
+    if (!this.session) return;
+    this.saved = JSON.stringify({ tree: this.store.get().tree, ...request });
+    try {
+      this.session.setItem(ITEM_ATTEMPT_KEY, this.saved);
+    } catch {
+      // Private or full storage cannot preserve progress across reloads.
+    }
+  }
+
+  private forget(): void {
+    if (!this.saved) return;
+    try {
+      if (this.session?.getItem(ITEM_ATTEMPT_KEY) === this.saved) this.session.removeItem(ITEM_ATTEMPT_KEY);
+    } catch {
+      // Storage may have been disabled after the request started.
+    }
+    this.saved = null;
+  }
+
+  /** Claim this tab's request before either the map or the review can accept actions. */
+  resume(status: ScanStatus): void {
+    if (this.checked || this.stopped || !status.deleteEnabled || !this.session) return;
+    this.checked = true;
+    const state = this.store.get();
+    if (state.deletion || state.setDeletion || status.setDeleteState === "confirming" || status.setDeleteState === "removing") return;
+    let request: ItemAttempt;
+    try {
+      const saved = this.session.getItem(ITEM_ATTEMPT_KEY);
+      if (!saved) return;
+      const { tree, attempt, scanId, id } = JSON.parse(saved);
+      if (tree !== state.tree || ![attempt, scanId, id].every((n) => Number.isSafeInteger(n) && n > 0)) return;
+      this.saved = saved;
+      request = { attempt, scanId, id };
+    } catch {
+      return;
+    }
+    this.recovering = true;
+    this.store.update({ deletion: { name: "", path: "", phase: "checking", progress: null, message: null } });
+    void this.follow(request);
+  }
 
   stop(): void {
     this.stopped = true;
@@ -49,9 +108,9 @@ export class ItemDelete {
 
   async start(id: number | null = deleteTarget(this.store.get())?.id ?? null): Promise<void> {
     this.host.closeMenu();
-    const { status, deletion, setDeletion } = this.store.get();
+    const state = this.store.get();
     // Every way to start a delete while one runs (a key, a menu, a sign, a command) gets one notice.
-    if (status?.deleteEnabled && (deleteRuns(deletion) || deleteRuns(setDeletion))) return this.host.notify(WAIT_DELETE_TEXT);
+    if (state.status?.deleteEnabled && removalPending(state)) return this.host.notify(WAIT_DELETE_TEXT);
     const scan = displayedScan(this.store.get());
     if (id === null || scan === null || scan !== this.api.scanId || !this.idle()) return;
     let info: NodeInfo;
@@ -65,29 +124,38 @@ export class ItemDelete {
         !info.deletable || info.ancestors.length === 0 || !this.idle()) return;
     this.host.dropNotice();
     const base = { name: info.name, path: info.path, progress: null, message: null };
-    this.store.update({ deletion: { ...base, phase: "asking" }, unloggedDeletion: null });
-    const attempt = newDeleteAttempt();
-    const interrupted = (phase: "checking" | "unknown") => this.store.update({ deletion: { ...base, phase } });
+    this.recovering = false;
+    this.store.update({ deletion: { ...base, phase: "asking" }, deletionReport: null });
+    const request = { attempt: newDeleteAttempt(), scanId: info.scanId, id: info.id };
+    this.remember(request);
     try {
-      await this.api.deleteItem(info.id, attempt);
+      await this.api.deleteItem(info.id, request.attempt);
     } catch (e) {
       if (this.stopped) return;
       if (isForbidden(e)) return this.host.handleError(e);
       if (deletionRefused(e)) {
+        this.forget();
         const message = e instanceof StaleScanError ? "The last scan has changed. Select the item again." : errorText(e);
         this.store.update({ deletion: { ...base, phase: "refused", message } });
         if (e instanceof StaleScanError || e instanceof NotReadyError) void this.host.poll();
         return;
       }
-      interrupted("checking");
+      this.store.update({ deletion: { ...base, phase: "checking" } });
     }
-    await this.watch.follow(this.host, { attempt, scanId: info.scanId, id: info.id },
-      () => this.api.deleteProgress(), (progress) => this.show(progress), interrupted);
+    await this.follow(request);
+  }
+
+  private follow(request: ItemAttempt): Promise<void> {
+    return this.watch.follow(this.host, request, () => this.api.deleteProgress(), (progress) => this.show(progress), (phase) => {
+      if (phase === "unknown") this.forget();
+      const current = this.store.get().deletion;
+      if (current) this.store.update({ deletion: { ...current, phase, progress: null } });
+    });
   }
 
   private idle(): boolean {
-    const { status, deletion, setDeletion, phase } = this.store.get();
-    return !this.stopped && phase === "ready" && !!status?.deleteEnabled && !deleteRuns(deletion) && !deleteRuns(setDeletion);
+    const state = this.store.get();
+    return !this.stopped && state.phase === "ready" && !!state.status?.deleteEnabled && !removalPending(state);
   }
 
   /** The details the page has already (the selection, the shown folder), else from the cache. */
@@ -99,24 +167,31 @@ export class ItemDelete {
   }
 
   private async show(progress: DeleteProgress): Promise<void> {
-    const deletion = this.store.get().deletion;
-    if (!deletion || !deleteRuns(deletion)) return;
+    const current = this.store.get().deletion;
+    if (!current || !deleteRuns(current)) return;
+    const path = progress.path;
+    const deletion = !current.path && path ? { ...current, path, name: path.slice(path.lastIndexOf("/") + 1) } : current;
     switch (progress.state) {
       case "done":
         return this.finish(deletion, progress);
       case "cancelled":
+        this.forget();
         this.store.update({ deletion: { ...deletion, phase: "cancelled", progress, message: null } });
+        void this.host.poll();
         return;
       case "failed":
-        this.store.update({
-          deletion: { ...deletion, phase: "failed", progress, message: progress.problem },
-          unloggedDeletion: unloggedDeletion(progress),
-        });
-        if (progress.rescan) void this.host.poll();
+        this.report(deletion, progress, "failed");
         return;
       default:
         if (progress.state !== "idle") this.store.update({ deletion: { ...deletion, phase: progress.state, progress } });
     }
+  }
+
+  private report(deletion: Deletion, progress: DeleteProgress, phase: "done" | "failed"): void {
+    const report = deletionReport(progress, this.recovering);
+    if (!report) this.forget();
+    this.store.update({ deletion: { ...deletion, phase, progress, message: progress.problem }, deletionReport: report });
+    void this.host.poll();
   }
 
   /**
@@ -127,13 +202,13 @@ export class ItemDelete {
     const start = performance.now();
     this.store.update({ deletion: { ...deletion, phase: "removing", progress } });
     const result = progress.result;
-    if (result && (this.api.scanId ?? 0) <= result.scanId && (await this.host.openTree(result.scanId)) &&
+    // A reloaded page may still be opening its initial folder. Let the status poll refresh that map.
+    if (!this.recovering && result && (this.api.scanId ?? 0) <= result.scanId && (await this.host.openTree(result.scanId)) &&
         !this.stopped && this.api.scanId === result.scanId && result.parentId !== this.store.get().current?.id) {
       this.host.select(result.parentId);
     }
     if (this.stopped) return;
-    this.store.update({ deletion: { ...deletion, phase: "done", progress, message: null }, unloggedDeletion: unloggedDeletion(progress) });
+    this.report(deletion, progress, "done");
     span("delete:refresh", start);
-    void this.host.poll();
   }
 }

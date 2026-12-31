@@ -106,7 +106,7 @@ export function marksPending(state: AppState): boolean {
 
 export function canDeleteSet(state: AppState): boolean {
   return !!state.status?.deleteEnabled && (state.deleteSet?.present ?? 0) > 0 &&
-    !isScanning(state) && !anyDeleteRuns(state) && !marksPending(state);
+    !isScanning(state) && !removalPending(state) && !marksPending(state);
 }
 
 // A poll can see an existing operation before the local progress tracker resumes.
@@ -214,8 +214,8 @@ export interface AppState {
   sheetBreakdown: Breakdown | null;
   placeBreakdown: Breakdown | null;
   deletion: Deletion | null;
-  /** Outcome of a removal whose log write failed. Kept across sheet changes and rescans. */
-  unloggedDeletion: string | null;
+  /** An outcome recovered after reload or missing from the log. Kept until dismissed. */
+  deletionReport: { outcome: string; logFailed: boolean } | null;
   /** The delete set as the server last gave it; null while delete is off or not yet asked. */
   deleteSet: SetView | null;
   /** The open sheet; the map and the right column belong to it. */
@@ -285,7 +285,7 @@ export function initialState(scheme: Scheme, theme: ThemeChoice = "auto"): AppSt
     sheetBreakdown: null,
     placeBreakdown: null,
     deletion: null,
-    unloggedDeletion: null,
+    deletionReport: null,
     deleteSet: null,
     sheet: "disk",
     homeOpen: false,

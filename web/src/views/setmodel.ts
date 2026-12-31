@@ -4,7 +4,7 @@ import { scannerSystem } from "../model/platform.ts";
 import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { capital, moveWords, placeState, setMove, stateWords, type PlaceState, type SetMove, type SetSign } from "../model/setstate.ts";
-import { anyDeleteRuns, canDeleteSet, hostName, type AppState, type SetDeletion } from "../state/app-state.ts";
+import { canDeleteSet, hostName, removalPending, type AppState, type SetDeletion } from "../state/app-state.ts";
 import { confirmText } from "../model/hosts.ts";
 import { shownPlace } from "./placemodel.ts";
 
@@ -72,7 +72,7 @@ export function setToggleModel(state: AppState, info: NodeInfo | null = shownPla
   const name = info ? safeText(info.name) : "";
   const words = capital(stateWords(place));
   const does = moveWords(move, name);
-  const off = anyDeleteRuns(state);
+  const off = removalPending(state);
   const pressed = place.sign === "in" || place.sign === "through";
   const folder = move.kind === "unkeep" && info?.kind === Kind.Dir;
   const label = move.kind === "under-kept" ? "Folder excluded" : folder ? "Include folder" : pressed ? "Marked to delete" : "Mark to delete";
@@ -131,7 +131,7 @@ export interface ReviewPhase {
 
 export function reviewModel(state: AppState): ReviewModel {
   const set = state.deleteSet;
-  const runs = anyDeleteRuns(state);
+  const runs = removalPending(state);
   const root = state.status?.rootPath ?? "";
   const rows = (set?.members ?? []).map((m) => reviewRow(m, root));
   const present = set?.present ?? 0;
