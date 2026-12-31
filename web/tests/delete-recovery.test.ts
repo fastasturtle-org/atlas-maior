@@ -57,7 +57,7 @@ async function page(kind: "item" | "set", options: Partial<MockDeleteOptions> = 
   if (kind === "set") controller.showSheet("set");
   await settle();
   const button = document.querySelector<HTMLButtonElement>(kind === "item" ? ".delete-now" : ".set-list-delete")!;
-  const line = document.querySelector(kind === "item" ? ".delete-state" : ".set-list-phase")!;
+  const line = document.querySelector<HTMLElement>(kind === "item" ? ".delete-state" : ".set-list-phase")!;
   const state = () => kind === "item" ? store.get().deletion : store.get().setDeletion;
   const lostPost = (error: Error = new TypeError("Failed to fetch")) => {
     if (kind === "item") {
@@ -224,6 +224,36 @@ describe.each(["item", "set"] as const)("interrupted %s deletion", (kind) => {
     expect(log.textContent).toContain("Could not write to the deletion log.");
     expect(post).toHaveBeenCalledTimes(1);
   });
+});
+
+it("keeps an unresolved set deletion on return to the review until a replacement scan loads", async () => {
+  const { api, server, button, line, step, state } = await page("set");
+  const request = vi.spyOn(api, "deleteTheSet").mockRejectedValue(new TypeError("Failed to fetch"));
+  const check = vi.spyOn(api, "setDeleteProgress");
+  button.click();
+  await settle();
+  expect(state()?.phase).toBe("checking");
+  controller.showSheet("disk");
+  await step(0, 2 * retryMs);
+  expect(state()?.phase).toBe("unknown");
+  for (const sheet of ["set", "disk", "set"] as const) {
+    controller.showSheet(sheet);
+    await settle();
+    expect(state()?.phase).toBe("unknown");
+    if (sheet === "set") {
+      expect(line.hidden).toBe(false);
+      expect(line.innerText).toContain("Deletion status unknown");
+    }
+  }
+  await controller.rescan();
+  expect(state()?.phase).toBe("unknown");
+  server.finishScan();
+  await controller.poll();
+  await settle();
+  expect(state()).toBeNull();
+  expect(line.hidden).toBe(true);
+  expect(request).toHaveBeenCalledOnce();
+  expect(check).toHaveBeenCalledTimes(3);
 });
 
 describe.each(["item", "set"] as const)("the %s deletion log", (kind) => {

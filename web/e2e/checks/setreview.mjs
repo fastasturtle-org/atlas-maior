@@ -45,12 +45,46 @@ async function pendingExclusion(ctx, page) {
   await page.shot(join(ctx.out, "saved-exclusion.png"));
 }
 
+async function unknownWhileAway(ctx, page) {
+  page.step = "an interrupted request finishes on another sheet";
+  await page.nav(await ctx.scenario("delete-cancel"));
+  if (!(await page.waitReady())) throw new Error("Missing mock map");
+  await page.key("2");
+  const wait = (exp) => until(() => page.js(exp), { timeout: 8000 });
+  if (!(await wait("!!document.querySelector('.set-list-delete:enabled')"))) throw new Error("Missing review");
+  await page.js('(' + (() => {
+    const send = window.fetch;
+    window.posts = window.reads = 0;
+    window.fetch = (url, options) => {
+      if (new URL(url, location.href).pathname.endsWith("/set/delete")) {
+        if (options?.method === "POST") {
+          window.posts++;
+          return Promise.reject(new TypeError("Failed to fetch"));
+        }
+        window.reads++;
+      }
+      return send(url, options);
+    };
+    document.querySelector(".set-list-delete").click();
+  }).toString() + ')()');
+  if (!(await wait("document.body.innerText.includes('Checking deletion status')"))) throw new Error("No pending notice");
+  await page.key("1");
+  if (!(await wait("window.reads === 3 && document.querySelector('#app').dataset.sheet === 'disk'"))) throw new Error("Missing status checks");
+  await sleep(250);
+  await page.key("2");
+  if (!(await wait("document.body.innerText.includes('Deletion status unknown') && posts === 1 && reads === 3"))) {
+    throw new Error("The unknown status was lost or the request was repeated");
+  }
+  await page.shot(join(ctx.out, "unknown-on-return.png"));
+}
+
 export default async function setreview(ctx) {
   const failures = [];
   if (!ctx.mock || process.env.MAIOR_API) return { failures, notes: ["mock only"] };
   const page = await launch({ w: 1280, h: 800, headed: ctx.headed });
   try {
     await pendingExclusion(ctx, page);
+    await unknownWhileAway(ctx, page);
     for (const [w, h, theme] of [[1280, 800, "light"], [390, 844, "dark"]]) {
       page.step = `review at ${w}px`;
       await page.viewport(w, h);

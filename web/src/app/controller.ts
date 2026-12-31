@@ -643,7 +643,7 @@ export class Controller {
       else this.history.replace(hash);
     }
     const items = page.items.slice(0, keptChildren(page.items.length, 0, page.total, CHILDREN_PAGE));
-    const sheet = this.store.get().sheetBreakdown;
+    const { sheetBreakdown: sheet, current, setDeletion } = this.store.get();
     // On sheet II the map of the folder waits for sheet I.
     const onSet = shownSheet === "set";
     if (onSet) this.diskLayout = layout ?? this.diskLayout;
@@ -651,6 +651,8 @@ export class Controller {
       current: node,
       aggregate: null, folderContents: false,
       ...(shownSheet !== this.store.get().sheet ? this.sheetChange(shownSheet) : {}),
+      // Only a replacement scan resolves the warning. Browsing the same tree is not a check.
+      ...(setDeletion?.phase === "unknown" && current && current.scanId !== node.scanId ? { setDeletion: null } : {}),
       ...(layout && !onSet ? { layout, layoutLoading: false } : {}),
       ...(onSet ? { layoutLoading: false } : {}),
       selection: kept ? kept.id : null,
@@ -1569,11 +1571,11 @@ export class Controller {
     }
   }
 
-  /** The state changes of a change of sheet. The result of a delete of the marks stays until they change; a cancel or a refusal goes. */
+  /** Keep progress and outcomes across sheets, even if an interrupted request ended out of sight. */
   private sheetChange(sheet: Sheet): Partial<AppState> {
-    const d = this.store.get().setDeletion;
-    const kept = deleteRuns(d) || d?.phase === "done" || d?.phase === "failed" ? {} : { setDeletion: null };
-    return { sheet, aggregate: null, hover: null, hoverInfo: null, ...kept };
+    const phase = this.store.get().setDeletion?.phase;
+    const drop = phase === "cancelled" || phase === "refused";
+    return { sheet, aggregate: null, hover: null, hoverInfo: null, ...(drop ? { setDeletion: null } : {}) };
   }
 
   setShell(shell: ShellLayout, panelOpen: boolean): void {
