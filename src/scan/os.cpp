@@ -4,6 +4,7 @@
 #include <sys/mman.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <new>
 #include <utility>
@@ -11,6 +12,21 @@
 #include "scan/os.h"
 
 namespace maior::os {
+
+EntryBuffer::EntryBuffer(std::size_t size)
+    : words_((std::max<std::size_t>(size, 4096) + 7) / sizeof(std::uint64_t)) {}
+
+std::span<std::byte> EntryBuffer::bytes() { return std::as_writable_bytes(std::span(words_)); }
+
+bool read_exact(const Fd& fd, std::span<std::byte> bytes) {
+  std::span<char> remaining(reinterpret_cast<char*>(bytes.data()), bytes.size());
+  while (!remaining.empty()) {
+    const auto count = read_some(fd, remaining);
+    if (!count || *count == 0) return false;
+    remaining = remaining.subspan(*count);
+  }
+  return true;
+}
 
 std::expected<std::string, std::error_code> read_all(const Fd& fd) {
   std::string text;
@@ -32,6 +48,11 @@ std::expected<CommandOutput, std::error_code> run_command(std::span<const std::s
   if (!text) return std::unexpected(text.error());
   if (!status) return std::unexpected(status.error());
   return CommandOutput{.status = *status, .text = std::move(*text)};
+}
+
+std::expected<StopEvent, std::error_code> wait_for_stop(std::span<const int> pids) {
+  StopWatch watch(pids);
+  return watch.wait();
 }
 
 namespace {

@@ -32,11 +32,6 @@ constexpr int kNotRegular = EINVAL;
 
 }  // namespace
 
-EntryBuffer::EntryBuffer(std::size_t size)
-    : words_((std::max<std::size_t>(size, 4096) + 7) / sizeof(std::uint64_t)) {}
-
-std::span<std::byte> EntryBuffer::bytes() { return std::as_writable_bytes(std::span(words_)); }
-
 std::expected<Dir, std::error_code> Dir::open(const std::filesystem::path& path) {
   if (path.native().find('\0') != std::string::npos) return std::unexpected(errno_code(EINVAL));
   return retry_eintr([&] { return ::open(path.c_str(), kDirFlags); }).transform([](int fd) {
@@ -250,11 +245,6 @@ std::expected<void, std::error_code> kill_process(int pid) {
   if (pid <= 0) return std::unexpected(errno_code(EINVAL));
   if (::kill(pid, SIGKILL) != 0) return std::unexpected(last_error());
   return {};
-}
-
-std::expected<StopEvent, std::error_code> wait_for_stop(std::span<const int> pids) {
-  StopWatch watch(pids);
-  return watch.wait();
 }
 
 bool ssh_stream_handles() {
@@ -543,15 +533,6 @@ std::optional<PrivateInput> open_private_input(const std::filesystem::path& path
       (st.st_mode & 07777) != 0600 || st.st_nlink != 1 || st.st_size < 0)
     return std::nullopt;
   return PrivateInput{std::move(fd), static_cast<std::uint64_t>(st.st_size)};
-}
-
-bool read_exact(const Fd& fd, std::span<std::byte> bytes) {
-  while (!bytes.empty()) {
-    const auto got = retry_eintr([&] { return ::read(fd.get(), bytes.data(), bytes.size()); });
-    if (!got || *got == 0) return false;
-    bytes = bytes.subspan(static_cast<std::size_t>(*got));
-  }
-  return true;
 }
 
 }  // namespace maior::os

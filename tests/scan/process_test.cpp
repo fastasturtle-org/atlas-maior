@@ -100,6 +100,25 @@ TEST_CASE("a new file never replaces a file") {
   CHECK(test::read_text(path) == "one");
 }
 
+TEST_CASE("an exact read needs the whole buffer, even after a short final read") {
+  const test::TempDir dir;
+  test::set_file_mode(dir.path(), 0700);
+  const auto path = dir.path() / "data";
+  REQUIRE(write_new_file(path, std::string_view("a\0b", 3), 0600));
+  const auto input = open_private_input(path);
+  REQUIRE(input);
+  std::array<char, 2> buffer{};
+  const auto bytes = std::as_writable_bytes(std::span(buffer));
+  CHECK(read_exact(input->fd, {}));
+  REQUIRE(read_exact(input->fd, bytes));
+  CHECK(buffer[0] == 'a');
+  CHECK(buffer[1] == '\0');
+  CHECK_FALSE(read_exact(input->fd, bytes));
+  CHECK(buffer[0] == 'b');
+  CHECK_FALSE(read_exact(input->fd, bytes));
+  CHECK(read_exact(input->fd, {}));
+}
+
 TEST_CASE("system values are read", "[macos]") {
   MAIOR_ONLY_MACOS();
   CHECK(sysctl_number("hw.memsize").value_or(0) > 0);

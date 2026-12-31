@@ -198,11 +198,13 @@ Entry entry_of(const FILE_ID_BOTH_DIR_INFO& info, std::int32_t dev) {
   };
 }
 
-std::expected<void, std::error_code> write_all(HANDLE handle, std::string_view text) {
+}  // namespace
+
+std::expected<void, std::error_code> write_all(const Fd& fd, std::string_view text) {
   while (!text.empty()) {
     const auto chunk = static_cast<DWORD>(std::min<std::size_t>(text.size(), 1u << 30));
     DWORD written = 0;
-    if (!::WriteFile(handle, text.data(), chunk, &written, nullptr)) {
+    if (!::WriteFile(handle_of(fd), text.data(), chunk, &written, nullptr)) {
       return std::unexpected(last_win_error());
     }
     if (!written) return std::unexpected(errno_code(EIO));
@@ -211,18 +213,7 @@ std::expected<void, std::error_code> write_all(HANDLE handle, std::string_view t
   return {};
 }
 
-}  // namespace
-
-std::expected<void, std::error_code> write_all(const Fd& fd, std::string_view text) {
-  return write_all(handle_of(fd), text);
-}
-
 std::string_view system_name() { return "Windows"; }
-
-EntryBuffer::EntryBuffer(std::size_t size)
-    : words_((std::max<std::size_t>(size, 4096) + 7) / sizeof(std::uint64_t)) {}
-
-std::span<std::byte> EntryBuffer::bytes() { return std::as_writable_bytes(std::span(words_)); }
 
 // Follows a link at the path itself: the root may be a link to the tree.
 std::expected<Dir, std::error_code> Dir::open(const std::filesystem::path& path) {
@@ -741,7 +732,7 @@ std::expected<void, std::error_code> write_new_file(const std::filesystem::path&
     }
     return std::unexpected(win_error(error));
   }
-  return write_all(handle_of(handle), text);
+  return write_all(handle, text);
 }
 
 namespace {
@@ -841,7 +832,7 @@ std::expected<void, std::error_code> append_private_file(const std::filesystem::
     handle = open_log(path, size);
     if (!handle) return std::unexpected(handle.error());
   }
-  return write_all(handle_of(*handle), text);
+  return write_all(*handle, text);
 }
 
 std::expected<void, std::error_code> clone_at(int, const std::string&, int, const std::string&) {
@@ -868,7 +859,7 @@ std::expected<void, std::error_code> replace_parts(const std::filesystem::path& 
                                              FILE_ATTRIBUTE_NORMAL, nullptr));
     if (handle.get() == -1) return std::unexpected(last_win_error());
     for (auto part : parts) {
-      if (auto written = write_all(handle_of(handle), part); !written) {
+      if (auto written = write_all(handle, part); !written) {
         error = written.error();
         break;
       }
@@ -959,11 +950,8 @@ std::expected<std::string, std::error_code> Dir::ssh_file(std::string_view name,
   const auto size = to_unsigned(facts->standard.EndOfFile);
   if (size > limit) return std::unexpected(errno_code(EFBIG));
   std::string result(static_cast<std::size_t>(size), '\0');
-  std::span<char> remaining(result);
-  while (!remaining.empty()) {
-    const auto count = read_some(*file, remaining);
-    if (!count || !*count) return std::unexpected(errno_code(EIO));
-    remaining = remaining.subspan(*count);
+  if (!read_exact(*file, std::as_writable_bytes(std::span(result)))) {
+    return std::unexpected(errno_code(EIO));
   }
   return result;
 }
@@ -984,16 +972,6 @@ std::optional<PrivateInput> open_private_input(const std::filesystem::path& path
       info.nNumberOfLinks != 1)
     return std::nullopt;
   return PrivateInput{std::move(fd), (std::uint64_t{info.nFileSizeHigh} << 32) | info.nFileSizeLow};
-}
-
-bool read_exact(const Fd& fd, std::span<std::byte> bytes) {
-  while (!bytes.empty()) {
-    const auto n = static_cast<DWORD>(std::min<std::size_t>(bytes.size(), 1u << 30));
-    DWORD got = 0;
-    if (!::ReadFile(handle_of(fd), bytes.data(), n, &got, nullptr) || !got) return false;
-    bytes = bytes.subspan(got);
-  }
-  return true;
 }
 
 }  // namespace maior::os

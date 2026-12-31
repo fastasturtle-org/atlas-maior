@@ -418,12 +418,7 @@ std::expected<void, std::error_code> terminate(int pid) {
     if (!::SetEvent(handle_of(event))) return std::unexpected(last_win_error());
     return {};
   }
-  const Fd process = win::own(::OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid)));
-  if (process.get() == 0 || process.get() == -1) return std::unexpected(last_win_error());
-  if (!::TerminateProcess(handle_of(process), kKilledCode)) {
-    return std::unexpected(last_win_error());
-  }
-  return {};
+  return kill_process(pid);
 }
 
 std::expected<void, std::error_code> kill_process(int pid) {
@@ -482,11 +477,6 @@ std::expected<StopEvent, std::error_code> StopWatch::wait() {
   if (index == 0) return StopEvent{.signal = stop_signal.load()};
   if (index < handles.size()) return StopEvent{.exited_pid = pids_[index - 1]};
   return std::unexpected(errno_code(EIO));
-}
-
-std::expected<StopEvent, std::error_code> wait_for_stop(std::span<const int> pids) {
-  StopWatch watch(pids);
-  return watch.wait();
 }
 
 void stop_at_input_end(std::function<void(std::string_view)> on_input) {
