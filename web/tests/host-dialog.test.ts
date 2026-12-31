@@ -44,6 +44,62 @@ async function setup(system: "Windows" | "macOS" | "Linux", missing: boolean) {
 }
 
 describe("SSH actions", () => {
+  const remoteMap = {
+    tree: "h-0123456789",
+    remote: { host: "build-host", path: "~", state: "ready" as const, problem: null, message: "", localVersion: null },
+  };
+
+  it.each([false, true])("resumes the local tree from an SSH map with Home open=%s", async (homeOpen) => {
+    const { store } = await setup("Windows", false);
+    const back = vi.spyOn(controller.hosts, "back");
+    const rescan = vi.spyOn(controller, "rescan");
+    store.update({ ...remoteMap, homeOpen });
+    window.dispatchEvent(new Event("maior:resume"));
+    expect(back).toHaveBeenCalledOnce();
+    expect(rescan).not.toHaveBeenCalled();
+  });
+
+  it("keeps the existing local scan when the desktop requests focus", async () => {
+    const { store } = await setup("Windows", false);
+    const back = vi.spyOn(controller.hosts, "back");
+    const rescan = vi.spyOn(controller, "rescan");
+    const before = store.get();
+    window.dispatchEvent(new Event("maior:resume"));
+    expect(store.get()).toBe(before);
+    controller.showHome();
+    window.dispatchEvent(new Event("maior:resume"));
+    expect(store.get().homeOpen).toBe(false);
+    expect(store.get().status).toBe(before.status);
+    expect(back).not.toHaveBeenCalled();
+    expect(rescan).not.toHaveBeenCalled();
+  });
+
+  it("does not leave an SSH map during edits, removal, a picker or a modal", async () => {
+    const { store } = await setup("Windows", false);
+    const back = vi.spyOn(controller.hosts, "back");
+    store.update(remoteMap);
+    const status = store.get().status!;
+    const resume = () => window.dispatchEvent(new Event("maior:resume"));
+    store.update({ pendingMarks: 1 });
+    resume();
+    store.update({ pendingMarks: 0, switchingRoot: true });
+    resume();
+    store.update({ switchingRoot: false, deletion: { phase: "checking", name: "file", path: "/file", progress: null, message: null } });
+    resume();
+    store.update({ deletion: null, setDeletion: { phase: "asking", progress: null, message: null } });
+    resume();
+    store.update({ setDeletion: null, status: { ...status, setDeleteState: "removing" } });
+    resume();
+    store.update({ status });
+    controller.hosts.openDialog();
+    resume();
+    expect(store.get().hostDialog).not.toBeNull();
+    expect(back).not.toHaveBeenCalled();
+    controller.hosts.closeDialog();
+    resume();
+    expect(back).toHaveBeenCalledOnce();
+  });
+
   it("distinguishes open folders of the same host on Home and in More", async () => {
     const { store, host } = await setup("Linux", false);
     const folders = ["~/work", "~/archive", "/srv/archive\u202e2"];

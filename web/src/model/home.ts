@@ -34,10 +34,15 @@ export function isNewPlaces(value: unknown, generation: number): value is Places
     (s.error === undefined || s.error === "open" || s.error === "clear");
 }
 
+/** A desktop focus request can arrive on the map as well as on Home. */
+export function canLeaveMap(state: AppState): boolean {
+  return state.phase !== "no-token" && !removalPending(state) && state.pendingMarks === 0 &&
+    !state.driveReview && !state.hostDialog && !state.matchesOpen && !state.commandsOpen && !state.menu;
+}
+
 /** The shell also checks this flag before retiring the previous helper. A busy handover is still safe. */
 export function switchSafe(state: AppState): boolean {
-  return state.homeOpen && state.phase !== "no-token" && !removalPending(state) && state.pendingMarks === 0 &&
-    !state.driveReview && !state.hostDialog && !state.matchesOpen && !state.commandsOpen && !state.menu;
+  return state.homeOpen && canLeaveMap(state);
 }
 
 export function currentScan(state: AppState): { label: string; path: string; summary: string } {

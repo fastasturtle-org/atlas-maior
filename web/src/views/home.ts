@@ -2,7 +2,7 @@ import { Kind } from "../api/types.ts";
 import type { Controller } from "../app/controller.ts";
 import { formatSize } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
-import { currentScan, isNewPlaces, placesNotice, switchSafe, type Place, type Places } from "../model/home.ts";
+import { canLeaveMap, currentScan, isNewPlaces, placesNotice, switchSafe, type Place, type Places } from "../model/home.ts";
 import { hostMoves } from "../model/hosts.ts";
 import { nativePath } from "../model/platform.ts";
 import { hasTree, type AppState } from "../state/app-state.ts";
@@ -225,12 +225,11 @@ export function mountHome(page: HTMLElement, store: Store<AppState>, controller:
   }, { signal });
   window.addEventListener("maior:resume", () => {
     const state = store.get();
-    if (modalOpen() || state.switchingRoot) return;
-    // The launcher has reselected its local root. A remote map still
-    // belongs to that helper, so use the existing route back to this computer.
-    if (state.tree !== null && state.homeOpen) {
-      if (switchSafe(state)) controller.hosts.back();
-    } else controller.showSheet("disk");
+    if (modalOpen() || state.switchingRoot || !canLeaveMap(state)) return;
+    // Both a CLI reopen and choosing the current local root on Home address
+    // this computer. Switching sheets alone would keep the SSH tree.
+    if (state.tree !== null) controller.hosts.back();
+    else controller.showSheet("disk");
   }, { signal });
   signal.addEventListener("abort", () => {
     snapshot = previous = null;
