@@ -292,10 +292,17 @@ review without permanent removal.
 
 Use `--cross <DIR>` once per additional mount point with `scan`, `serve`,
 `ssh`, `runner scan` or `runner serve`. A relative directory starts below
-the scanned folder. A nested mount needs its own option. The map shows
-skipped folders and offers the relevant command-line option. The disk bar
-shows space on the scanned volume. Removal stays on the original file
-system even when a scan crosses a mount point.
+the scanned folder. A nested mount needs its own option.
+
+On Linux and macOS, select a skipped mount in Partial map to read just
+that folder and add it to the current map. This also works on an SSH host.
+The map keeps its original root. Rescans in the same session include the
+added mounts. A new session starts with the command-line options again.
+System mounts stay excluded. See [the map API](docs/api.md) for the
+status and cancellation behavior.
+
+The disk bar reports space on the original volume. The map can include
+bytes from several volumes. Removal stays on the original file system.
 
 On Linux, kernels before 5.8 can miss bind mounts on the same filesystem.
 Windows reparse points stay outside the scan even with `--cross`.

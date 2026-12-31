@@ -56,6 +56,16 @@ void write_stats(JsonWriter& w, const ReadyScan& scan) {
   }
   w.end_array();
   w.end_object();
+  if (!scan.crossed_mounts.empty()) {
+    w.begin_array("crossed_mounts");
+    for (const auto& mount : scan.crossed_mounts) {
+      w.begin_object();
+      w.string("path", mount.path);
+      w.integer("allocated", mount.allocated);
+      w.end_object();
+    }
+    w.end_array();
+  }
   if (!scan.read_errors.empty()) {
     w.begin_array("read_errors");
     for (const ReadError& issue : scan.read_errors) {
@@ -76,6 +86,12 @@ void write_progress(JsonWriter& w, const Progress& progress) {
   w.integer("dirs", progress.dirs);
   w.integer("allocated", progress.allocated);
   w.integer("elapsed_ms", progress.elapsed_ms);
+  if (progress.mount) {
+    w.begin_object("mount");
+    w.integer("id", progress.mount->node.value());
+    w.string("path", progress.mount->path);
+    w.end_object();
+  }
   w.key("expected");
   if (progress.expected) {
     w.begin_object();

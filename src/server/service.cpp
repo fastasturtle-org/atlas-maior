@@ -9,6 +9,7 @@
 #include "query/node.h"
 #include "scan/os.h"
 #include "server/guided_pass.h"
+#include "server/mount_scan.h"
 #include "server/scan_tree.h"
 #include "server/state_file.h"
 #include "store/shape_map.h"
@@ -205,7 +206,7 @@ api::Status Service::status() const {
     const std::lock_guard lock(mutex_);
     live = live_;
   }
-  if (live && status.scanning)
+  if (live && status.scanning && !status.scanning->mount)
     status.scanning->map = live->status(std::chrono::steady_clock::now());
   return status;
 }
@@ -226,7 +227,7 @@ api::Status Service::scan_status() const {
     status.shape = api::ShapeSummary{.finished_unix_ms = shape_->finished_unix_ms,
                                      .named = shape_names_ != nullptr};
   }
-  status.last_scan_saved = cache_.saved();
+  status.last_scan_saved = added_mounts_.empty() && cache_.saved();
   if (rules_) {
     const auto rules = rules_->state();
     status.rules =
@@ -242,6 +243,7 @@ api::Status Service::scan_status() const {
         .allocated = progress_->allocated.load(std::memory_order_relaxed),
         .elapsed_ms = millis_since(started_),
         .expected = expected_,
+        .mount = mount_,
     };
   } else if (error_) {
     status.state = api::ScanState::failed;
@@ -285,11 +287,33 @@ api::RescanStart Service::start_rescan() {
   return api::RescanStart::started;
 }
 
-void Service::start_scan_locked() {
+api::MountStart Service::start_mount(std::uint64_t scan_id, tree::NodeRef node) {
+  using api::MountStart;
+  const std::lock_guard publication(publication_);
+  const std::lock_guard lock(mutex_);
+  if (!ready_) return MountStart::not_ready;
+  if (scan_id != ready_->id) return MountStart::stale_scan;
+  if (scanning_) return MountStart::scan_running;
+  if (deleting_) return MountStart::delete_running;
+  const auto& tree = *ready_->tree;
+  if (!tree.contains(node)) return MountStart::not_found;
+  if (!ready_->is_not_entered(node) || node == tree::kRoot || !tree.is_dir(node) ||
+      tree.child_count(node) != 0)
+    return MountStart::not_mount;
+  if (os::system_name() == "Windows") return MountStart::unsupported;
+  auto path = tree.path(node);
+  if (system_mount(path, os::system_name())) return MountStart::protected_mount;
+  if (guided_.joinable()) guided_stop_.request_stop();
+  start_scan_locked(api::ScanningMount{node, std::move(path)});
+  return MountStart::started;
+}
+
+void Service::start_scan_locked(std::optional<api::ScanningMount> mount) {
   // The last scan thread has nothing left to do but return.
   if (thread_.joinable()) thread_.join();
   // The worker needs mutex_ to publish progress. Publish its state only after launch succeeds.
   auto progress = std::make_shared<ScanProgress>();
+  progress->added_mounts = added_mounts_;
   const auto started = std::chrono::steady_clock::now();
   thread_ = start_worker(launch_, [this, id = next_id_, progress, started](std::stop_token stop) {
     run_scan(id, progress, started, std::move(stop));
@@ -298,6 +322,8 @@ void Service::start_scan_locked() {
   scanning_ = true;
   cancelled_ = false;
   progress_ = std::move(progress);
+  mount_ = std::move(mount);
+  if (mount_) error_.reset();
   expected_.reset();
   started_ = started;
 }
@@ -613,6 +639,13 @@ std::uint64_t Service::install(const api::ReadyScan& old, tree::Pruned pruned) {
   auto groups = old.file_groups->pick({pruned.old_of_new.data(), pruned.old_of_new.size()});
   std::vector<std::string> not_entered;
   for (const tree::NodeRef node : old.not_entered) not_entered.push_back(old.tree->path(node));
+  auto crossed = old.crossed_mounts;
+  std::erase_if(crossed, [&](api::CrossedMount& mount) {
+    const auto node = query::resolve(*tree, mount.path);
+    if (!node) return true;
+    mount.allocated = tree->allocated(*node);
+    return false;
+  });
   std::shared_ptr<const api::ReadyScan> replaced;
   std::shared_ptr<const api::ReadyScan> scan;
   std::uint64_t id = 0;
@@ -626,7 +659,8 @@ std::uint64_t Service::install(const api::ReadyScan& old, tree::Pruned pruned) {
                        .file_groups = std::move(groups),
                        .not_entered = nodes_of(*tree, not_entered),
                        .read_errors = old.read_errors,
-                       .crossed_mounts = old.crossed_mounts});
+                       .crossed_mounts = std::move(crossed),
+                       .skipped_mounts = old.skipped_mounts});
     replaced = std::exchange(ready_, scan);
   }
   replaced.reset();
@@ -680,9 +714,11 @@ void Service::name_shape(const std::shared_ptr<const store::Shape>& shape, std::
 std::shared_ptr<LiveMap> Service::start_live_map(ScanProgress& progress) {
   std::shared_ptr<const store::Shape> shape;
   bool rescan = false;
+  bool multiple_volumes = !progress.added_mounts.empty();
   {
     const std::lock_guard lock(mutex_);
     rescan = ready_ != nullptr;
+    if (ready_ && !ready_->crossed_mounts.empty()) multiple_volumes = true;
     if (!rescan) shape = shape_;
   }
   if (rescan) {
@@ -695,7 +731,8 @@ std::shared_ptr<LiveMap> Service::start_live_map(ScanProgress& progress) {
   const bool guess = !shape;
   auto tracker = std::make_shared<LiveTracker>(std::move(shape));
   progress.tracker = tracker.get();
-  auto live = std::make_shared<LiveMap>(std::move(tracker), known_total());
+  auto live = std::make_shared<LiveMap>(std::move(tracker),
+                                        multiple_volumes ? std::nullopt : known_total());
   if (guess) live->start_quick_pass(root_path_);
   return live;
 }
@@ -723,29 +760,46 @@ void Service::end_scan_failed(std::string_view what) {
 
 void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progress,
                          std::chrono::steady_clock::time_point started, std::stop_token stop) {
-  const auto expected = estimate();
-  std::shared_ptr<const store::Shape> shape;
+  std::shared_ptr<const api::ReadyScan> base;
+  tree::NodeRef target;
   {
     const std::lock_guard lock(mutex_);
-    expected_ = expected;
-    if (!ready_ && !shape_names_) shape = shape_;
+    if (mount_) {
+      base = ready_;
+      target = mount_->node;
+    }
   }
-  // Only this thread starts the guided pass, once, alongside the scan.
-  if (shape && !guided_.joinable()) {
-    guided_ =
-        std::jthread([this, shape, stop = guided_stop_.get_token()] { name_shape(shape, stop); });
-  }
-  auto live = start_live_map(*progress);
-  {
+  std::shared_ptr<LiveMap> live;
+  if (!base) {
+    const auto expected = estimate();
+    std::shared_ptr<const store::Shape> shape;
+    {
+      const std::lock_guard lock(mutex_);
+      expected_ = expected;
+      if (!ready_ && !shape_names_) shape = shape_;
+    }
+    // Only this thread starts the guided pass, once, alongside the scan.
+    if (shape && !guided_.joinable()) {
+      guided_ =
+          std::jthread([this, shape, stop = guided_stop_.get_token()] { name_shape(shape, stop); });
+    }
+    live = start_live_map(*progress);
     const std::lock_guard lock(mutex_);
     live_ = live;
   }
-  auto outcome = scan_or_error(scan_, root_path_, *progress, stop);
+  auto outcome = base ? scan_mount(scan_, *base, target, *progress, stop)
+                      : scan_or_error(scan_, root_path_, *progress, stop);
   // A scan that ended whole before the stop counts.
   const bool cancelled = !outcome && stop.stop_requested();
   std::shared_ptr<const api::ReadyScan> scan;
   std::optional<SavedScan> finished;
   if (outcome) {
+    if (outcome->added_mount) {
+      const auto& point = *outcome->added_mount;
+      std::erase_if(progress->added_mounts,
+                    [&](const CrossPoint& old) { return old.path == point.path; });
+      progress->added_mounts.push_back(std::move(*outcome->added_mount));
+    }
     auto tree = std::make_shared<const tree::Tree>(std::move(outcome->tree));
     const api::ScanStats stats{
         .files = tree->files(tree::kRoot),
@@ -766,26 +820,30 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
                        .stats = stats,
                        .not_entered = std::move(outcome->not_entered),
                        .read_errors = std::move(outcome->read_errors),
-                       .crossed_mounts = std::move(outcome->crossed_mounts)});
-    finished = SavedScan{.root = root_path_,
-                         .files = stats.files,
-                         .dirs = stats.dirs,
-                         .allocated = stats.allocated,
-                         .finished_unix_ms = stats.finished_unix_ms};
+                       .crossed_mounts = std::move(outcome->crossed_mounts),
+                       .skipped_mounts = std::move(outcome->skipped_mounts)});
+    // The persistent preview and the estimate belong to the original scope.
+    if (progress->added_mounts.empty())
+      finished = SavedScan{.root = root_path_,
+                           .files = stats.files,
+                           .dirs = stats.dirs,
+                           .allocated = stats.allocated,
+                           .finished_unix_ms = stats.finished_unix_ms};
   }
   std::shared_ptr<const api::ReadyScan> old;
   {
     const std::lock_guard lock(mutex_);
-    cancelled_ = cancelled;
+    cancelled_ = cancelled || (base && stop.stop_requested());
     live_.reset();
-    if (scan) {
+    if (cancelled_) {
+      old = std::move(scan);
+      error_.reset();
+    } else if (scan) {
+      added_mounts_ = std::move(progress->added_mounts);
       old = std::exchange(ready_, scan);
       error_.reset();
       shape_.reset();
       shape_names_.reset();
-    } else if (cancelled) {
-      // The tree before stays as it was.
-      error_.reset();
     } else {
       error_ = outcome.error();
     }
@@ -793,6 +851,7 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
   // Freed outside the lock, unless a request still holds it. Idle comes after, so the memory of
   // the old tree is back before the next scan can start.
   old.reset();
+  base.reset();
   if (scan && rules_) rules_->set_tree(scan);
   if (finished && estimates_.saved_scans) (void)save_scan(*estimates_.saved_scans, *finished);
   if (scan) {
@@ -801,7 +860,8 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
     if (saver_.joinable()) saver_.join();
     const std::lock_guard lock(save_mutex_);
     try {
-      saver_ = start_worker(launch_, [this, id, scan](std::stop_token) { save_shape(id, scan); });
+      saver_ = start_worker(launch_, [this, id, scan, persist = finished.has_value()](
+                                         std::stop_token) { save_shape(id, scan, persist); });
       saving_ = true;
     } catch (...) {
       // The preview is optional. Its failure must not invalidate an already published scan.
@@ -815,8 +875,9 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
   idle_.notify_all();
 }
 
-void Service::save_shape(std::uint64_t id, const std::shared_ptr<const api::ReadyScan>& scan) {
-  cache_.save(id, *scan->tree, scan->stats.finished_unix_ms);
+void Service::save_shape(std::uint64_t id, const std::shared_ptr<const api::ReadyScan>& scan,
+                         bool persist) {
+  if (persist) cache_.save(id, *scan->tree, scan->stats.finished_unix_ms);
   // Only in memory, with every block hashed: the live map of the next rescan matches by it. No
   // memory for it: the rescan has no shape.
   std::shared_ptr<const store::Shape> shape;

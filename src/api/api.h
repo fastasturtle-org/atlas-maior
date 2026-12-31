@@ -56,6 +56,7 @@ class Api {
   [[nodiscard]] Response status(const Request& request) const;
   [[nodiscard]] Response groups(const Request& request) const;
   [[nodiscard]] Response rescan(const Request& request) const;
+  [[nodiscard]] Response scan_mount(const Request& request) const;
   [[nodiscard]] Response forget_cache(const Request& request) const;
   [[nodiscard]] Response shape(const Request& request) const;
   [[nodiscard]] Response cancel_scan(const Request& request) const;

@@ -41,6 +41,17 @@ struct ReadError {
   bool denied = false;
 };
 
+struct MountIdentity {
+  std::string path;
+  os::FileIdentity identity;
+  std::uint64_t mount_id = 0;
+};
+
+struct CrossedMount {
+  std::string path;
+  std::uint64_t allocated = 0;  // the entire subtree, including nested mounts
+};
+
 // A finished scan. Shared, so a request keeps its tree while a rescan replaces it.
 struct ReadyScan {
   std::uint64_t id = 0;
@@ -52,7 +63,8 @@ struct ReadyScan {
   std::vector<tree::NodeRef> not_entered;
   std::vector<ReadError> read_errors;
   // Paths survive the renumbering of the tree after removing an unrelated item.
-  std::vector<std::string> crossed_mounts;
+  std::vector<CrossedMount> crossed_mounts;
+  std::vector<MountIdentity> skipped_mounts;  // server only, never on the wire
 
   [[nodiscard]] bool is_not_entered(tree::NodeRef node) const {
     return std::ranges::binary_search(not_entered, node);
@@ -76,6 +88,11 @@ struct LiveMapStatus {
   bool final = false;
 };
 
+struct ScanningMount {
+  tree::NodeRef node;
+  std::string path;
+};
+
 struct Progress {
   std::uint64_t files = 0;
   std::uint64_t dirs = 0;
@@ -83,6 +100,7 @@ struct Progress {
   std::uint64_t elapsed_ms = 0;
   std::optional<ExpectedItems> expected;
   std::optional<LiveMapStatus> map;
+  std::optional<ScanningMount> mount;
 };
 
 // cancelled: the first scan was stopped, so there is no tree.
@@ -145,6 +163,18 @@ struct DeleteRefusal {
 };
 
 enum class RescanStart { started, scan_running, delete_running };
+
+enum class MountStart {
+  started,
+  scan_running,
+  delete_running,
+  not_ready,
+  stale_scan,
+  not_found,
+  not_mount,
+  protected_mount,
+  unsupported
+};
 
 // An item of the delete set, found in the ready tree by its path, or gone (node kNoNode).
 struct SetKept {
@@ -358,6 +388,7 @@ class Backend {
   [[nodiscard]] virtual Status status() const = 0;
   [[nodiscard]] virtual std::shared_ptr<const ReadyScan> ready() const = 0;
   virtual RescanStart start_rescan() = 0;
+  virtual MountStart start_mount(std::uint64_t, tree::NodeRef) { return MountStart::unsupported; }
   virtual bool forget_cache() { return true; }
   // Labels only for rects of at least label_w x label_h.
   [[nodiscard]] virtual std::optional<ShapeMap> shape_map(double /*width*/, double /*height*/,

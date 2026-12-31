@@ -40,6 +40,10 @@ class FakeBackend final : public Backend {
     current.state = ScanState::scanning;
     return RescanStart::started;
   }
+  MountStart start_mount(std::uint64_t scan, tree::NodeRef node) override {
+    mounts.emplace_back(scan, node.value());
+    return mount_start;
+  }
   bool cancel_scan() override {
     if (current.state != ScanState::scanning) return false;
     current.state = current.ready ? ScanState::ready : ScanState::cancelled;
@@ -98,6 +102,8 @@ class FakeBackend final : public Backend {
   bool deleting = false;
   std::optional<DeleteRefusal> refusal;
   std::vector<std::pair<std::uint64_t, std::uint32_t>> deletes;
+  std::vector<std::pair<std::uint64_t, std::uint32_t>> mounts;
+  MountStart mount_start = MountStart::started;
   DeleteProgress progress;
   FolderRefusal folder_refusal = FolderRefusal::no_map;
 };
@@ -842,6 +848,70 @@ TEST_CASE("groups") {
   REQUIRE(groups.size() == query::kGroupCount);
   CHECK(*groups[0].find("name")->string() == "other");
   CHECK(*groups[1].find("name")->string() == "images");
+}
+
+TEST_CASE("scan/mount accepts one pinned node, never a path") {
+  ApiEnv env;
+  env.backend.make_ready(5, test::sample_tree());
+  const std::string endpoint = "/api/v1/scan/mount";
+  CHECK(env.get(endpoint, {{"scan", "5"}, {"id", "2"}}).status == 405);
+  using Pairs = std::vector<std::pair<std::string, std::string>>;
+  for (const auto& params : std::vector<Pairs>{{},
+                                               {{"scan", "5"}},
+                                               {{"id", "2"}},
+                                               {{"scan", "5"}, {"id", "-1"}},
+                                               {{"scan", "5"}, {"id", "4294967295"}},
+                                               {{"scan", "abc"}, {"id", "2"}},
+                                               {{"scan", "5"}, {"path", "/r/a"}},
+                                               {{"scan", "5"}, {"id", "2"}, {"path", "/r/a"}},
+                                               {{"scan", "5"}, {"id", "2"}, {"scan", "6"}},
+                                               {{"scan", "5"}, {"id", "2"}, {"id", "3"}}}) {
+    const auto response = env.call("POST", endpoint, params);
+    CHECK(response.status == 400);
+    CHECK(error_code(response) == "bad_parameter");
+  }
+  CHECK(env.backend.mounts.empty());
+  const auto request = [&] {
+    return env.call("POST", endpoint, {{"scan", "5"}, {"id", "2"}, {"map_instance", "local-map"}});
+  };
+  const auto ok = request();
+  CHECK(ok.status == 202);
+  CHECK(ok.body == R"({"started":true})");
+  REQUIRE(env.backend.mounts.size() == 1);
+  CHECK(env.backend.mounts.front().first == 5);
+  CHECK(env.backend.mounts.front().second == 2);
+  env.backend.mount_start = MountStart::stale_scan;
+  CHECK(json(request()).find("scan_id")->number()->count == 5);
+  for (const auto& [state, status, code] :
+       std::vector<std::tuple<MountStart, int, std::string_view>>{
+           {MountStart::not_ready, 503, "not_ready"},
+           {MountStart::not_found, 404, "not_found"},
+           {MountStart::not_mount, 409, "not_mount"},
+           {MountStart::protected_mount, 409, "protected_mount"},
+           {MountStart::scan_running, 409, "scan_running"},
+           {MountStart::delete_running, 409, "delete_running"},
+           {MountStart::unsupported, 501, "not_supported"}}) {
+    env.backend.mount_start = state;
+    const auto refused = request();
+    CHECK(refused.status == status);
+    CHECK(error_code(refused) == code);
+  }
+}
+
+TEST_CASE("status distinguishes the current addition from already crossed mounts") {
+  ApiEnv env;
+  env.backend.make_ready(5, test::sample_tree());
+  auto ready = std::make_shared<ReadyScan>(*env.backend.current.ready);
+  ready->crossed_mounts = {{"/r/a", 400}};
+  ready->skipped_mounts = {{.path = "/r/a/empty", .identity = {9, 1234567}, .mount_id = 7654321}};
+  env.backend.current.ready = ready;
+  env.backend.current.state = ScanState::scanning;
+  env.backend.current.scanning = Progress{.mount = ScanningMount{tree::NodeRef(7), "/r/a/empty"}};
+  const auto response = env.get("/api/v1/status");
+  CHECK(response.body.contains(R"("mount":{"id":7,"path":"/r/a/empty"})"));
+  CHECK(response.body.contains(R"("crossed_mounts":[{"path":"/r/a","allocated":400}])"));
+  CHECK_FALSE(response.body.contains("1234567"));
+  CHECK_FALSE(response.body.contains("7654321"));
 }
 
 TEST_CASE("rescan starts once") {

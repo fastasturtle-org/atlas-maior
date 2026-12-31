@@ -15,7 +15,9 @@
 #include <system_error>
 #include <vector>
 
+#include "scan/cross.h"
 #include "scan/listing_reasons.h"
+#include "scan/os.h"
 #include "util/file_identity.h"
 #include "util/unix_time.h"
 
@@ -38,9 +40,11 @@ struct ScanProgress {
   std::atomic<std::uint64_t> allocated{0};
   // Set before the scan starts: the tracked folders of the live map (scan/track.h).
   Tracker* tracker = nullptr;
+  // A partial scan consumes this checked handle instead of reopening its path.
+  std::optional<os::Dir> opened_mount;
+  // Full rescans also enter these exact mounts for this session.
+  std::vector<CrossPoint> added_mounts;
 };
-
-struct CrossPlan;
 
 enum class ScanReader { walk, mft };
 
@@ -170,6 +174,8 @@ struct SkippedMount {
   std::string name;
   UnixTime created = kNoTime;
   UnixTime modified = kNoTime;
+  os::FileIdentity identity;
+  std::uint64_t mount_id = 0;
 
   bool operator==(const SkippedMount&) const = default;
 };

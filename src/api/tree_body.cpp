@@ -81,7 +81,7 @@ std::optional<std::string> refusal(const ReadyScan& scan, NodeRef node, std::str
   if (!reason && scan.is_not_entered(node)) reason = "a mount point of another file system";
   if (!reason) {
     for (const auto& mount : scan.crossed_mounts) {
-      if (path == mount || (path.starts_with(mount) && path[mount.size()] == '/'))
+      if (path == mount.path || (path.starts_with(mount.path) && path[mount.path.size()] == '/'))
         return "a mounted folder or its contents";
     }
   }

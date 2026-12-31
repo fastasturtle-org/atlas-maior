@@ -308,6 +308,26 @@ TEST_CASE("a mount point that was not entered is an empty folder of the tree, ma
   const auto inside = query::resolve(crossed->tree, (mnt / "inside.bin").generic_string());
   REQUIRE(inside);
   CHECK(crossed->tree.logical(*inside) == 4000);
+  REQUIRE(crossed->crossed_mounts.size() == 1);
+  CHECK(crossed->crossed_mounts.front().path == mnt.generic_string());
+
+  Service service(tree_root.generic_string(), disk_scanner(2), nullptr);
+  service.start_initial_scan();
+  service.wait_until_idle();
+  const auto before = service.ready();
+  REQUIRE(before);
+  REQUIRE(before->not_entered.size() == 1);
+  test::write_file(tree_root / "own.bin", 12);
+  REQUIRE(service.start_mount(before->id, before->not_entered.front()) == api::MountStart::started);
+  service.wait_until_idle();
+  const auto after = service.ready();
+  INFO(service.status().error.value_or(""));
+  REQUIRE(after->id != before->id);
+  CHECK(after->stats.logical == 4005);
+  CHECK(after->not_entered.empty());
+  REQUIRE(after->crossed_mounts.size() == 1);
+  CHECK(after->crossed_mounts.front().path == mnt.generic_string());
+  CHECK(after->crossed_mounts.front().allocated == crossed->crossed_mounts.front().allocated);
 }
 
 }  // namespace

@@ -21,6 +21,10 @@ struct CrossPoint {
   std::uint64_t parent_id = 0;
   std::int32_t dev = 0;  // of the file system mounted there
   std::uint64_t root_id = 0;
+  // Interactive additions stay bound to the mount seen when the user selected it.
+  bool pinned = false;
+  std::uint64_t mount_id = 0;
+  std::uint64_t parent_mount_id = 0;
 };
 
 struct CrossPlan {
