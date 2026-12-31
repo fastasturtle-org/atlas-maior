@@ -72,6 +72,8 @@ struct RawSkip {
   std::string name;
   UnixTime created = kNoTime;
   UnixTime modified = kNoTime;
+  os::FileIdentity identity;
+  std::uint64_t mount_id = 0;
 };
 
 struct RawError {
@@ -88,12 +90,14 @@ struct DirTask {
   // The nearest tracked folder at or above this one; `tracked`: this folder is that one.
   std::uint32_t track = 0;
   bool tracked = false;
+  bool pinned = false;
   bool probe = false;            // the tracker may split it once its listing is read
   std::uint32_t key = kNoTrack;  // the tracker asks about the entries of this folder
   std::uint64_t self_allocated = 0;
   UnixTime created = kNoTime;
   UnixTime modified = kNoTime;
   os::FileIdentity identity;
+  std::uint64_t mount_id = 0;
   std::shared_ptr<const os::Dir> parent_dir;
 };
 
@@ -238,11 +242,13 @@ class Walk {
     auto dir = std::make_shared<const os::Dir>(std::move(root));
     DirTask task{.name = std::move(root_name),
                  .tracked = tracker_ != nullptr,
+                 .pinned = progress_ && progress_->opened_mount.has_value(),
                  .key = tracker_ != nullptr ? 0 : kNoTrack,
                  .self_allocated = info.allocated,
                  .created = info.created,
                  .modified = info.modified,
-                 .identity = {info.dev, info.file_id}};
+                 .identity = {info.dev, info.file_id},
+                 .mount_id = info.mount_id};
     pool_.run(
         [this, task = std::move(task), dir = std::move(dir)](std::size_t worker) mutable {
           if (tracker_ != nullptr) tracker_->counters().submitted(worker, 0);
@@ -296,6 +302,15 @@ class Walk {
 
 void Walk::open_and_read(std::size_t worker, DirTask task) {
   auto dir = task.parent_dir->open_at(task.name.c_str());
+  if (dir && task.pinned) {
+    // Nothing below an added mount may be replaced by a link, another folder or a new mount.
+    const auto info = dir->info();
+    if (!info || info->dev != task.identity.dev || info->file_id != task.identity.file_id ||
+        info->mount_point || (task.mount_id && info->mount_id != task.mount_id) ||
+        (!task.mount_id && !info->mount_known)) {
+      dir = std::unexpected(std::make_error_code(std::errc::state_not_recoverable));
+    }
+  }
   // Drop our ref now: the parent fd closes as soon as its last child is open, which keeps the
   // fd count down on wide trees.
   task.parent_dir.reset();
@@ -317,7 +332,9 @@ void Walk::open_and_read(std::size_t worker, DirTask task) {
 
 Walk::Crossing Walk::cross(std::size_t worker, const DirTask& parent, const os::Dir& dir,
                            const os::Entry& entry, std::optional<os::DirInfo>& dir_info) {
-  if (!entry.mount_point && cross_->allows(entry.dev)) return Crossing::same_walk;
+  if (!parent.pinned && !entry.mount_point && entry.dev == parent.identity.dev &&
+      cross_->allows(entry.dev))
+    return Crossing::same_walk;
   if (!dir_info) {
     const auto info = dir.info();
     if (!info) return Crossing::no;
@@ -325,20 +342,36 @@ Walk::Crossing Walk::cross(std::size_t worker, const DirTask& parent, const os::
   }
   const CrossPoint* point = cross_->find(entry.name, dir_info->dev, dir_info->file_id);
   if (point == nullptr) return Crossing::no;
+  if (point->pinned) {
+    if (point->parent_mount_id && point->parent_mount_id != dir_info->mount_id) return Crossing::no;
+    // A rename of the whole parent preserves its identity and the mount's name.
+    if (!point->parent_in_place()) return Crossing::no;
+#if defined(__linux__)
+    if (entry.dev != point->dev || entry.file_id != point->root_id ||
+        (point->mount_id && point->mount_id != entry.mount_id))
+      return Crossing::no;
+#endif
+  }
   const std::string name(entry.name);
   auto mounted = dir.open_at(name.c_str());
   if (!mounted) return Crossing::no;
   const auto info = mounted->info();
   // Another file system is there now.
   if (!info || info->dev != point->dev || info->file_id != point->root_id) return Crossing::no;
+  if (point->pinned && point->mount_id && point->mount_id != info->mount_id) return Crossing::no;
+#if defined(__linux__)
+  if (point->pinned && !mounted->scannable_mount()) return Crossing::no;
+#endif
   DirTask task{.name = Name(name),
                .id = next_id_.fetch_add(1),
                .parent = parent.id,
                .track = parent.track,
+               .pinned = point->pinned,
                .self_allocated = info->allocated,
                .created = info->created,
                .modified = info->modified,
-               .identity = {info->dev, info->file_id}};
+               .identity = {info->dev, info->file_id},
+               .mount_id = info->mount_id};
   workers_[worker].crossed.push_back(task.id);
   // A mount point in a split folder is tracked as any folder there.
   if (parent.key != kNoTrack) {
@@ -366,14 +399,17 @@ void Walk::read(std::size_t worker, DirTask task, std::shared_ptr<const os::Dir>
           return;
         }
         if (entry->kind == os::Kind::dir) {
-          if (!same_volume(*entry, root_dev_)) {
+          if (!same_volume(*entry, task.pinned ? task.identity.dev : root_dev_) ||
+              (task.pinned && task.mount_id && entry->mount_id != task.mount_id)) {
             const Crossing how =
                 cross_ == nullptr ? Crossing::no : cross(worker, task, *dir, *entry, dir_info);
             if (how == Crossing::no) {
               results.skipped.push_back({.dir = task.id,
                                          .name = std::string(entry->name),
                                          .created = entry->created,
-                                         .modified = entry->modified});
+                                         .modified = entry->modified,
+                                         .identity = {entry->dev, entry->file_id},
+                                         .mount_id = entry->mount_id});
               return;
             }
             if (how == Crossing::entered) {
@@ -386,10 +422,12 @@ void Walk::read(std::size_t worker, DirTask task, std::shared_ptr<const os::Dir>
                         .id = next_id_.fetch_add(1),
                         .parent = task.id,
                         .track = task.track,
+                        .pinned = task.pinned,
                         .self_allocated = entry->allocated,
                         .created = entry->created,
                         .modified = entry->modified,
                         .identity = {entry->dev, entry->file_id},
+                        .mount_id = task.mount_id,
                         .parent_dir = dir};
 #if defined(_WIN32)
           if (!file_mode_) results.identities.folder(child.id, entry->name);
@@ -650,7 +688,9 @@ ScanResult Walk::take_result() {
                                      .parent = skip.dir,
                                      .name = std::move(skip.name),
                                      .created = skip.created,
-                                     .modified = skip.modified});
+                                     .modified = skip.modified,
+                                     .identity = skip.identity,
+                                     .mount_id = skip.mount_id});
   }
   std::ranges::sort(result.skipped_mounts, {}, &SkippedMount::path);
   return result;
@@ -665,7 +705,10 @@ std::expected<ScanResult, std::error_code> scan(const std::filesystem::path& roo
   // The tree is built on this thread after the walk.
   os::run_thread_at_full_speed();
   os::raise_open_files_limit();
-  auto dir = os::Dir::open(root);
+  const bool pinned = options.progress && options.progress->opened_mount.has_value();
+  auto dir =
+      pinned ? std::expected<os::Dir, std::error_code>(std::move(*options.progress->opened_mount))
+             : os::Dir::open(root);
   if (!dir) return std::unexpected(dir.error());
   auto info = dir->info();
   if (!info) return std::unexpected(info.error());
@@ -688,7 +731,7 @@ std::expected<ScanResult, std::error_code> scan(const std::filesystem::path& roo
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
   };
   if (options.diagnostics) *options.diagnostics = {};
-  if (options.reader == ScanReader::mft) {
+  if (!pinned && options.reader == ScanReader::mft) {
 #if defined(_WIN32)
     const auto attempt = Clock::now();
     try {

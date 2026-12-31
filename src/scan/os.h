@@ -112,6 +112,9 @@ class Dir {
                                                                          std::int32_t dev) const;
 
   [[nodiscard]] std::expected<DirInfo, std::error_code> info() const;
+#if defined(__linux__)
+  [[nodiscard]] bool scannable_mount() const;
+#endif
 
   // lstat of an entry: a link is not followed. The name of the result is empty.
   [[nodiscard]] std::expected<Entry, std::error_code> stat_at(const std::string& name) const;

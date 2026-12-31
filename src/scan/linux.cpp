@@ -1,8 +1,10 @@
 #include <dirent.h>
 #include <fcntl.h>
+#include <linux/magic.h>
 #include <signal.h>
 #include <sys/epoll.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
@@ -69,6 +71,28 @@ Entry entry_of(const struct statx& st) {
 }  // namespace
 
 std::string_view system_name() { return "Linux"; }
+
+// Also reject system filesystems mounted elsewhere, e.g. a second procfs under a chroot.
+bool Dir::scannable_mount() const {
+  struct statfs fs{};
+  if (::fstatfs(fd_.get(), &fs) != 0) return false;
+  switch (static_cast<unsigned long>(fs.f_type)) {
+    case PROC_SUPER_MAGIC:
+    case SYSFS_MAGIC:
+    case DEVPTS_SUPER_MAGIC:
+    case CGROUP_SUPER_MAGIC:
+    case CGROUP2_SUPER_MAGIC:
+    case DEBUGFS_MAGIC:
+    case TRACEFS_MAGIC:
+    case SECURITYFS_MAGIC:
+    case BPF_FS_MAGIC:
+    case AUTOFS_SUPER_MAGIC:
+    case NSFS_MAGIC:
+      return false;
+    default:
+      return true;
+  }
+}
 
 std::expected<void, std::error_code> clone_at(int, const std::string&, int, const std::string&) {
   return std::unexpected(std::make_error_code(std::errc::not_supported));

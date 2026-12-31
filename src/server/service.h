@@ -43,7 +43,9 @@ struct ScanOutcome {
   std::optional<std::uint64_t> denied;
   bool shared_clones = false;
   std::vector<api::ReadError> read_errors;
-  std::vector<std::string> crossed_mounts;
+  std::vector<api::CrossedMount> crossed_mounts;
+  std::vector<api::MountIdentity> skipped_mounts;
+  std::optional<CrossPoint> added_mount;
 };
 
 // Ends soon after a stop request, with an error.
@@ -83,6 +85,7 @@ class Service final : public api::Backend {
   // The first scan has no request to reply to. Report a launch error in the first status instead.
   void start_initial_scan();
   api::RescanStart start_rescan() override;
+  api::MountStart start_mount(std::uint64_t scan_id, tree::NodeRef node) override;
   bool forget_cache() override;
   [[nodiscard]] std::optional<api::ShapeMap> shape_map(double width, double height, double label_w,
                                                        double label_h) const override;
@@ -140,7 +143,7 @@ class Service final : public api::Backend {
   friend struct MarkCommitTest;
   static std::optional<os::FileIdentity> agent_root_identity(std::string_view root);
   [[nodiscard]] api::Status scan_status() const;
-  void start_scan_locked();
+  void start_scan_locked(std::optional<api::ScanningMount> mount = {});
   [[nodiscard]] std::optional<api::ExpectedItems> estimate() const;
   // No exception leaves the scan thread: one fails the scan.
   void run_scan(std::uint64_t id, std::shared_ptr<ScanProgress> progress,
@@ -155,7 +158,8 @@ class Service final : public api::Backend {
   // A rescan (each has a live map, from its start): the tree before is only a picture until the
   // new one is ready.
   [[nodiscard]] bool rescan_locked() const { return scanning_ && ready_ != nullptr; }
-  void save_shape(std::uint64_t id, const std::shared_ptr<const api::ReadyScan>& scan);
+  void save_shape(std::uint64_t id, const std::shared_ptr<const api::ReadyScan>& scan,
+                  bool persist);
   [[nodiscard]] std::expected<std::shared_ptr<DeleteJob>, api::DeleteRefusal> prepare_delete(
       std::shared_ptr<const api::ReadyScan> scan, tree::NodeRef node) const;
   void run_delete(const std::shared_ptr<DeleteJob>& job, std::stop_token stop);
@@ -184,7 +188,7 @@ class Service final : public api::Backend {
       std::uint64_t revision, std::optional<MarkTarget> target = std::nullopt);
   [[nodiscard]] SetStore::Written commit_marks(MarkEdit& edit, MarkWrite write = MarkWrite::change);
   // Only an explicit mark of the replacement itself in the map can resume a paused entry.
-  static bool overlaps_paused(const tree::Tree& tree, const removal::DeleteSet& set,
+  static bool overlaps_paused(const api::ReadyScan& scan, const removal::DeleteSet& set,
                               std::string_view path, std::optional<tree::NodeRef> self);
   enum class MarkIntent { ordinary, reviewed_owner };
   [[nodiscard]] std::expected<api::SetEditDone, api::DeleteRefusal> mark(std::uint64_t scan_id,
@@ -236,12 +240,15 @@ class Service final : public api::Backend {
   // While a scan runs with a live map. Its own lock is taken after mutex_, never before it.
   std::shared_ptr<LiveMap> live_;
   bool scanning_ = false;
+  bool scan_committed_ = false;  // stop can no longer change this scan's outcome
   std::optional<std::string> error_;
   bool cancelled_ = false;
   std::uint64_t next_id_ = 1;
   std::shared_ptr<ScanProgress> progress_;
   std::chrono::steady_clock::time_point started_;
   std::optional<api::ExpectedItems> expected_;
+  std::optional<api::ScanningMount> mount_;
+  std::vector<CrossPoint> added_mounts_;
   std::jthread thread_;
   bool deleting_ = false;
   std::shared_ptr<DeleteJob> job_;         // the last one

@@ -1,19 +1,21 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
-#include "scan/entry.h"
+#include "scan/os.h"
 
 namespace maior {
 
-// A mount point that the scan enters (--cross <path>). The walk knows it by the identity of the
-// folder that holds it and its name, not by its path.
+// The walk looks up a crossing by parent identity and name. Interactive additions
+// also require the original path and mount identities on a later rescan.
 struct CrossPoint {
   std::filesystem::path path;
   std::string name;
@@ -21,7 +23,17 @@ struct CrossPoint {
   std::uint64_t parent_id = 0;
   std::int32_t dev = 0;  // of the file system mounted there
   std::uint64_t root_id = 0;
+  // Interactive additions stay bound to the mount seen when the user selected it.
+  bool pinned = false;
+  std::uint64_t mount_id = 0;
+  std::uint64_t parent_mount_id = 0;
+
+  [[nodiscard]] bool parent_in_place() const;
 };
+
+// Open every component of an absolute POSIX directory without following replacement links.
+[[nodiscard]] std::expected<os::Dir, std::error_code> open_directory_chain(
+    const std::filesystem::path& path);
 
 struct CrossPlan {
   std::vector<CrossPoint> points;

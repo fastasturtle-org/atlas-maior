@@ -46,7 +46,7 @@ target_link_libraries(maior_test_trees PUBLIC maior_tree PRIVATE maior_warnings)
 
 maior_add_tests(tree_tests
   LABEL tree
-  SOURCES tree/prune_test.cpp tree/tree_test.cpp
+  SOURCES tree/mount_test.cpp tree/prune_test.cpp tree/tree_test.cpp
   LIBRARIES maior_test_trees
 )
 
@@ -95,6 +95,7 @@ maior_add_tests(server_tests
     server/last_scan_test.cpp
     server/live_map_test.cpp
     server/map_server_test.cpp
+    server/mount_scan_test.cpp
     server/scan_estimate_test.cpp
     server/scan_tree_test.cpp
     server/service_test.cpp
@@ -166,7 +167,7 @@ maior_add_tests(set_delete_tests
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # Exercise the real scanner and removal with synthetic mount metadata, without mounting anything.
-  foreach(binary IN ITEMS delete_tests ssh_source_tests)
+  foreach(binary IN ITEMS delete_tests server_tests ssh_source_tests)
     target_sources(${binary} PRIVATE support/linux_mount.cpp)
     target_link_options(${binary} PRIVATE LINKER:--wrap=statx)
   endforeach()

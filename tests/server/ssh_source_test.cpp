@@ -94,6 +94,9 @@ class FakeRemote {
             response.set_content(
                 std::format(R"({{"id":{},"name":"from-host"}})", request.get_param_value("id")),
                 "application/json");
+          } else if (request.path == "/api/v1/scan/mount") {
+            response.status = 202;
+            response.set_content(R"({"started":true})", "application/json");
           } else if (request.path == "/api/v1/rescan") {
             response.status = 409;
             response.set_header("Retry-After", "3");
@@ -368,6 +371,13 @@ TEST_CASE("a ready host passes tree routes on with its token and keeps the token
   CHECK(busy->get_header_value("Retry-After") == "3");
   CHECK_FALSE(busy->has_header("X-Other"));
   CHECK(remote.seen().back().method == "POST");
+  const auto mount = local.post(prefix + "scan/mount?id=7&scan=2&map_instance=host-map");
+  REQUIRE(mount);
+  CHECK(mount->status == 202);
+  CHECK(remote.seen().back().method == "POST");
+  CHECK(remote.seen().back().target.contains("map_instance=host-map"));
+  CHECK(remote.seen().back().target.contains("id=7"));
+  CHECK(remote.seen().back().target.contains("scan=2"));
   const auto cleared = local.post(prefix + "set/clear?revision=7");
   REQUIRE(cleared);
   CHECK(cleared->status == 204);

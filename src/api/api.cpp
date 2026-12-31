@@ -232,7 +232,7 @@ Response rules_revision(const std::expected<std::uint64_t, RulesRefusal>& done) 
   return revision_body(*done);
 }
 
-// The node and its scan of a set change; nullopt after a bad parameter.
+// The node pinned to a scan for an action; nullopt after a bad parameter.
 struct NodeOfScan {
   std::uint64_t scan = 0;
   NodeRef node;
@@ -310,6 +310,7 @@ std::span<const Api::Route> Api::routes() {
       Route{"/api/v1/status", "GET", &Api::status},
       Route{"/api/v1/groups", "GET", &Api::groups},
       Route{"/api/v1/rescan", "POST", &Api::rescan},
+      Route{"/api/v1/scan/mount", "POST", &Api::scan_mount},
       Route{"/api/v1/cache/forget", "POST", &Api::forget_cache},
       Route{"/api/v1/shape", "GET", &Api::shape},
       Route{"/api/v1/scan/cancel", "POST", &Api::cancel_scan},
@@ -632,6 +633,36 @@ Response Api::rescan(const Request&) const {
       return error(409, "delete_running", "a delete is running; wait for it to finish");
   }
   return json_response(202, R"({"started":true})");
+}
+
+Response Api::scan_mount(const Request& request) const {
+  Params params(request);
+  const auto target = node_of_scan(params);
+  if (!target) return bad_parameter(params);
+  if (request.params.size() != 2)
+    return error(400, "bad_parameter", "supply scan and id once each");
+  switch (backend_.start_mount(target->scan, target->node)) {
+    case MountStart::started:
+      return json_response(202, R"({"started":true})");
+    case MountStart::scan_running:
+      return error(409, "scan_running", "a scan is running; wait for it to finish");
+    case MountStart::delete_running:
+      return error(409, "delete_running", "a delete is running; wait for it to finish");
+    case MountStart::not_ready:
+      return error(503, "not_ready", "the first scan is not done yet");
+    case MountStart::stale_scan:
+      if (const auto current = backend_.ready()) return stale_scan(current->id);
+      return error(503, "not_ready", "the first scan is not done yet");
+    case MountStart::not_found:
+      return no_node();
+    case MountStart::not_mount:
+      return error(409, "not_mount", "the item is not a skipped mount point");
+    case MountStart::protected_mount:
+      return error(409, "protected_mount", "this system mount cannot be scanned");
+    case MountStart::unsupported:
+      return error(501, "not_supported", "this server cannot scan additional mounts");
+  }
+  return error(500, "internal", "could not start the scan");
 }
 
 Response Api::forget_cache(const Request&) const {

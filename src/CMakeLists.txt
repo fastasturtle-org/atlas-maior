@@ -11,6 +11,7 @@ target_link_libraries(maior_util PRIVATE maior_warnings)
 
 add_library(maior_tree STATIC
   tree/builder.cpp
+  tree/mount.cpp
   tree/prune.cpp
   tree/tree.cpp
 )
@@ -240,6 +241,7 @@ add_library(maior_server STATIC
   server/live_map.cpp
   server/live_tracker.cpp
   server/map_server.cpp
+  server/mount_scan.cpp
   server/quick_pass.cpp
   server/rule_files.cpp
   server/rule_work.cpp

@@ -41,6 +41,27 @@ struct ReadError {
   bool denied = false;
 };
 
+struct MountIdentity {
+  std::string path;
+  os::FileIdentity identity;
+  std::uint64_t mount_id = 0;
+};
+
+struct CrossedMount {
+  std::string path;
+  std::uint64_t allocated = 0;  // the entire subtree, including nested mounts
+  bool added = false;           // added to an existing map, including on subsequent rescans
+
+  [[nodiscard]] bool contains(std::string_view item) const {
+    return item == path || (item.starts_with(path) && item[path.size()] == '/');
+  }
+
+  [[nodiscard]] bool below(std::string_view folder) const {
+    return path.size() > folder.size() && path.starts_with(folder) &&
+           (folder.ends_with('/') || path[folder.size()] == '/');
+  }
+};
+
 // A finished scan. Shared, so a request keeps its tree while a rescan replaces it.
 struct ReadyScan {
   std::uint64_t id = 0;
@@ -52,10 +73,32 @@ struct ReadyScan {
   std::vector<tree::NodeRef> not_entered;
   std::vector<ReadError> read_errors;
   // Paths survive the renumbering of the tree after removing an unrelated item.
-  std::vector<std::string> crossed_mounts;
+  std::vector<CrossedMount> crossed_mounts;
+  std::vector<MountIdentity> skipped_mounts;  // server only, never on the wire
 
   [[nodiscard]] bool is_not_entered(tree::NodeRef node) const {
     return std::ranges::binary_search(not_entered, node);
+  }
+
+  [[nodiscard]] const CrossedMount* overlaps_added_mount(std::string_view path) const {
+    for (const auto& mount : crossed_mounts) {
+      if (mount.added && (mount.contains(path) || mount.below(path))) return &mount;
+    }
+    return nullptr;
+  }
+
+  // A pre-existing exclusion may already protect a whole mount. An exclusion
+  // below the mount, or one covering only a different mount, cannot do that.
+  [[nodiscard]] const CrossedMount* pauses_mark(const auto& member) const {
+    for (const auto& mount : crossed_mounts) {
+      if (!mount.added) continue;
+      if (mount.contains(member.path)) return &mount;
+      if (mount.below(member.path) && std::ranges::none_of(member.kept, [&](const auto& kept) {
+            return mount.path == kept.path || mount.below(kept.path);
+          }))
+        return &mount;
+    }
+    return nullptr;
   }
 };
 
@@ -76,6 +119,11 @@ struct LiveMapStatus {
   bool final = false;
 };
 
+struct ScanningMount {
+  tree::NodeRef node;
+  std::string path;
+};
+
 struct Progress {
   std::uint64_t files = 0;
   std::uint64_t dirs = 0;
@@ -83,6 +131,7 @@ struct Progress {
   std::uint64_t elapsed_ms = 0;
   std::optional<ExpectedItems> expected;
   std::optional<LiveMapStatus> map;
+  std::optional<ScanningMount> mount;
 };
 
 // cancelled: the first scan was stopped, so there is no tree.
@@ -146,6 +195,18 @@ struct DeleteRefusal {
 
 enum class RescanStart { started, scan_running, delete_running };
 
+enum class MountStart {
+  started,
+  scan_running,
+  delete_running,
+  not_ready,
+  stale_scan,
+  not_found,
+  not_mount,
+  protected_mount,
+  unsupported
+};
+
 // An item of the delete set, found in the ready tree by its path, or gone (node kNoNode).
 struct SetKept {
   std::uint64_t entry = 0;
@@ -168,7 +229,7 @@ struct SetMember {
   std::optional<std::string> changed;  // only when asked: why the disk check fails now
   std::vector<SetKept> kept;
   bool owner_reviewed = false;
-  // A different or previously unknown kind. This node is only for navigation and reselecting.
+  // A changed kind or a newly included mount. Only for navigation while the mark is paused.
   tree::NodeRef paused_node = tree::kNoNode;
 };
 
@@ -358,6 +419,7 @@ class Backend {
   [[nodiscard]] virtual Status status() const = 0;
   [[nodiscard]] virtual std::shared_ptr<const ReadyScan> ready() const = 0;
   virtual RescanStart start_rescan() = 0;
+  virtual MountStart start_mount(std::uint64_t, tree::NodeRef) { return MountStart::unsupported; }
   virtual bool forget_cache() { return true; }
   // Labels only for rects of at least label_w x label_h.
   [[nodiscard]] virtual std::optional<ShapeMap> shape_map(double /*width*/, double /*height*/,

@@ -46,7 +46,14 @@ ScanFunction disk_scanner(std::optional<std::size_t> threads, std::vector<std::s
              std::stop_token stop) mutable -> std::expected<ScanOutcome, std::string> {
     // Only the explicit launch may request elevation. HTTP rescans use the walk.
     const auto reader = std::exchange(first, ScanReader::walk);
-    const CrossPlan plan = plan_crossings(root, cross);
+    const bool adding = progress.opened_mount.has_value();
+    CrossPlan plan;
+    if (!adding) {
+      plan = plan_crossings(root, cross);
+      for (const auto& point : progress.added_mounts) {
+        if (!plan.find(point.name, point.parent_dev, point.parent_id)) plan.points.push_back(point);
+      }
+    }
     for (const std::string& warning : plan.warnings) std::print(stderr, "maior: {}\n", warning);
     const auto started = std::chrono::system_clock::now().time_since_epoch();
     const UnixTime limit =
@@ -63,16 +70,28 @@ ScanFunction disk_scanner(std::optional<std::size_t> threads, std::vector<std::s
     if (!result) {
       return std::unexpected(std::format("cannot scan {}: {}", root, result.error().message()));
     }
+    if (adding) {
+      for (const auto& error : result->errors) {
+        if (error.kind == ErrorKind::read_dir && error.path == root)
+          return std::unexpected(
+              std::format("could not read the mounted folder: {}", error.error.message()));
+      }
+    }
     if (progress.tracker != nullptr) progress.tracker->end(*result);
     std::vector<std::string> not_entered;
+    std::vector<api::MountIdentity> skipped;
     for (const SkippedMount& mount : result->skipped_mounts) {
       std::print(stderr, "maior: {}\n", not_entered_line(mount.path.generic_string()));
       not_entered.push_back(mount.path.generic_string());
+      skipped.push_back({not_entered.back(), mount.identity, mount.mount_id});
     }
-    std::vector<std::string> crossed;
+    std::vector<api::CrossedMount> crossed;
     for (const auto id : result->crossed_mounts) {
-      crossed.push_back(result->dir_path(id).generic_string());
+      const auto path = result->dir_path(id);
+      const bool added = std::ranges::contains(progress.added_mounts, path, &CrossPoint::path);
+      crossed.push_back({path.generic_string(), result->dirs[id].total.allocated, added});
     }
+    std::ranges::sort(crossed, {}, &api::CrossedMount::path);
     const std::uint64_t errors = result->errors.size();
     const bool mft = result->reader == ScanReader::mft;
     auto fallback = std::move(result->fallback);
@@ -90,7 +109,8 @@ ScanFunction disk_scanner(std::optional<std::size_t> threads, std::vector<std::s
                        .denied = denied,
                        .shared_clones = shared_clones,
                        .read_errors = std::move(read_errors),
-                       .crossed_mounts = std::move(crossed)};
+                       .crossed_mounts = std::move(crossed),
+                       .skipped_mounts = std::move(skipped)};
   };
 }
 

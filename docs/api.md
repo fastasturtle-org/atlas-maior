@@ -21,18 +21,20 @@ Errors include `error` and `message`. A stale scan also returns the current
 | `bad_parameter` | 400 | a parameter is missing, not a number, out of range, or of a wrong kind (`path` not absolute, `q` not 2 to 256 bytes, unknown `metric` or places parameter) | every route with parameters |
 | `forbidden` | 403 | wrong or missing token, `Host` or `Origin` | every request, also the page |
 | `delete_off` | 403 | this action needs review or delete permission | `delete` (both methods), set routes, `treemap` with `set=1` |
-| `not_found` | 404 | no such route, node, path, place, kept item, rule or entry | any `/api/` path; `node`, `children`, `treemap`, `breakdown`, `reveal`, `delete`, `set/add`, `set/keep`, `rules` and `rules/groups` with `id`, `rules/places` (node); `resolve` (path); `set/remove`, `set/unkeep` (entry); `rules/rule` (rule) |
+| `not_found` | 404 | no such route, node, path, place, kept item, rule or entry | any `/api/` path; `scan/mount`, `node`, `children`, `treemap`, `breakdown`, `reveal`, `delete`, `set/add`, `set/keep`, `rules` and `rules/groups` with `id`, `rules/places` (node); `resolve` (path); `set/remove`, `set/unkeep` (entry); `rules/rule` (rule) |
 | `no_rules` | 404 | the server has no rules | rules routes and `treemap` with `places=1` |
 | `method_not_allowed` | 405 | the route exists for another method; the page takes only GET and HEAD | any path |
-| `stale_scan` | 409 | `scan` is not the current ready scan; `scan_id` is the current one | data routes with `scan`, rule listings with `scan`, `reveal`, `delete`, `set/add`, `set/keep`, `set/delete` |
-| `scan_running` | 409 | a scan runs; for the set changes: a rescan with a live map runs | `rescan`, `delete` (POST), `set/delete` (POST); `set/add`, `set/keep`, `set/remove`, `set/unkeep`, `set/clear`, `set/undo` while a rescan has a live map |
+| `stale_scan` | 409 | `scan` is not the current ready scan; `scan_id` is the current one | data routes with `scan`, rule listings with `scan`, `scan/mount`, `reveal`, `delete`, `set/add`, `set/keep`, `set/delete` |
+| `scan_running` | 409 | a scan runs or a mount is being added | `rescan`, `scan/mount`, `delete` (POST), `set/delete` (POST); `set/add`, `set/keep`, `set/remove`, `set/unkeep`, `set/clear`, `set/undo` while replacing the ready tree |
 | `no_shape` | 404 | the server keeps no shape of the last scan | `shape` |
 | `no_scan_map` | 404 | no scan with a live map runs | `scan/map`, `scan/folder` |
 | `not_read` | 404 | the item is not a folder that the walk has read all of | `scan/folder` |
 | `too_large` | 413 | the folder has more than 200,000 files and folders: no inner map | `scan/folder` |
 | `forget_failed` | 500 | cannot remove the saved scan | `cache/forget` |
+| `not_mount` | 409 | the node is not a skipped mount in the ready tree | `scan/mount` |
+| `protected_mount` | 409 | the selected mount is reserved for the system | `scan/mount` |
 | `no_scan` | 409 | no scan runs | `scan/cancel` |
-| `delete_running` | 409 | a delete runs | `rescan`, `delete` (POST), `set/delete` (POST), `set/add`, `set/keep`, `set/remove`, `set/unkeep`, `set/clear`, `set/undo` |
+| `delete_running` | 409 | a delete runs | `rescan`, `scan/mount`, `delete` (POST), `set/delete` (POST), `set/add`, `set/keep`, `set/remove`, `set/unkeep`, `set/clear`, `set/undo` |
 | `protected` | 409 | the item is protected and cannot be deleted | `delete` (POST), `set/add`, `set/delete` (POST) |
 | `changed` | 409 | the item is not on disk as the tree has it, or cannot be opened for delete | `delete` (POST), `set/add` |
 | `not_in_set` | 409 | the item to keep is not inside a place of the set | `set/keep` |
@@ -44,8 +46,8 @@ Errors include `error` and `message`. A stale scan also returns the current
 | `rules_pending` | 409 | the rules have not matched the current tree yet; try again soon | `rules/places` |
 | `write_failed` | 500 | the settings file could not be locked, read or updated | `rules/rule` |
 | `reveal_failed` | 500 | The file manager could not show the item. | `reveal` |
-| `not_supported` | 501 | Reveal is unavailable on Linux and for host trees. A server started with `--exit-on-eof` opens no hosts. | `reveal`, `trees/<id>/reveal`, `sources/open` |
-| `not_ready` | 503 | the first scan has not finished | data routes, `reveal`, `delete` (POST), `set/add`, `set/keep`, `set/delete` (POST), `rules` or `rules/groups` with `id` or `scan`, `rules/places` |
+| `not_supported` | 501 | Reveal is unavailable on Linux and for host trees. A server started with `--exit-on-eof` opens no hosts. Windows skips reparse points. | `scan/mount`, `reveal`, `trees/<id>/reveal`, `sources/open` |
+| `not_ready` | 503 | the first scan has not finished | data routes, `scan/mount`, `reveal`, `delete` (POST), `set/add`, `set/keep`, `set/delete` (POST), `rules` or `rules/groups` with `id` or `scan`, `rules/places` |
 | `busy` | 503 | 4 inner maps are being laid out; the header `Retry-After: 1` | `scan/folder` |
 | `bad_host` | 400 | the host is not 1 to 255 of `A-Z a-z 0-9 . _ : @ -`, has two `@` or starts with `-` | `sources/open` |
 | `no_tree` | 404 | no open host tree has this id | `trees/<id>/…`, `sources/close` |
@@ -184,7 +186,7 @@ root is a mount point. For `/` it also counts `/System/Volumes/Data`. The volume
 a little high (about 9 % on a whole-disk scan). It is null in the first moment
 of a scan, before the server has read its sources.
 
-After each finished scan the server tries to save the root, counts and
+After each finished scan in the original scope the server tries to save the root, counts and
 finish time for the 50 newest roots in `scans.json` (mode 0600, directory
 0700 on POSIX). It skips this update if another writer holds the lock for
 250 ms. A broken or untrusted estimates file is ignored and can be
@@ -210,10 +212,16 @@ This sample stays with the ready scan in memory. It is absent from the
 saved preview and from the agent's session status.
 
 `ready.not_entered` lists the folders of the tree that are mount points of
-another file system that the scan did not enter (no `--cross` for them):
+another file system that the scan did not enter:
 `count` of all, and `items` with the node id and path of the first 100, sorted
 by path. Such a folder is in the tree as an empty folder (size 0, no
 children), with `"not_entered":true` in `node` and `children`.
+
+Optional `ready.crossed_mounts` is a list of `{"path":"/home/me/work","allocated":1234}`
+for mounts entered through `--cross` or `scan/mount`. The server omits it when
+no mount was entered. Each size includes the entire subtree. When the list
+contains nested mounts, count only the outermost ones when summing their
+sizes. The combined map can be larger than the disk that holds the root.
 
 `volume` is the volume that holds the root path (`statfs`), read at each
 request: `total` bytes and `free` bytes that the user of the server can use
@@ -379,8 +387,8 @@ the root and the `--cross` paths. See [saved data](permissions.md#saved-data).
 shape kept for the pale map; 204 even if the file was absent. A scan already
 started in this server cannot put the file back. A later scan saves again.
 
-During a rescan `state` is `scanning` and `ready` still describes the old tree,
-which stays readable. While a rescan runs (each has a live map),
+During a rescan or a mount addition, `state` is `scanning` and `ready` still
+describes the old tree, which stays readable. While either operation runs,
 `delete_enabled` is false from its start and the changes of the delete set
 are refused with `scan_running`.
 After a failed rescan the old tree stays too.
@@ -395,11 +403,38 @@ counts as a normal scan.
 `POST /api/v1/rescan`: 202 `{"started":true}`, or 409 `scan_running`, or 409
 `delete_running`.
 
-`POST /api/v1/scan/cancel`: asks the running scan (the first one, a rescan, or
-the scan after a delete with errors) to stop. 202 `{"stopping":true}`; the scan
+`POST /api/v1/scan/mount?scan=7&id=12`
+
+Supply `scan` and `id` exactly once each. The server takes the path from the
+skipped node of that scan. A path parameter is rejected. For a host tree use
+`POST /api/v1/trees/<id>/scan/mount` with the same parameters.
+
+A 202 response with `{"started":true}` starts a scan of that folder alone.
+Follow `status`. While it runs, `scanning.mount` contains the previous
+`id` and `path`, progress counts describe only the addition, and
+`scanning.map` and `scanning.expected` are null. The previous map remains
+readable. While `scanning.mount` is present, `scan_id` and `ready` still refer
+to that previous map. A successful scan replaces its empty folder with the
+new subtree and publishes a new `scan_id` under the original root as it
+clears `scanning`. Resolve paths again
+before using node ids. Other skipped folders, including newly discovered
+nested mounts, remain available for separate requests.
+
+If the folder or a parent changed, the mount is already represented, or the
+server cannot read its root, `status` reports `failed` and `error` with the
+previous ready tree and scan id. Cancelling leaves the previous tree ready
+with `cancelled:true`. Read errors below the selected root count toward the
+combined scan's error total and sample. Subsequent rescans in this session
+include each added mount while its original path and identity still match.
+The server leaves the original saved preview and estimate untouched.
+An entered mount remains protected from removal.
+
+`POST /api/v1/scan/cancel` asks the running scan (including a mount addition)
+to stop. 202 `{"stopping":true}`; the scan
 ends soon after (the walk stops between two folders), and `status` tells the
 result. Cancellation returns 409 `no_scan` when no scan is running or when
-the new tree is already published, even while the server saves estimates.
+the result is already committed. This includes the final handover of a
+mount addition and the time spent saving estimates after a full scan.
 Server stop (Ctrl-C) stops a running scan the same way.
 
 `GET /api/v1/node?id=N`
@@ -431,8 +466,13 @@ of another file system". `ancestors` starts at the root and leaves out the
 node itself. `protected` says why the item itself cannot be deleted (see
 `delete`), or is null.
 An explicitly entered mount and its descendants remain visible but
-`protected`. These items have no `not_entered` flag. The server verifies
-the current mount boundaries again for removal.
+`protected`. These items have no `not_entered` flag. After `scan/mount`, any
+folder containing the added mount also returns `deletable:false` and a
+`protected` reason, including in `children`. The server refuses direct
+deletion, new marks, exclusions and agent proposals targeting the mount,
+its contents or a containing folder. This applies on subsequent rescans
+of the same session. Other branches remain available. The server still
+verifies the current mount boundaries on disk before removal.
 `deletable` is true when immediate removal is enabled and `protected` is null.
 In a local Windows session, `node` and `resolve` can return
 `"can_review_owner":true` for an eligible drive folder. The folder stays
@@ -858,17 +898,28 @@ or in an unreadable folder. Windows detects names seen together in the
 scan. The disk bar omits its free-space projection for that set because
 an unmarked link can keep the data on disk.
 
-A member with `paused_id` needs a fresh choice. Its path now has a different
-kind, or the older saved mark has no recorded kind. An existing child
-exclusion or drive ownership review identifies an older folder mark.
+A member with `paused_id` needs a fresh choice. This happens when the
+item changed kind, an older mark has no recorded kind, or a previous
+mark would now cover a mount added by `scan/mount` or any of its contents.
+An existing child exclusion or drive ownership review identifies an older folder mark.
 The current node's `paused_id` opens it on Disk. The ordinary `id` and
 `kind` are null, `changed` explains the pause even without `check=1`, and
 the entry contributes nothing to `present`, byte totals or the marked map.
 The server refuses the entire `set/delete` request with 409 `changed`
 before confirmation while any member is paused, including on an SSH host.
 
-The owner can unmark the paused entry or explicitly mark its replacement on
-Disk. A new `set/add` for that exact node and the current scan and revision
+For a mount pause, unmark the entry in To delete before marking individual
+items on the original disk. The server keeps the entry number and existing
+exclusions and leaves the set revision unchanged when the mount is added.
+If an exclusion already covers the entire added mount, the containing
+mark can stay active with that branch excluded. Removing the exclusion
+would expose the mount, so the owner must unmark the containing folder
+first. Direct deletion still refuses that folder because it ignores set
+exclusions. The additional pause for containing folders does not apply
+to skipped mounts or those selected at startup with `--cross`.
+
+For a kind change, the owner can unmark the paused entry or explicitly
+mark its replacement on Disk. A new `set/add` for that exact node and the current scan and revision
 rechecks the item and records the new kind in one undoable edit. When a
 file replaces a folder with exclusions, the owner must unmark that folder
 first. Marking a parent or child cannot resume the entry. Local agent

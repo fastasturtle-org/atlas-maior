@@ -259,7 +259,10 @@ std::string agent_review(Service& service, std::string_view request) {
     if (node == tree::kNoNode || tree.path(node) != *path) {
       return problem("not_found", "No item with this exact path in the scan.", *path);
     }
-    if (Service::overlaps_paused(tree, draft->set(), *path, node))
+    if (draft->scan()->overlaps_added_mount(*path))
+      return problem("protected",
+                     "A mounted folder, its contents and its parents cannot be proposed.", *path);
+    if (Service::overlaps_paused(*draft->scan(), draft->set(), *path, node))
       return problem("changed", "Review the paused mark in To delete first.", *path);
     if (removal::drive_child(*path, service.places_)) {
       // Only an explicit path qualifies for the same ownership check as a manual mark.
