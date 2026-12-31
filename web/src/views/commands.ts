@@ -5,6 +5,7 @@ import { formatFigure } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { canReveal, revealLabel } from "../model/platform.ts";
 import { mapIndex } from "../model/mapindex.ts";
+import { staleSetMap } from "../model/setsheet.ts";
 import type { MapLabel } from "../render/labels.ts";
 import { deeperTarget } from "../model/chain.ts";
 import { narrowTarget, widenTarget } from "../model/trail.ts";
@@ -184,19 +185,20 @@ function setCommands(
   const set = state.deleteSet;
   const on = canReview(state.status) && set !== null;
   const runs = removalPending(state);
+  const stale = staleSetMap(state);
   // While a delete runs the commands stay in the list, off: the second column says so and a run only says why.
   const later = (c: Command | null, text = WAIT_TEXT): Command | null => (c && runs ? { ...c, detail: AFTER_DELETE, run: () => controller.notify(text) } : c);
   const action = (id: string, label: string, run: () => void, iconName: IconName = "set"): Command => ({ id, label, detail: "", icon: iconName, shortcut: null, section: "Actions", run });
   const target = deleteTarget(runs ? { ...state, deletion: null, setDeletion: null } : state);
   return [
-    later(act("set", words ?? "", "set", words !== null)),
-    later(act("delete", target ? `Delete ${safeText(target.name)} now…` : "", "delete", target !== null), WAIT_DELETE_TEXT),
+    later(act("set", words ?? "", "set", words !== null && !stale)),
+    later(act("delete", target ? `Delete ${safeText(target.name)} now…` : "", "delete", target !== null && !stale), WAIT_DELETE_TEXT),
     later(act("undo", "Undo the last change of the marks", "set", on)),
     on && set.places > 0 ? later(action("clear-set", "Unmark all", () => void controller.set.clear())) : null,
     on && state.status?.deleteEnabled && set.present > 0 && !isScanning(state)
       ? later(state.sheet === "set"
         ? { ...action("delete-set", "Delete the marked items…", () => void controller.set.deleteAll(), "delete"),
-            ...(marksPending(state) ? { disabled: true, detail: "Updating marks…" } : {}) }
+            ...(marksPending(state) ? { disabled: true, detail: "Updating review…" } : {}) }
         : action("delete-set", "Review marked items before deleting…", () => controller.showSheet("set")), WAIT_DELETE_TEXT)
       : null,
   ];
@@ -403,7 +405,7 @@ export function mountCommands(
     // Saving a preview can finish after the map and its commands are already visible.
     if (state.commandsOpen && prev.commandsOpen &&
         (state.deleteSet !== prev.deleteSet || canDeleteSet(state) !== canDeleteSet(prev) || removalPending(state) !== removalPending(prev) ||
-         state.selection !== prev.selection || state.hosts !== prev.hosts ||
+         staleSetMap(state) !== staleSetMap(prev) || state.selection !== prev.selection || state.hosts !== prev.hosts ||
          state.layout !== prev.layout || state.status?.lastScanSaved !== prev.status?.lastScanSaved ||
          state.status?.sshSources !== prev.status?.sshSources || state.status?.sshBundleMissing !== prev.status?.sshBundleMissing)) renderList(true);
     if (state.commandsOpen === prev.commandsOpen) return;

@@ -6,7 +6,7 @@ import { nativePath } from "../model/platform.ts";
 import { visibleMap } from "../model/camera.ts";
 import { removalView, withSingleDelete, type RemovalView } from "../model/removal.ts";
 import { layoutSetMarks } from "../model/setmarks.ts";
-import { setLook, type SetLook } from "../model/setsheet.ts";
+import { setLook, staleSetMap, type SetLook } from "../model/setsheet.ts";
 import { NO_HIGHLIGHT, type Highlight, type TreemapRenderer } from "../render/renderer.ts";
 import { deleteRuns, selectedSlot, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
@@ -82,6 +82,8 @@ export function mountMap(
   frameCanvas.setAttribute("aria-hidden", "true");
   pane.prepend(frameCanvas, renderer.element);
   const canvasHost = renderer.element;
+  const stale = el("p", { class: "map-stale", text: "Map out of date. Retrying…", attrs: { role: "status", hidden: "" } });
+  pane.append(stale);
   let frameWidth = 0;
 
   const input = bindMapInput(pane, renderer, store, controller);
@@ -202,6 +204,12 @@ export function mountMap(
     }
     if (changed(state, prev, "selection", "aggregate", "layout", "camera", "palette", "viewport", "hover")) paintFrame(state);
     pane.classList.toggle("is-loading", state.layoutLoading);
+    if (changed(state, prev, "sheet", "setView", "layout", "current", "deleteSet", "status", "layoutLoading")) {
+      const outdated = staleSetMap(state);
+      canvasHost.inert = outdated;
+      // A normal first switch waits briefly on the disk map before the marked view arrives.
+      stale.hidden = !outdated || (!state.layout?.set && state.layoutLoading);
+    }
     canvasHost.classList.toggle("is-pointing", state.hover?.source === "map");
     renderEmpty(state);
     if (changed(state, prev, "layout", "camera", "current", "selection", "aggregate", "viewport", "sheet", "panelOpen", "shell")) {

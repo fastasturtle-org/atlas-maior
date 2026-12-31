@@ -6,6 +6,7 @@ import { formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { currentDriveReview, driveReviewTarget, reviewableDriveFolder } from "../model/drivereview.ts";
 import { nativePath } from "../model/platform.ts";
+import { staleSetMap } from "../model/setsheet.ts";
 import { placeState, setMove } from "../model/setstate.ts";
 import { deletionReport } from "../views/deletelog.ts";
 import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
@@ -123,7 +124,8 @@ export class SetActions {
    * says which kept folder decides.
    */
   toggle(id: number | null, scan = displayedScan(this.store.get())): Promise<void> {
-    if (id === null || id < 0 || scan === null || scan !== this.api.scanId || this.store.get().driveReview || !this.open()) return Promise.resolve();
+    const state = this.store.get();
+    if (id === null || id < 0 || scan === null || scan !== this.api.scanId || state.driveReview || staleSetMap(state) || !this.open()) return Promise.resolve();
     return this.pending(() => this.togglePlace(id));
   }
 

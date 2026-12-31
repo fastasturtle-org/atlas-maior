@@ -5,12 +5,12 @@ import { formatFigure } from "../src/format/format.ts";
 import { Controller, DEFAULT_TIMING, type HashHistory } from "../src/app/controller.ts";
 import { buildLayout, type TreemapLayout } from "../src/model/layout.ts";
 import { layoutSetMarks, SetMark } from "../src/model/setmarks.ts";
-import { isSetMapFor, ROOT_ID, setLook, setMapView } from "../src/model/setsheet.ts";
-import { initialState, type AppState } from "../src/state/app-state.ts";
+import { isSetMapFor, ROOT_ID, setLook, setMapView, staleSetMap } from "../src/model/setsheet.ts";
+import { canDeleteSet, initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { bytesPerPixel, hiddenPlacesNote } from "../src/views/legend.ts";
 import { highlightFor } from "../src/views/mapview.ts";
-import { setSheetNote } from "../src/views/setlist.ts";
+import { setListModel, setSheetNote } from "../src/views/setlist.ts";
 import { DELETE_OFF_TEXT, EMPTY_SET_TEXT } from "../src/views/setmodel.ts";
 import { gridCell, mapReference, NO_REFERENCE, sheetGrid } from "../src/views/sheetframe.ts";
 import { makeServer, sampleLayout } from "./helpers.ts";
@@ -167,6 +167,78 @@ describe("the map of sheet II", () => {
     expect(after).not.toBe(before);
     expect(after.set!.revision).toBe(t.store.get().deleteSet!.revision);
     expect(after.slotOf.has(inner)).toBe(false);
+  });
+
+  it("disarms outdated rectangles and retries their map even when the scan has not changed", async () => {
+    const t = await ready();
+    const [inner, other] = await twoPlaces(t);
+    t.controller.showSheet("set");
+    t.controller.setSetView("only");
+    await settle();
+    const layout = t.store.get().layout!;
+    const slot = layout.slotOf.get(inner!)!;
+    expect(slot).toBeGreaterThan(0);
+    t.controller.hoverMap(slot, { x: 10, y: 10 });
+    await t.controller.openChainMenu(inner!, 10, 10);
+    expect(t.store.get().menu?.kind).toBe("chain");
+    const request = vi.spyOn(t.api, "treemap").mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const entry = t.store.get().deleteSet!.members.find((m) => m.id === inner)!.entry;
+    await t.controller.set.removeEntry(entry);
+    await settle();
+    const add = vi.spyOn(t.api, "addToSet");
+    const single = vi.spyOn(t.api, "deleteItem");
+    const batch = vi.spyOn(t.api, "deleteTheSet");
+    expect(t.store.get().menu).toBeNull();
+    for (let failure = 0; failure < 2; failure++) {
+      if (failure) await t.controller.poll();
+      expect(t.store.get().layout).toBe(layout);
+      expect(staleSetMap(t.store.get())).toBe(true);
+      expect(canDeleteSet(t.store.get())).toBe(false);
+      const list = setListModel(t.store.get(), "size");
+      expect(list.canEdit).toBe(true);
+      expect(list.groups[0]!.rows[0]!.ref).toBe(NO_REFERENCE);
+      t.controller.hoverMap(slot, { x: 15, y: 15 });
+      t.controller.clickSlot(slot);
+      t.controller.shiftClickSlot(slot);
+      t.controller.markKeyTarget();
+      await t.controller.descend(slot, -1);
+      await t.controller.openChainMenu(inner!, 10, 10);
+      await t.controller.set.toggle(inner!);
+      await t.controller.itemDelete.start(inner!);
+      await t.controller.set.deleteAll();
+      expect(t.store.get()).toMatchObject({ sheet: "set", menu: null, hover: null, selection: null });
+      expect(t.store.get().deleteSet!.members.map(m => m.id)).toEqual([other]);
+      for (const call of [add, single, batch]) expect(call).not.toHaveBeenCalled();
+    }
+    await vi.advanceTimersByTimeAsync(DEFAULT_TIMING.retryMs);
+    await settle();
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(staleSetMap(t.store.get())).toBe(false);
+    expect(canDeleteSet(t.store.get())).toBe(true);
+    expect(setListModel(t.store.get(), "size").groups[0]!.rows[0]!.ref).not.toBe(NO_REFERENCE);
+    const updated = t.store.get().layout!;
+    expect(updated.set!.revision).toBe(t.store.get().deleteSet!.revision);
+    expect(updated.slotOf.has(inner!)).toBe(false);
+    t.controller.clickSlot(updated.slotOf.get(other!)!);
+    expect(t.store.get().selection).toBe(other);
+  });
+
+  it("waits for the list when a map from another client's revision arrives first", async () => {
+    const t = await ready();
+    await twoPlaces(t);
+    t.controller.showSheet("set");
+    await settle();
+    const old = t.store.get().deleteSet!;
+    t.server.set.removeEntries([old.members[0]!.entry]);
+    t.controller.setSetView("only");
+    await settle();
+    expect(t.store.get().layout!.set!.revision).toBeGreaterThan(old.revision);
+    expect(staleSetMap(t.store.get())).toBe(true);
+    await t.controller.poll();
+    await settle();
+    expect(staleSetMap(t.store.get())).toBe(false);
+    expect(t.store.get().deleteSet!.places).toBe(1);
   });
 
   it("shows the map of the root with delete off, and only the set is not offered", async () => {

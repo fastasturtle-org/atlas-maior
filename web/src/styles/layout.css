@@ -956,6 +956,17 @@ ul {
   display: block;
 }
 
+.map-stale {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  text-align: center;
+  pointer-events: none;
+}
+
 .map-names,
 .map-surface canvas.map-veil {
   position: absolute;

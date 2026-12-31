@@ -1,6 +1,7 @@
 import type { ApiClient } from "../api/client.ts";
 import { errorText, isForbidden, NotReadyError, StaleScanError } from "../api/errors.ts";
 import type { DeleteProgress, NodeInfo, ScanStatus } from "../api/types.ts";
+import { staleSetMap } from "../model/setsheet.ts";
 import { deleteRuns, displayedScan, removalPending, type AppState, type Deletion } from "../state/app-state.ts";
 import { ITEM_ATTEMPT_KEY, type TabStorage } from "../state/location.ts";
 import type { Store } from "../state/store.ts";
@@ -155,7 +156,7 @@ export class ItemDelete {
 
   private idle(): boolean {
     const state = this.store.get();
-    return !this.stopped && state.phase === "ready" && !!state.status?.deleteEnabled && !removalPending(state);
+    return !this.stopped && state.phase === "ready" && !!state.status?.deleteEnabled && !removalPending(state) && !staleSetMap(state);
   }
 
   /** The details the page has already (the selection, the shown folder), else from the cache. */

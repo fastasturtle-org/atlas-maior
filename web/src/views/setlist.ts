@@ -7,7 +7,7 @@ import type { TreemapLayout } from "../model/layout.ts";
 import { visibleMap } from "../model/camera.ts";
 import { nativePath } from "../model/platform.ts";
 import { shortcutKey } from "./layoutkey.ts";
-import { ROOT_ID } from "../model/setsheet.ts";
+import { ROOT_ID, staleSetMap } from "../model/setsheet.ts";
 import { canDeleteSet, displayedScan, hostName, isScanning, removalPending, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import { el, setText } from "./dom.ts";
@@ -122,7 +122,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
   const folder = (names: string[]) => names.length ? safeText(names.join(separator)) + separator : "";
   const off = state.status !== null && !canReview(state.status);
   const runs = removalPending(state);
-  const layout: TreemapLayout | null = state.layout?.rootId === ROOT_ID ? visibleMap(state) : null;
+  const layout: TreemapLayout | null = state.layout?.rootId === ROOT_ID && !staleSetMap(state) ? visibleMap(state) : null;
   const work = new Map(runs ? (state.setDeletion?.progress?.members ?? []).map((p) => [p.path, WORK_WORDS[p.state]]) : []);
   const outcome = deleteOutcome(state.setDeletion, root, isScanning(state), state.status);
   const rows = (set?.members ?? []).map((m): SetListRow & { segments: string[] } => {
@@ -473,7 +473,7 @@ export function mountSetList(root: HTMLElement, store: Store<AppState>, controll
   store.subscribe((state, prev) => {
     if (
       changed(state, prev, "sheet", "phase", "deleteSet", "setDeletion", "deletion", "selection", "viewport") ||
-      canDeleteSet(state) !== canDeleteSet(prev) || removalPending(state) !== removalPending(prev) ||
+      canDeleteSet(state) !== canDeleteSet(prev) || removalPending(state) !== removalPending(prev) || staleSetMap(state) !== staleSetMap(prev) ||
       (state.sheet === "set" && (changed(state, prev, "layout", "camera", "current") || displayedScan(state) !== displayedScan(prev))) ||
       state.status?.state !== prev.status?.state || state.status?.scanId !== prev.status?.scanId ||
       canReview(state.status) !== canReview(prev.status) || state.status?.deleteEnabled !== prev.status?.deleteEnabled

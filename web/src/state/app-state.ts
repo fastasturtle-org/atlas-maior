@@ -7,6 +7,7 @@ import type { ChainRow } from "../model/chain.ts";
 import type { TreemapLayout } from "../model/layout.ts";
 import { FIT, type Camera, type ZoomNames } from "../model/camera.ts";
 import { NO_TIME_LEFT, type TimeLeft } from "../model/scanprogress.ts";
+import { staleSetMap } from "../model/setsheet.ts";
 import type { DrawStats } from "../render/renderer.ts";
 import type { Scheme, ThemeChoice } from "../theme/inputs.ts";
 
@@ -100,7 +101,7 @@ export function anyDeleteRuns(state: Pick<AppState, "deletion" | "setDeletion">)
 
 /** An edit starts with the node lookup and ends with a fresh view of its revision. */
 export function marksPending(state: AppState): boolean {
-  return state.pendingMarks > 0 || state.marksRefreshing ||
+  return state.pendingMarks > 0 || state.marksRefreshing || staleSetMap(state) ||
     (state.status?.set?.revision ?? 0) > (state.deleteSet?.revision ?? 0);
 }
 
