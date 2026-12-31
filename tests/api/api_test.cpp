@@ -571,6 +571,20 @@ TEST_CASE("node and resolve agree for the root, nested files and missing times")
     REQUIRE(by_id.status == 200);
     CHECK(by_id.body == env.get("/api/v1/resolve", {{"path", path}}).body);
   }
+  const auto root = json(env.get("/api/v1/node", {{"id", "0"}}));
+  CHECK(root.find("ancestors")->array()->empty());
+  CHECK(root.find("dirs")->number()->count == 3);
+  CHECK(root.find("modified")->number()->count == 300);
+  const auto a = test::find_child(tree, kRoot, "a");
+  const auto y = test::find_child(tree, a, "y");
+  const auto file = env.get("/api/v1/resolve", {{"path", "/r/a/y"}});
+  CHECK(file.body ==
+        std::format(R"({{"scan_id":1,"id":{},"name":"y","path":"/r/a/y","kind":0,)"
+                    R"("allocated":300,"logical":250,"files":1,"dirs":0,)"
+                    R"("created":30,"modified":300,"deletable":false,"protected":null,)"
+                    R"("ancestors":[{{"id":0,"name":"/r"}},{{"id":{},"name":"a"}}],)"
+                    R"("rules_state":"none","rule":null,"inside":null,"places":[]}})",
+                    y.value(), a.value()));
   const auto z = json(env.get("/api/v1/resolve", {{"path", "/r/z"}}));
   REQUIRE(z.find("created"));
   REQUIRE(z.find("modified"));

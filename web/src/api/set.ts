@@ -162,9 +162,18 @@ export function toSetView(w: WireSetView): SetView {
 export function toSetDeleteProgress(w: WireSetDeleteProgress): SetDeleteProgress {
   return {
     ...removalProgress(w),
-    total: w.total,
+    total: { ...w.total },
     current: w.current,
-    members: w.members.map((member) => ({ ...member, causes: toCauses(member.causes) })),
+    members: w.members.map((m) => ({
+      path: m.path,
+      state: m.state,
+      reason: m.reason,
+      estimate: { ...m.estimate },
+      removed: { ...m.removed },
+      errors: m.errors,
+      causes: toCauses(m.causes),
+      messages: [...m.messages],
+    })),
     problem: w.problem ?? null,
     result: w.result && { scanId: w.result.scan_id },
   };

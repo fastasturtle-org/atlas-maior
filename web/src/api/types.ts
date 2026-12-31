@@ -186,7 +186,7 @@ export function removalProgress(p: WireRemovalProgress): RemovalProgress {
     attempt: p.attempt,
     busy: p.busy,
     scanId: p.scan_id,
-    removed: p.removed,
+    removed: { files: p.removed.files, bytes: p.removed.bytes },
     errors: p.errors,
     causes: toCauses(p.causes),
     logError: p.log_error ?? null,

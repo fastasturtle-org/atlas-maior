@@ -281,7 +281,7 @@ export class ApiClient {
 
   async groups(): Promise<Group[]> {
     const body = await this.request<{ groups: Group[] }>("GET", "groups");
-    return body.groups;
+    return body.groups.map(({ id, name }) => ({ id, name }));
   }
 
   async node(id: number, signal?: AbortSignal): Promise<NodeInfo> {
@@ -359,8 +359,8 @@ export class ApiClient {
     return {
       scanId: body.scan_id,
       id: body.id,
-      groups: body.groups,
-      ages: body.ages ?? [],
+      groups: body.groups.map(({ group, allocated, logical, files }) => ({ group, allocated, logical, files })),
+      ages: (body.ages ?? []).map(({ age, allocated, logical, files }) => ({ age, allocated, logical, files })),
     };
   }
 
@@ -384,9 +384,9 @@ export class ApiClient {
       ...removalProgress(p),
       id: p.id,
       path: p.path,
-      total: p.total,
+      total: { files: p.total.files, bytes: p.total.bytes },
       current: p.current,
-      messages: p.messages,
+      messages: [...p.messages],
       problem: p.problem,
       result: p.result && { scanId: p.result.scan_id, parentId: p.result.parent_id },
     };
@@ -560,7 +560,7 @@ function toNode(n: WireNode): NodeInfo {
     deletable: n.deletable ?? false,
     protected: n.protected ?? null,
     ...(n.can_review_owner === true ? { canReviewOwner: true } : {}),
-    ancestors: n.ancestors,
+    ancestors: n.ancestors.map(({ id, name }) => ({ id, name })),
     rules: toNodeRules(n),
   };
 }

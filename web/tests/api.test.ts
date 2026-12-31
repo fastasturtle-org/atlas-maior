@@ -17,6 +17,21 @@ function recordingFetch(status: number, body: unknown) {
 }
 
 describe("ApiClient requests", () => {
+  it("rejects malformed lists before they reach a view or its cache", async () => {
+    const client = (body: object) => new ApiClient({ token: "t", fetch: recordingFetch(200, body).fetch });
+    await expect(client({ ages: {}, groups: [] }).breakdown(1)).rejects.toThrow();
+    await expect(client({ ages: [null], groups: [] }).breakdown(1)).rejects.toThrow();
+    await expect(client({ ancestors: [null] }).node(1)).rejects.toThrow();
+    await expect(client({ groups: [null] }).groups()).rejects.toThrow();
+  });
+
+  it.each(["removed", "total", "messages"])("rejects broken %s while polling removal progress", async (field) => {
+    const counts = { files: 1, bytes: 42 };
+    const body = { state: "removing", id: 8, scan_id: 7, attempt: 9, removed: counts, total: counts, messages: [], [field]: null };
+    const api = new ApiClient({ token: "t", fetch: recordingFetch(200, body).fetch });
+    await expect(api.deleteProgress()).rejects.toThrow();
+  });
+
   it("normalizes the same item facts while keeping per-route permission defaults", async () => {
     const item = { id: 8, name: "work", kind: Kind.Dir, allocated: 42, logical: 10, files: 1, not_entered: true };
     const node = { ...item, scan_id: 7, path: "/work", dirs: 0, ancestors: [] };
