@@ -451,8 +451,8 @@ inline void set_alert_owner_for_desktop() {}
 // Shows the path in the file manager (kFeatures.reveal).
 [[nodiscard]] bool reveal_path(const std::string& path);
 
-// Opens the URL in the default browser; false when there is none (no display).
-[[nodiscard]] bool open_url(const std::string& url);
+// Opens the URL in the default browser. A stop interrupts the Linux launcher.
+[[nodiscard]] bool open_url(const std::string& url, std::stop_token stop = {});
 
 // Big blocks come straight from anonymous mmap and go back with munmap, so freed memory leaves
 // the process at once; the allocator would keep freed large blocks dirty in its cache. Small

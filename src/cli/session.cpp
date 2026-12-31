@@ -237,7 +237,7 @@ bool SessionOwner::start(server::MapServer& server) {
   listener_ = std::jthread([this, &server](std::stop_token stop) {
     os::listen_local(port_, stop, [&](std::string_view request) {
       try {
-        return answer(server, request);
+        return answer(server, request, stop);
       } catch (...) {
         return std::string(kStale);
       }
@@ -254,7 +254,8 @@ void SessionOwner::stop() {
   if (port_.endpoint.get() != -1) os::close_local(port_);
 }
 
-std::string SessionOwner::answer(server::MapServer& server, std::string_view request) {
+std::string SessionOwner::answer(server::MapServer& server, std::string_view request,
+                                 std::stop_token stop) {
   if (os::identity_of(session_.root) != identity_) return std::string(kStale);
   if (request == kProbe) {
     server.note_client();
@@ -272,7 +273,8 @@ std::string SessionOwner::answer(server::MapServer& server, std::string_view req
     if (session_.mode == "desktop") {
       if (!desktop_event(kFocus, session_)) return "failed";
     } else if (!os::desktop_binary().empty()) {
-      if (!server.url().starts_with("http://127.0.0.1:") || !server::open_in_browser(server.url()))
+      if (!server.url().starts_with("http://127.0.0.1:") ||
+          !server::open_in_browser(server.url(), stop))
         return "failed";
     }
     return std::string(kOk);

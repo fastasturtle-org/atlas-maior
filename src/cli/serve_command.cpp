@@ -236,10 +236,15 @@ int run_serve(const ServeArgs& args) {
   } else if (args.allow_delete) {
     std::print(stderr, "maior: delete is on; each delete asks in a system dialog\n");
   }
-  if (args.open && !server::open_in_browser((*server)->url())) {
-    std::print(stderr, "maior: cannot open the browser; open the URL above\n");
+  std::jthread browser;
+  if (args.open) {
+    browser = std::jthread([url = (*server)->url()](std::stop_token stop) {
+      if (!server::open_in_browser(url, stop) && !stop.stop_requested())
+        std::print(stderr, "maior: cannot open the browser; open the URL above\n");
+    });
   }
   const auto stop = stop_watch.wait();
+  browser.request_stop();
   idle.request_stop();
   if (idle.joinable()) idle.join();
   if (session) session->stop();

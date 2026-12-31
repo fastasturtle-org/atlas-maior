@@ -428,7 +428,9 @@ std::expected<void, std::error_code> clone_at(int from_dir, const std::string& f
 
 bool reveal_path(const std::string& path) { return run_and_wait({"/usr/bin/open", "-R", path}); }
 
-bool open_url(const std::string& url) { return run_and_wait({"/usr/bin/open", url}); }
+bool open_url(const std::string& url, std::stop_token stop) {
+  return !stop.stop_requested() && run_and_wait({"/usr/bin/open", url});
+}
 
 std::expected<std::filesystem::path, std::error_code> executable_path() {
   std::uint32_t size = 0;

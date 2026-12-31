@@ -574,7 +574,8 @@ bool reveal_path(const std::string& path) {
   return true;
 }
 
-bool open_url(const std::string& url) {
+bool open_url(const std::string& url, std::stop_token stop) {
+  if (stop.stop_requested()) return false;
   const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   const auto result = reinterpret_cast<INT_PTR>(::ShellExecuteW(
       nullptr, L"open", win::to_wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL));

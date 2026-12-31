@@ -64,7 +64,8 @@ class SshInput {
 };
 
 void handle_line(std::string_view line, const SshArgs& args, std::string_view origin,
-                 SshOutput& found, removal::ConfirmRelay& relay, SshInput& input) {
+                 SshOutput& found, removal::ConfirmRelay& relay, SshInput& input,
+                 std::stop_token stop) {
   if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
   bool server_runs = false;
   bool first_url = false;
@@ -95,7 +96,7 @@ void handle_line(std::string_view line, const SshArgs& args, std::string_view or
   // The URL goes first and alone on stdout, as from maior serve.
   std::print("{}\n", line);
   std::fflush(stdout);
-  if (args.open && !os::open_url(std::string(line))) {
+  if (args.open && !os::open_url(std::string(line), stop) && !stop.stop_requested()) {
     std::print(stderr, "maior: cannot open the browser; open the URL above\n");
   }
 }
@@ -147,7 +148,7 @@ int attempt(const SshArgs& args, const std::string& ssh, std::uint16_t local_por
                               [&input](std::string_view line) { input.write_line(line); });
   std::jthread reader([&, output = std::move(child->output)](std::stop_token stop) {
     ssh::read_lines(output, stop, [&](std::string_view line) {
-      handle_line(line, args, origin, found, relay, input);
+      handle_line(line, args, origin, found, relay, input, stop);
     });
     const std::lock_guard lock(found.mutex);
     found.done = true;
