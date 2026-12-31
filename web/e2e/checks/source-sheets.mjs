@@ -1,7 +1,7 @@
 // The local map and all four SSH roots deliberately reuse scan 1, node 1 and mark 1.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { launch, until } from "../cdp.mjs";
+import { CTRL, META, launch, until } from "../cdp.mjs";
 
 const group = (s) => `#rail [data-source="${s.id}"]`;
 const tab = (s, sheet) => `${group(s)} button[data-source-sheet="${sheet}"]`;
@@ -61,15 +61,51 @@ async function checkGroups(p, sources) {
   assert.equal(await p.js("document.querySelectorAll('#rail [data-source] [data-sheet]').length"), 2);
 }
 
+async function checkRail(p, ctx, last) {
+  await go(p, last, "set");
+  const inView = `(() => {
+    const active = document.querySelector('${group(last)}');
+    const clip = active.parentElement.getBoundingClientRect();
+    const box = active.getBoundingClientRect();
+    return box.height > 0 && box.top >= clip.top - 1 && box.bottom <= clip.bottom + 1;
+  })()`;
+  for (const [w, h] of [[980, 640], [700, 360], [390, 844], [1200, 480]]) {
+    p.step = `last source after resize to ${w}×${h}`;
+    await p.viewport(w, h, 1, w < 700);
+    if (w < 700) {
+      await wait(p, `document.querySelector('${picker}')?.offsetWidth > 0`, "no phone picker");
+      continue;
+    }
+    await wait(p, inView, "current source scrolled out of view");
+    if (w === 700) {
+      const before = await p.js("performance.timeOrigin");
+      await p.send("Page.reload");
+      await wait(p, `performance.timeOrigin !== ${before}`, "the page did not reload");
+      await shown(p, last, "set");
+      await wait(p, inView, "the current source loaded below the bottom edge");
+      await p.shot(join(ctx.out, "short-rail.png"));
+    }
+    assert.equal(await p.js(`[...document.querySelectorAll('#rail [data-source-sheet]')].every(button => {
+      const source = button.closest('[data-source]');
+      const label = source.querySelector('.source-label').getBoundingClientRect();
+      const tab = button.getBoundingClientRect();
+      return tab.width > 0 && tab.width <= parseFloat(getComputedStyle(button).getPropertyValue('--tab-w')) &&
+        tab.left >= label.right && (source.classList.contains('is-current') || !button.querySelector('.rail-sum').textContent);
+    })`), true, `${p.step}: mixed source totals or misplaced sheet tabs`);
+  }
+  await p.viewport(1440, 900);
+}
+
 // Pause the outgoing edit until we can verify both the route and the navigation lock.
 function holdEdit() {
   const send = window.fetch;
+  window.posts = [];
   window.fetch = async (input, options) => {
     const url = new URL(input, location.href);
-    if (options?.method === "POST") {
+    if (options?.method === "POST") window.posts.push(url.pathname);
+    if (options?.method === "POST" && !window.edit) {
       window.edit = { path: url.pathname, instance: url.searchParams.get("map_instance") };
       await new Promise((resolve) => { window.release = resolve; });
-      window.fetch = send;
     }
     return send(input, options);
   };
@@ -89,6 +125,20 @@ async function checkEdit(p, api, sources) {
   assert.equal(await p.js(`document.querySelector('${tab(archive, "set")}').disabled`), true);
   await p.js("window.release()");
   await wait(p, "!document.querySelector('#review-root .set-list-open')", "the old mark stayed");
+  p.step = "Undo on an inactive source cannot edit the open list";
+  await wait(p, `!document.querySelector('${tab(archive, "disk")}').disabled`, "mark still pending");
+  await p.js(`document.querySelector('${tab(archive, "disk")}').focus()`);
+  await p.key("Tab");
+  await p.viewport(980, 410);
+  await wait(p, `innerHeight === 410 && (() => {
+    const focused = document.activeElement;
+    const r = focused.getBoundingClientRect();
+    return focused.matches('${tab(archive, "set")}') &&
+      focused.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })()`, "resize hid the keyboard destination");
+  await p.key("z", { modifiers: process.platform === "darwin" ? META : CTRL });
+  assert.deepEqual(await p.js("window.posts"), [`/api/v1/${prefix(work)}set/remove`]);
+  await p.viewport(1440, 900);
   for (const s of sources) {
     const { members } = await api(prefix(s) + "set");
     assert.deepEqual(members.map((m) => m.path), s === work ? [] : [s.mark], s.title);
@@ -114,6 +164,20 @@ async function checkFolder(p, api, local, work) {
   await wait(p, "!!document.querySelector('#up:not([hidden])')", "no folder opened");
   const folder = await p.js("location.hash");
   assert.ok(folder.startsWith(`#@${work.id}/home/demo/work/`));
+  await press(p, '#key-mode [data-mode="age"]');
+  await wait(p, "!!document.querySelector('#key-classes button')", "no age key");
+  for (const width of [700, 1200, 1321, 1440, 1601, 1761]) {
+    p.step = `age key and review count at ${width}px`;
+    await p.viewport(width, 700, 1, width === 700);
+    await wait(p, `innerWidth === ${width} && (() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const names = box('#names'), scan = box('#rescan'), find = box('#commands');
+      return names.width > 0 && scan.width > 0 && find.width > 0 && names.right < scan.left &&
+        scan.right < find.left && find.right <= innerWidth;
+    })()`, "Names, Rescan and Find must not overlap");
+  }
+  await p.viewport(1440, 900);
+  await press(p, '#key-mode [data-mode="place"]');
   await go(p, local, "disk");
   const started = await p.js("performance.timeOrigin");
   await p.send("Page.reload");
@@ -175,6 +239,46 @@ async function checkPhone(p, ctx, sources) {
   }
 }
 
+async function checkLongNames(p, ctx, api) {
+  p.step = "recognize a long SSH name and root before deletion";
+  const host = "simulation-buildfarm-reproducible-pipeline-west-prod";
+  const path = "/storage/audit/external/snapshots/2026-12-30/exports/output";
+  const { id } = await api("sources/open", { kind: "ssh", host, path });
+  const route = prefix({ id });
+  const status = await api(route + "status");
+  const { items } = await api(route + "children?id=0&limit=1");
+  await api(route + "set/add", {
+    id: items[0].id, scan: status.scan_id, revision: status.set.revision, map_instance: status.map_instance,
+  });
+  await p.js("window.dispatchEvent(new Event('focus'))");
+  const source = { id, title: host + ":" + path, mark: (await api(route + "set")).members[0].path };
+  await go(p, source, "set");
+  const checkReview = async () => {
+    await wait(p, `(() => {
+      const source = document.querySelector(".set-source");
+      const [machine, folder] = source.querySelectorAll("bdi");
+      return machine.innerText.endsWith("prod") && folder.innerText.endsWith("output") &&
+        [machine, folder].every(el => el.scrollWidth <= el.clientWidth + 1) &&
+        source.title.includes("${host}") && source.title.includes("${path}") &&
+        document.querySelector(".set-list-delete").ariaLabel.includes(source.title);
+    })()`, "missing source suffix or incomplete review description");
+  };
+  await checkReview();
+  assert.match(await p.text(group(source) + " .source-name"), /^sim.*prod$/);
+  await p.shot(join(ctx.out, "long-source.png"));
+  await p.viewport(390, 800, 1, true);
+  await wait(p, `document.querySelector('${picker}')?.offsetWidth > 0`, "no phone picker");
+  await checkReview();
+  await p.key("h");
+  await wait(p, `(() => {
+    const button = document.querySelector('.home-now .home-action');
+    const range = document.createRange();
+    range.selectNodeContents(button.lastChild);
+    return button.offsetWidth && range.getClientRects().length === 1 && button.getBoundingClientRect().right <= innerWidth;
+  })()`, "the long host squeezed To delete on Home");
+  await p.viewport(1280, 800);
+}
+
 export default async function sourceSheets(ctx) {
   if (!ctx.mock || process.env.MAIOR_API) return { failures: [], notes: ["mock only"] };
   const page = await launch({ w: 1440, h: 900, reduced: true, headed: ctx.headed });
@@ -202,6 +306,7 @@ export default async function sourceSheets(ctx) {
     await shown(page, local, "disk");
     await checkGroups(page, sources);
     await page.shot(join(ctx.out, "five-sources.png"));
+    await checkRail(page, ctx, sources.at(-1));
     await checkEdit(page, api, sources);
     await page.shot(join(ctx.out, "archive.png"));
     await checkFolder(page, api, local, work);
@@ -213,6 +318,7 @@ export default async function sourceSheets(ctx) {
     await shown(page, local, "disk");
     await checkGroups(page, sources.filter(s => s !== work));
     await go(page, archive, "set");
+    await checkLongNames(page, ctx, api);
 
     page.step = "an offline host still has a route back to the local map";
     await page.nav(ctx.with({ theme: "dark" }, await ctx.scenario("ssh-missing")));

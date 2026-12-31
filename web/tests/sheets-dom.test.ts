@@ -182,6 +182,17 @@ describe("the rail", () => {
     expect(sum()).toBe("8.96 GB");
   });
 
+  it("calls attention to a paused folder instead of promising zero bytes", () => {
+    const { tab, store } = rail();
+    const set = setView(1, 0);
+    set.present = 0;
+    set.members = [{ entry: 7, id: null, pausedId: 5, path: "/r/work", isDir: false, allocated: 0,
+      files: 0, keptAllocated: 0, kept: [], changed: "This folder contains a mounted folder." }];
+    store.update({ deleteSet: set });
+    expect(tab("set").querySelector(".rail-sum")!.textContent).toBe("paused");
+    expect(tab("set").querySelector<HTMLElement>(".rail-sign")!.hidden).toBe(true);
+  });
+
   it("switches the theme with its foot icon", () => {
     const { root, theme } = rail();
     root.querySelector<HTMLButtonElement>(".rail-theme")!.click();
