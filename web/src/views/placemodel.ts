@@ -3,7 +3,7 @@ import { Kind, type NodeInfo, type ScanStatus, type Volume } from "../api/types.
 import { formatDate, formatDateAge } from "../format/dates.ts";
 import { formatCount, formatFigure, formatShare, plural } from "../format/format.ts";
 import { nodeName, safeText } from "../format/names.ts";
-import { crossOption, folderReadProblem, linuxServer, NOT_SCANNED, systemMount } from "../model/cross.ts";
+import { folderReadProblem, linuxServer, NOT_SCANNED, systemMount } from "../model/cross.ts";
 import { entityName, needsCaption, placesById } from "../model/entity.ts";
 import { nativePath } from "../model/platform.ts";
 import { hostName, removalPending, type AppState, type Deletion } from "../state/app-state.ts";
@@ -83,8 +83,8 @@ export interface PlaceModel {
   /** Share of the shown folder, files and folders (a file: its type and logical size). */
   facts: string[];
   dates: DateRow[];
-  /** A folder that the scan did not enter: the option that enters it, to copy. */
-  cross: string | null;
+  /** Only a skipped mount may be added, and only on the scan that supplied its node. */
+  mountScanId?: number;
   /** A known system mount point: what it is, in place of the scan advice. */
   about: string | null;
 }
@@ -148,12 +148,13 @@ export function placeModel(state: AppState, now: number = Date.now()): PlaceMode
   }
   if (info.notEntered) {
     const system = systemMount(info.path, linuxServer(state.status));
-    if (system) return { id: info.id, isDir, name, size: "", facts: ["Folder", "not scanned"], dates: dateRows(info, now), cross: null, about: system.line };
-    return { id: info.id, isDir, name, size: "", facts: ["Folder", NOT_SCANNED], dates: dateRows(info, now), cross: crossOption(info.path), about: null };
+    if (state.status?.system === "Windows") return { id: info.id, isDir, name, size: "", facts: ["Folder", NOT_SCANNED], dates: [], about: null };
+    if (system) return { id: info.id, isDir, name, size: "", facts: ["Folder", "not scanned"], dates: dateRows(info, now), about: system.line };
+    return { id: info.id, isDir, name, size: "", facts: ["Folder", NOT_SCANNED], dates: dateRows(info, now), mountScanId: info.scanId, about: null };
   }
   const problem = isDir ? folderReadProblem(state.status, info.path) : null;
   if (problem && !info.files && !info.dirs) {
-    return { id: info.id, isDir, name, size: "", facts: ["Folder", problem], dates: [], cross: null, about: null };
+    return { id: info.id, isDir, name, size: "", facts: ["Folder", problem], dates: [], about: null };
   }
   const current = state.current;
   const facts: string[] = [];
@@ -163,7 +164,7 @@ export function placeModel(state: AppState, now: number = Date.now()): PlaceMode
   if (isDir) facts.push(plural(info.files, "file", "files"), plural(info.dirs, "folder", "folders"));
   else facts.push(groupNameOf(state, info), `${formatFigure(info.logical)} file size`);
   if (problem) facts.push("Partial listing");
-  return { id: info.id, isDir, name, size: formatFigure(info.allocated), facts, dates: dateRows(info, now), cross: null, about: null };
+  return { id: info.id, isDir, name, size: formatFigure(info.allocated), facts, dates: dateRows(info, now), about: null };
 }
 
 /** One line of plain text, with the name on disk (serif) where it has one. */

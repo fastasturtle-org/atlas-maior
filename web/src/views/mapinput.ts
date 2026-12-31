@@ -219,11 +219,18 @@ export function bindMapInput(
   const point = (event: MouseEvent) =>
     release && release.button === event.button && Math.abs(release.x - event.clientX) < 1 && Math.abs(release.y - event.clientY) < 1
       ? release : { x: event.clientX, y: event.clientY };
+  // Closing an overlay can expose the map to the second click of a double click.
+  // Only a gesture that began on this map may enter one of its folders.
+  let clickedMap = false;
+  canvasHost.addEventListener("blur", () => { clickedMap = false; });
   canvasHost.addEventListener("click", (event) => {
     // The second click of a double click is not a repeat click: it would clear the selection for a moment.
     const { x, y } = point(event);
-    if (lastPointer === "touch" || camera.suppressClick() || event.detail > 1 || inDelete(x, y)) return;
+    if (event.detail > 1) return;
+    clickedMap = false;
+    if (lastPointer === "touch" || camera.suppressClick() || inDelete(x, y)) return;
     canvasHost.focus({ preventScroll: true });
+    clickedMap = true;
     const slot = slotAt(x, y);
     if (slot > 0) revealCard();
     if (event.shiftKey) controller.shiftClickSlot(slot);
@@ -235,7 +242,8 @@ export function bindMapInput(
   });
   canvasHost.addEventListener("dblclick", (event) => {
     const { x, y } = point(event);
-    if (lastPointer !== "touch" && !camera.suppressClick()) descendAt(x, y);
+    if (clickedMap && lastPointer !== "touch" && !camera.suppressClick()) descendAt(x, y);
+    clickedMap = false;
   });
   canvasHost.addEventListener("contextmenu", (event) => {
     event.preventDefault();
@@ -260,6 +268,7 @@ export function bindMapInput(
 
   // Neither a held touch nor a stationary pointer belongs to the replacement map.
   store.subscribe((state, prev) => {
+    if (state.layout !== prev.layout || state.sheet !== prev.sheet) clickedMap = false;
     if (!(state.homeOpen && !prev.homeOpen) && !(staleSetMap(state) && !staleSetMap(prev))) return;
     pending = null;
     pointerAt = null;

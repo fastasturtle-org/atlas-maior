@@ -77,6 +77,8 @@ export interface MockTree {
   byId: Map<number, MockNode>;
   byPath: Map<string, MockNode>;
   count: number;
+  /** Mounts actually entered in this version of the tree. */
+  crossed?: MockNode[];
 }
 
 export interface TreeOptions {
@@ -622,6 +624,7 @@ export function generateTree(options: TreeOptions): MockTree {
       if (!have) dir.children.push(sub);
       dir = sub;
     }
+    dir.children = [];
     dir.notEntered = true;
   }
 
@@ -643,16 +646,42 @@ export function generateTree(options: TreeOptions): MockTree {
     }
   }
 
+  return indexTree(root, options.idOffset ?? 0, options.protections);
+}
+
+/** Add the same contents on the next full scan as on the first visit to the mount. */
+export function includeMounts(tree: MockTree, paths: readonly string[], scan: number): MockTree {
+  if (!paths.length) return tree;
+  const crossed = tree.crossed ?? [];
+  for (const path of paths) {
+    const dir = tree.byPath.get(path);
+    if (!dir?.notEntered) continue;
+    const branch = generateTree({
+      rootPath: path, nodes: 1, seed: 1,
+      sample: { projects: { "workspace.tar.gz": 5e9, "notes.txt": 4096 }, "build.img": 3e9 },
+    });
+    delete dir.notEntered;
+    dir.children = branch.root.children;
+    for (const child of dir.children) child.parent = dir;
+    dir.protected = "a folder on another file system";
+    for (const item of branch.byId.values()) item.protected = dir.protected;
+    crossed.push(dir);
+  }
+  return { ...indexTree(tree.root, (scan - 1) * 1_000_003), crossed };
+}
+
+function indexTree(root: MockNode, offset: number, protections?: TreeOptions["protections"]): MockTree {
   const byId = new Map<number, MockNode>();
   const byPath = new Map<string, MockNode>();
   let next = 0;
-  const offset = options.idOffset ?? 0;
   (function finish(n: MockNode): void {
     n.id = next === 0 ? 0 : next + offset;
     next++;
     byId.set(n.id, n);
     byPath.set(n.path, n);
     if (n.kind === Kind.Dir) {
+      n.allocated = n.logical = n.files = n.dirs = 0;
+      n.age = -1;
       for (const c of n.children) {
         finish(c);
         n.allocated += c.allocated;
@@ -665,7 +694,7 @@ export function generateTree(options: TreeOptions): MockTree {
     }
   })(root);
 
-  for (const [path, reason] of Object.entries(options.protections ?? {})) {
+  for (const [path, reason] of Object.entries(protections ?? {})) {
     const item = byPath.get(path);
     if (item) item.protected = reason;
   }

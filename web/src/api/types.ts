@@ -21,6 +21,8 @@ export interface ScanProgress {
   dirs: number;
   allocated: number;
   elapsedMs: number;
+  /** While adding one skipped volume the previous map stays readable. */
+  mount?: { id: number; path: string };
   /** The likely count of files and folders of this scan; null or absent when the server has no estimate. */
   expected?: ExpectedItems | null;
   /** The live map of this scan (see views/livemap.ts): its revision grows when a block changed. */
@@ -47,6 +49,8 @@ export interface ReadyScan {
   fallback?: string | null;
   /** Folders on another file system that the scan did not enter: the count of all, the first 100. */
   notEntered?: NotEntered;
+  /** Each size includes any nested mounts. Volume counters still describe the original disk. */
+  crossedMounts?: { path: string; allocated: number }[];
   /** Complete paths only. The sample can be shorter than the total error count. */
   readErrors?: ReadError[];
 }

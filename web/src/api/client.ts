@@ -154,6 +154,7 @@ export class ApiClient {
         dirs: s.scanning.dirs,
         allocated: s.scanning.allocated,
         elapsedMs: s.scanning.elapsed_ms,
+        ...(s.scanning.mount ? { mount: { id: s.scanning.mount.id, path: s.scanning.mount.path } } : {}),
         expected: s.scanning.expected ? { items: s.scanning.expected.items, source: s.scanning.expected.source } : null,
         ...(s.scanning.map ? { map: { revision: s.scanning.map.revision, final: s.scanning.map.final === true } } : {}),
       },
@@ -172,6 +173,7 @@ export class ApiClient {
         ...(s.ready.not_entered
           ? { notEntered: { count: s.ready.not_entered.count, items: s.ready.not_entered.items.map((i) => ({ id: i.id, path: i.path })) } }
           : {}),
+        ...(s.ready.crossed_mounts ? { crossedMounts: s.ready.crossed_mounts.map(({ path, allocated }) => ({ path, allocated })) } : {}),
         ...(readErrors ? { readErrors } : {}),
       },
       error: s.error,
@@ -262,6 +264,11 @@ export class ApiClient {
       if (e instanceof ApiError && e.status === 503 && e.code === "busy") return "busy";
       throw e;
     }
+  }
+
+  /** Only a node from this scan may extend it. The host resolves the path. */
+  async scanMount(id: number): Promise<void> {
+    await this.request("POST", "scan/mount", this.pinned({ id }));
   }
 
   async rescan(): Promise<RescanResult> {
@@ -591,6 +598,7 @@ interface WireStatus {
     allocated: number;
     elapsed_ms: number;
     expected?: { items: number; source: "last_scan" | "volume" } | null;
+    mount?: { id: number; path: string };
     map?: { revision: number; final?: boolean } | null;
   } | null;
   ready: {
@@ -604,6 +612,7 @@ interface WireStatus {
     reader?: "walk" | "mft";
     fallback?: string | null;
     not_entered?: { count: number; items: { id: number; path: string }[] };
+    crossed_mounts?: { path: string; allocated: number }[];
     access_denied?: number;
     shared_clones?: boolean;
     read_errors?: NonNullable<ScanStatus["ready"]>["readErrors"];

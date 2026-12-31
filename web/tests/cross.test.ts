@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Kind, type ChildItem, type NodeInfo, type ScanStatus } from "../src/api/types.ts";
-import { crossOption, notScannedNote, NOT_SCANNED, systemMount } from "../src/model/cross.ts";
+import { notScannedNote, NOT_SCANNED, systemMount } from "../src/model/cross.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { mountChildList, rowModel } from "../src/views/childlist.ts";
@@ -56,16 +56,6 @@ function state(patch: Partial<AppState> = {}): AppState {
   return { ...initialState("light"), ...patch };
 }
 
-describe("the option that enters a folder", () => {
-  it("is the path as the server prints it, quoted for a shell when it needs it", () => {
-    expect(crossOption("/home/me/work")).toBe("--cross /home/me/work");
-    expect(crossOption("/Volumes/Backup Disk")).toBe("--cross '/Volumes/Backup Disk'");
-    expect(crossOption("/a/it's")).toBe("--cross '/a/it'\\''s'");
-    expect(crossOption("/a/$(rm -rf x)")).toBe("--cross '/a/$(rm -rf x)'");
-  });
-
-});
-
 describe("a folder that the scan did not enter", () => {
   const item: ChildItem = { id: 7, name: "work", kind: Kind.Dir, allocated: 0, logical: 0, files: 0, group: -1, created: null, modified: null, notEntered: true };
   const plain: ChildItem = { id: 8, name: "src", kind: Kind.Dir, allocated: 5000, logical: 5000, files: 3, group: -1, created: null, modified: null };
@@ -87,15 +77,14 @@ describe("a folder that the scan did not enter", () => {
     expect(row.getAttribute("aria-label")).toBe("<b>x</b>/, another file system · not scanned");
   });
 
-  it("shows the note and the option to copy in the panel, in the same slots as another folder", () => {
+  it("offers one pinned scan action in the panel and no shell command", () => {
     const m = placeModel(state({ current: root, selection: 7, selectionInfo: node() }))!;
     expect(m.size).toBe("");
     expect(m.facts).toEqual(["Folder", NOT_SCANNED]);
-    expect(m.cross).toBe(`--cross ${ROOT}/work`);
-    expect(placeModel(state({ current: root }))!.cross).toBeNull();
+    expect(m.mountScanId).toBe(1);
+    expect(placeModel(state({ current: root }))!.mountScanId).toBeUndefined();
 
-    const copied: string[] = [];
-    const controller = { copyText: async (text: string) => void copied.push(text) };
+    const controller = { scanMount: vi.fn() };
     const store = createStore(state({ status: status([{ id: 7, path: `${ROOT}/work` }]), current: root }));
     const box = document.createElement("div");
     mountPlace(box, store, controller as never, true);
@@ -108,12 +97,17 @@ describe("a folder that the scan did not enter", () => {
     expect(dates.classList.contains("is-cross")).toBe(true);
     expect(dates.classList.contains("is-blank")).toBe(false);
     expect(box.querySelector(".place-facts")!.textContent).toContain(NOT_SCANNED);
-    expect(box.querySelector(".place-dates .cross-option")!.textContent).toBe("--cross '/home/me/it'\\''s here'");
-    box.querySelector<HTMLButtonElement>(".place-dates .icon-button")!.click();
-    expect(copied).toEqual(["--cross '/home/me/it'\\''s here'"]);
+    const button = box.querySelector<HTMLButtonElement>(".place-dates .scan-mount")!;
+    expect(button.textContent).toBe("Scan & add to map");
+    expect(box.textContent).not.toContain("--cross");
+    button.click();
+    expect(controller.scanMount).toHaveBeenCalledExactlyOnceWith(7, 1);
+    store.update({ status: { ...status([]), scanId: 2 } });
+    button.click();
+    expect(controller.scanMount).toHaveBeenCalledOnce();
     store.update({ selection: null, selectionInfo: null });
     expect(dates.classList.contains("is-cross")).toBe(false);
-    expect(box.querySelector(".place-dates .cross-option")).toBeNull();
+    expect(box.querySelector(".place-dates .scan-mount")).toBeNull();
     // No date known: the line takes no room.
     expect(dates.textContent!.trim()).toBe("");
     expect(dates.classList.contains("is-blank")).toBe(true);
@@ -146,7 +140,7 @@ describe("a known system mount point that the scan did not enter", () => {
     const info = node({ name: "dev", path: "/dev", ancestors: [{ id: 0, name: "/" }] });
     const m = placeModel(state({ current: disk, selection: 7, selectionInfo: info }))!;
     expect(m.facts).toEqual(["Folder", "not scanned"]);
-    expect(m.cross).toBeNull();
+    expect(m.mountScanId).toBeUndefined();
     expect(m.about).toBe("System devices, not files. Takes no disk space.");
 
     const store = createStore(state({ current: disk }));
@@ -156,7 +150,7 @@ describe("a known system mount point that the scan did not enter", () => {
     const dates = box.querySelector<HTMLElement>(".place-dates")!;
     expect(dates.classList.contains("is-cross")).toBe(false);
     expect(dates.textContent).toBe("System devices, not files. Takes no disk space.");
-    expect(box.querySelector(".place-dates .cross-option")).toBeNull();
+    expect(box.querySelector(".place-dates .scan-mount")).toBeNull();
 
     // The head of the list (the bottom sheet of a phone) says what it is, not "Zero bytes · 0 files".
     const parts = { title: el("h2"), summary: el("p"), list: el("ol"), more: el("button") as HTMLButtonElement };

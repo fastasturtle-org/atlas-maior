@@ -45,6 +45,7 @@ these routes are development tools.
 | `drive-marks`, `drive-review-only`, `drive-protected` | Check Windows ownership, explicit review and a protected item without a review offer. |
 | `named-places-dense`, `long-names`, `hostile-names` | Inspect overlapping labels, path length and unusual characters. |
 | `ssh-local`, `ssh-missing` | Open the simulated host picker and handle a missing remote helper. |
+| `ssh-sheets`, `ssh-mount` | Switch between five maps with separate marks, or add a skipped mount to a remote root. |
 
 Use `PORT` to select a port. A busy port fails the launch.
 `MOCK_SCENARIO` sets the initial state for `dev`. Other inputs include
@@ -193,9 +194,14 @@ the message.
 
 ## SSH hosts
 
-**Find → Open SSH host…** accepts a host alias and optional path.
-The map names the host and uses its path format. **Back to this computer**
-leaves the connection available. **Close** ends the selected connection.
+**SSH** and **Find → Open SSH host…** accept a host alias and optional path.
+Each local or remote source has its own **Disk** and **To delete** sheets.
+On phones, the source picker sits next to the sheet buttons. Switching
+sources loads a fresh page for that tree. Back and Forward keep their own
+addresses. The tab can restore a folder by its map instance, scan and node
+IDs. Selections and pending actions never carry over to another source.
+**Back to this computer** leaves the connection available. **Close** ends
+the selected connection.
 For transport, installation and troubleshooting, see [remote use over SSH](../docs/remote.md).
 
 ## Security

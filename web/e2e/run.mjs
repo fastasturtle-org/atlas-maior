@@ -9,6 +9,7 @@ import { DEFAULT_CHECK_SECONDS, DeadlineError, parseTimeout, withDeadline } from
 
 const CHECKS = {
   access: "first scan access, partial maps, native file manager names and recovery after denial (mock only)",
+  mount: "add a skipped mount to an SSH map, cancel, retry and rescan without touching the local tree (mock only)",
   expiry: "remove session details and stop work on an expired link, then open a fresh link (mock only)",
   layout: "no overflow, no cut text, no console error: themes x widths x states (and mock scenarios)",
   blink: "no blank map, no hidden panel, no state that comes and goes, on folder changes",
@@ -39,7 +40,7 @@ const CHECKS = {
   shots: "screenshots of the main states for review (not run by default)",
   styles: "computed styles of every element, to compare two builds with stylediff.mjs (not run by default)",
 };
-const DEFAULT = ["layout", "access", "expiry", "blink", "paneljump", "hovertab", "nav", "late-menu", "toprow", "setmap", "setreview", "sheet", "deletelog", "exclusions", "scanframe", "livemap", "preview", "zoom", "climb", "named", "matches", "keys", "hosts", "source-sheets", "home", "drive-marks", "drive-review"];
+const DEFAULT = ["layout", "access", "mount", "expiry", "blink", "paneljump", "hovertab", "nav", "late-menu", "toprow", "setmap", "setreview", "sheet", "deletelog", "exclusions", "scanframe", "livemap", "preview", "zoom", "climb", "named", "matches", "keys", "hosts", "source-sheets", "home", "drive-marks", "drive-review"];
 
 const args = process.argv.slice(2);
 const option = (name) => {

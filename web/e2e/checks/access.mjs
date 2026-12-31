@@ -3,7 +3,7 @@ import { launch, sleep, until } from "../cdp.mjs";
 
 export default async function access(ctx) {
   const failures = [];
-  if (!ctx.mock) return { failures, notes: ["mock only"] };
+  if (!ctx.mock || process.env.MAIOR_API) return { failures, notes: ["mock only"] };
   const page = await launch({ w: 1280, h: 800, reduced: true, headed: ctx.headed });
   const click = async (selector) => {
     const box = await page.js(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
@@ -78,7 +78,9 @@ export default async function access(ctx) {
       check(!(await page.visible(".access-help")), "unexpected help text");
       await shot("combined-" + w);
       await click(".access-group:nth-of-type(2) .access-toggle");
-      check(await page.visible(".access-body li button"), "cannot expand skipped volumes");
+      check(await page.visible(".access-add") && await page.text(".access-add bdi") === "/Volumes/Backup", "missing volume action");
+      check(await page.js(`document.querySelectorAll(".access-body li button").length === 1 &&
+        !document.querySelector(".access-body li a")`), "system mounts must be static");
       await page.key("Escape");
       page.step = "unreadable root " + w;
       await page.nav(ctx.with({ theme }, await ctx.scenario("scan-error")));
@@ -95,9 +97,13 @@ export default async function access(ctx) {
       check(await page.waitReady(8000), "map with mounts did not appear");
       await click("#scan-access");
       check((await page.text(".access-body"))?.includes("file systems"), "mount details absent");
-      await click(".access-body li button");
+      check(await page.text(".access-add span") === "Scan & add", "missing action on the path");
+      const hash = await page.js("location.hash");
+      await click(".access-add bdi");
       check(!(await page.visible(".access")), "mount selection left the dialog open");
-      check(await until(() => page.js("!!document.querySelector('.place-dates.is-cross')")), "missing mount details");
+      check(await until(() => page.js(`!document.querySelector("#scan-access").hidden &&
+        document.querySelector("#scan-access").title.includes("1 skipped folder")`), { timeout: 8000 }), "skipped count did not drop");
+      check(await page.js("location.hash") === hash, "adding a mount navigated away from the original folder");
     }
     await sleep(100);
     checkErrors();

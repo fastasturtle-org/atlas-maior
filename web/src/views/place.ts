@@ -41,12 +41,10 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
   const size = el("span", { class: "place-size" });
   const facts = el("p", { class: "place-facts" });
   const dates = el("p", { class: "place-dates" });
-  const crossCode = el("code", { class: "cross-option" });
-  const crossCopy = el(
-    "button",
-    { class: "icon-button", title: "Copy the option", attrs: { type: "button", "aria-label": "Copy the option" } },
-    icon("copy"),
-  );
+  const addMount = el("button", {
+    class: "button is-text scan-mount", attrs: { type: "button" },
+    title: "Scan this folder and include it on the current map. Added folders are read-only.",
+  }, icon("map"), "Scan & add to map");
   const rule = el("section", { class: "whatis", attrs: { id: "whatis", "aria-label": "What is this" } });
   rule.hidden = true;
   const signBox = el("span", { class: "set-sign", attrs: { "aria-hidden": "true" } });
@@ -105,9 +103,16 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     const id = shownPlace(store.get())?.id;
     if (id !== undefined) void controller.set.toggle(id);
   });
-  crossCopy.addEventListener("click", () => {
-    if (shown?.cross) void controller.copyText(shown.cross, "Option copied. Start maior again with it to scan this folder.");
+  addMount.addEventListener("click", () => {
+    const node = shownPlace(store.get());
+    if (shown?.mountScanId != null && node?.notEntered && node.id === shown.id && node.scanId === shown.mountScanId) {
+      void controller.scanMount(shown.id, shown.mountScanId);
+    }
   });
+  const enableMount = (state: AppState) => {
+    addMount.disabled = state.status?.state === "scanning" || removalPending(state) || state.pendingMarks > 0 ||
+      state.switchingRoot || displayedScan(state) !== shown?.mountScanId;
+  };
 
   const actionState = (button: HTMLButtonElement, key: "set" | "delete", waits: boolean) => {
     const off = button.disabled || waits;
@@ -224,11 +229,9 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
     setText(size, model.size || NO_TEXT);
     facts.replaceChildren(...model.facts.map((f) => el("span", { text: f })));
     facts.title = model.facts.join(" · ");
-    if (model.cross !== null) {
-      // The copy is the option itself; the shown text goes through the safe text of names.
-      setText(crossCode, safeText(model.cross));
-      crossCode.title = safeText(model.cross);
-      dates.replaceChildren(el("span", { class: "cross-lead", text: "Scan it with" }), crossCode, crossCopy);
+    if (model.mountScanId != null) {
+      enableMount(state);
+      dates.replaceChildren(addMount);
       dates.classList.add("is-cross");
       dates.classList.remove("is-blank");
       dates.title = "";
@@ -264,13 +267,14 @@ export function mountPlace(box: HTMLElement, store: Store<AppState>, controller:
   const guard = (state: AppState) => {
     const waiting = !!state.current && !!state.status && displayedScan(state) === null;
     if (setToggle.disabled === waiting) return;
-    setToggle.disabled = remove.disabled = reveal.disabled = review.disabled = crossCopy.disabled = waiting;
+    setToggle.disabled = remove.disabled = reveal.disabled = review.disabled = waiting;
     const pending = removalPending(state);
     actionState(setToggle, "set", pending);
     actionState(remove, "delete", pending);
   };
   store.subscribe((state, prev) => {
     if (state.current !== prev.current || state.status?.scanId !== prev.status?.scanId || displayedScan(state) !== displayedScan(prev)) guard(state);
+    if (shown?.mountScanId != null) enableMount(state);
     if (held !== undefined) {
       if (state.selection === null && !state.aggregate && state.current === prev.current) return;
       clearTimeout(held);

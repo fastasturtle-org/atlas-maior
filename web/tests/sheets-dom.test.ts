@@ -68,6 +68,24 @@ describe("sheet keys", () => {
     expect(store.get().sheet).toBe("disk");
   });
 
+  it("does not apply map shortcuts through a focused tab of another machine", () => {
+    const pane = document.createElement("section");
+    pane.innerHTML = '<div class="rail-source"><button>Other disk</button></div>';
+    const button = pane.querySelector("button")!;
+    const store = createStore<AppState>({ ...initialState("light"), phase: "ready", status: status() });
+    const controller = { set: { undo: vi.fn() }, rescan: vi.fn(), showSheet: vi.fn() };
+    const theme = vi.fn();
+    bindKeys(pane as unknown as Window, store, controller as unknown as Controller, theme, false);
+    for (const [key, modifiers] of [["z", { ctrlKey: true }], ["r", { shiftKey: true }], ["2", {}], ["m", {}]] as const) {
+      button.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...modifiers }));
+    }
+    expect(controller.set.undo).not.toHaveBeenCalled();
+    expect(controller.rescan).not.toHaveBeenCalled();
+    expect(controller.showSheet).not.toHaveBeenCalled();
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true }));
+    expect(theme).toHaveBeenCalledOnce();
+  });
+
   it("go into a text field and into the command box, not to the sheets", () => {
     const { store, controller, press } = keys();
     const event = press(document.getElementById("field")!, "2");

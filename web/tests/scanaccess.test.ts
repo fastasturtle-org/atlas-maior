@@ -42,9 +42,10 @@ function mount(status: ScanStatus) {
   const store = createStore(state(status));
   const rescan = vi.fn();
   const goToPlace = vi.fn();
+  const scanMount = vi.fn();
   const setPanelOpen = vi.fn();
-  mountScanAccess(opener, dialog, store, { rescan, goToPlace, setPanelOpen } as never);
-  return { opener, dialog, store, rescan, goToPlace, setPanelOpen };
+  mountScanAccess(opener, dialog, store, { rescan, goToPlace, setPanelOpen, scanMount } as never);
+  return { opener, dialog, store, rescan, goToPlace, setPanelOpen, scanMount };
 }
 
 afterEach(() => {
@@ -142,26 +143,40 @@ describe("scan access", () => {
     expect(dialog.textContent).not.toContain("private");
   });
 
-  it("shows only mount navigation on a map with no read errors", () => {
+  it("adds the mount to the current map without navigating or rescanning its parent", () => {
     const s = partial("Linux");
     s.ready = { ...s.ready!, errors: 0, readErrors: [] };
-    const { opener, dialog, store, goToPlace, rescan } = mount(s);
+    const { opener, dialog, store, goToPlace, rescan, scanMount, setPanelOpen } = mount(s);
     expect(opener.hidden).toBe(false);
     store.update({ shell: "sheet" });
     expect(opener.title).toContain("15 skipped folders");
     opener.click();
     dialog.querySelector<HTMLButtonElement>(".access-body li button")!.click();
-    expect(goToPlace).toHaveBeenCalledWith(8);
+    expect(scanMount).toHaveBeenCalledExactlyOnceWith(8, 7);
+    expect(goToPlace).not.toHaveBeenCalled();
+    expect(setPanelOpen).not.toHaveBeenCalled();
     expect(rescan).not.toHaveBeenCalled();
     expect(dialog.hidden).toBe(true);
   });
 
-  it("opens one report for the entire scan and lets the user choose a skipped volume", () => {
+  it("discards a mount action when another scan reuses its node number", () => {
+    const s = partial("Linux");
+    const { opener, dialog, store, scanMount } = mount(s);
+    opener.click();
+    const old = dialog.querySelector<HTMLButtonElement>(".access-add")!;
+    store.update({ status: { ...s, scanId: 8 } });
+    expect(dialog.hidden).toBe(true);
+    opener.click();
+    old.click();
+    expect(scanMount).not.toHaveBeenCalled();
+  });
+
+  it("lists system mounts for context without offering to scan them", () => {
     const s = partial();
     s.rootPath = "/";
     s.ready = { ...s.ready!, errors: 554, denied: 532,
       notEntered: { count: 8, items: [{ id: 8, path: "/dev" }, { id: 10, path: "/System/Volumes/VM" }] } };
-    const { opener, dialog, goToPlace, setPanelOpen } = mount(s);
+    const { opener, dialog, goToPlace, scanMount } = mount(s);
     expect(opener.textContent).toBe("Partial map");
     expect(opener.getAttribute("aria-label")).toContain("554 read errors · 8 skipped folders");
     opener.click();
@@ -179,10 +194,8 @@ describe("scan access", () => {
     expect(groups[1]!.getAttribute("aria-expanded")).toBe("true");
     expect(dialog.textContent).toContain("system volume");
     expect(goToPlace).not.toHaveBeenCalled();
-    dialog.querySelectorAll<HTMLButtonElement>("li button")[1]!.click();
-    expect(goToPlace).toHaveBeenCalledWith(10);
-    expect(setPanelOpen).toHaveBeenCalledWith(true);
-    expect(dialog.hidden).toBe(true);
+    expect(dialog.querySelector("li button")).toBeNull();
+    expect(scanMount).not.toHaveBeenCalled();
   });
 
   it("never presents inaccessible folders as empty", () => {

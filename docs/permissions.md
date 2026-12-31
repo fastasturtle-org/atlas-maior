@@ -42,8 +42,10 @@ ordinary scan. Approval for permanent removal is separate.
 
 A selected root can resolve to its real directory. Inside it, the scanner
 does not follow symbolic links into their targets. On supported systems
-an explicit `--cross` can include a named mount in the scan. That option
-does not authorize deletion across the mount. This includes Linux bind
+you can include a named mount with `--cross` at startup or **Scan & add**
+in the [map](remote.md#open-a-host-from-the-page). The map requests a
+skipped folder by its current node and scan IDs. Including it grants no
+permission to remove files across the mount. This includes Linux bind
 mounts on the same filesystem. To work inside a mounted folder, select
 it as the scan root. If Linux cannot verify the mount boundary, Atlas
 Maior refuses new marks and removal for that path. You can still view it.
@@ -96,6 +98,12 @@ Open the item on **Disk** and mark it again, or choose **Unmark** in the
 list. If the old folder had exclusions, unmark it before marking the
 replacement file. Resolve all pauses before deleting marked items.
 A missing path stays in the list as **gone**.
+
+If you use **Scan & add** under a marked folder, the list pauses that
+mark unless an existing exclusion already covers the whole mounted folder.
+The paused entry contributes no bytes to the estimate. Unmark it and
+choose the items on the original disk individually. To review items on
+the other volume, open it as a separate scan.
 
 On Windows and macOS, choosing a folder in the app enables requests for
 permanent removal. Each operation requires native confirmation. For a new

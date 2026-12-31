@@ -44,6 +44,9 @@ function diskSum(state: AppState): string {
 function setSum(state: AppState): { sum: string; sign: boolean; quiet: RailTab["quiet"]; about: string } {
   const status = state.phase === "no-token" ? null : state.status;
   if (!status) return { sum: "", sign: false, quiet: "empty", about: "" };
+  if (status.scanning?.mount && status.set) {
+    return { sum: "paused", sign: status.set.places > 0, quiet: null, about: reviewUnavailable(status) };
+  }
   if (!canReview(status)) return { sum: "off", sign: false, quiet: "off", about: reviewUnavailable(status) };
   if (state.setDeletion?.phase === "removing") return { sum: "deleting", sign: true, quiet: null, about: "The marked items are being deleted." };
   if (state.reviewError) return { sum: "error", sign: false, quiet: null, about: state.reviewError };

@@ -1,6 +1,6 @@
 import type { ReadError, ScanStatus } from "../api/types.ts";
 import type { Controller } from "../app/controller.ts";
-import { formatCount, plural } from "../format/format.ts";
+import { formatCount, formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { systemMount } from "../model/cross.ts";
 import { hostWaiting } from "../model/hosts.ts";
@@ -21,6 +21,7 @@ interface Access {
   denied?: number;
   issues: ReadError[];
   skipped: number;
+  included: { path: string; allocated: number }[];
   mounts: { id: number; path: string; note: string }[];
 }
 
@@ -34,7 +35,8 @@ export function scanAccess(state: AppState): Access | null {
   const errors = s.ready?.errors ?? 0;
   const skipped = s.ready?.notEntered?.count ?? 0;
   const failed = s.state === "failed" || !!s.error;
-  if (!failed && !errors && !skipped) return null;
+  const included = s.ready?.crossedMounts ?? [];
+  if (!failed && !errors && !skipped && !included.length) return null;
   const host = hostName(state) ?? s.remote?.host;
   const remote = !!host || state.tree !== null;
   const system = scannerSystem(s);
@@ -44,7 +46,7 @@ export function scanAccess(state: AppState): Access | null {
     Linux: "Check that your account can list and enter the folder.",
   };
   return {
-    title: failed ? (s.ready ? "Rescan failed" : "Folder access") : "Partial map",
+    title: failed ? (s.ready ? "Rescan failed" : "Folder access") : errors || skipped ? "Partial map" : "File systems",
     root: (host ? safeText(host) + ":" : "") + displayed(s.rootPath, s),
     error: failed ? safeText(s.error || "The folder could not be scanned.") : null,
     advice: remote
@@ -55,9 +57,10 @@ export function scanAccess(state: AppState): Access | null {
     denied: s.ready?.denied,
     issues: (s.ready?.readErrors ?? []).map((issue) => ({ ...issue, path: displayed(issue.path, s) })),
     skipped,
+    included: included.map((m) => ({ path: displayed(m.path, s), allocated: m.allocated })),
     mounts: (s.ready?.notEntered?.items ?? []).map((mount) => ({
       id: mount.id, path: displayed(mount.path, s),
-      note: system === "Windows" ? "" : systemMount(mount.path, system === "Linux")?.short ?? "",
+      note: system === "Windows" ? "not scanned" : systemMount(mount.path, system === "Linux")?.short ?? "",
     })),
   };
 }
@@ -104,12 +107,18 @@ function accessHelp(report: Access): HTMLElement {
   return el("div", {}, disclosure("Help", help, "access-help-toggle"), help);
 }
 
-function details(report: Access, visit: (id: number) => void): HTMLElement[] {
+function details(report: Access, scan: (id: number) => void): HTMLElement[] {
   const root = pathLine(report.root);
   root.className = "access-path";
   const parts = [root];
   if (report.error) parts.push(el("p", { class: "access-failure", text: report.error }), el("p", { text: report.advice }));
   if (report.title === "Rescan failed") parts.push(el("p", { text: "The map still shows the previous scan." }));
+  if (report.included.length) {
+    const rows = report.included.map((m) =>
+      el("li", {}, pathLine(m.path), el("span", { text: formatFigure(m.allocated) })));
+    parts.push(section("Added to this map", rows,
+      "These folders are read-only. Disk space refers to the original disk.", true));
+  }
   if (report.errors) {
     const rows = report.issues.map((issue) => {
       const problem = issue.denied ? "Access denied" : issue.kind === "read_dir" ? "Folder listing failed" : "Item unavailable";
@@ -134,12 +143,17 @@ function details(report: Access, visit: (id: number) => void): HTMLElement[] {
   }
   if (report.skipped) {
     const rows = report.mounts.map((mount) => {
-      const button = el("button", { class: "link-button", attrs: { type: "button" } }, pathLine(mount.path));
-      button.addEventListener("click", () => visit(mount.id));
-      return el("li", {}, button, mount.note && el("span", { text: mount.note }));
+      if (mount.note) return el("li", {}, pathLine(mount.path), el("span", { text: mount.note }));
+      const button = el("button", { class: "access-add", attrs: { type: "button" } },
+        pathLine(mount.path), el("span", { text: "Scan & add" }));
+      button.addEventListener("click", () => scan(mount.id));
+      return el("li", {}, button);
     });
     const label = heading(report.skipped, rows.length, "folder on another file system", "folders on other file systems");
-    parts.push(section(label, rows, "The scan stays on one file system by default.", !report.errors && rows.length <= 10));
+    const hint = report.mounts.some((m) => !m.note)
+      ? "Select a folder to scan it and add it to this map. Added folders are read-only."
+      : "The scan stays on one file system by default.";
+    parts.push(section(label, rows, hint, !report.errors && rows.length <= 10));
   }
   return parts;
 }
@@ -163,15 +177,22 @@ export function mountScanAccess(
     body.replaceChildren();
     modal.close();
   };
+  const lockEdits = (state: AppState) => {
+    const busy = removalPending(state) || state.pendingMarks > 0 || state.switchingRoot;
+    rescan.disabled = busy;
+    for (const add of body.querySelectorAll<HTMLButtonElement>(".access-add")) add.disabled = busy;
+  };
   const open = () => {
     const report = scanAccess(store.get());
+    const scanId = store.get().status?.scanId;
     if (!report || !root.hidden) return;
     setText(title, report.title);
     body.replaceChildren(...details(report, (id) => {
+      if (scanId == null || root.hidden || store.get().status?.scanId !== scanId) return;
       dismiss();
-      controller.setPanelOpen(true);
-      void controller.goToPlace(id);
+      void controller.scanMount(id, scanId);
     }));
+    lockEdits(store.get());
     root.hidden = false;
     modal.open();
     body.scrollTop = 0;
@@ -187,7 +208,7 @@ export function mountScanAccess(
     const report = scanAccess(state);
     if (!root.hidden && (!report || state.status?.scanId !== prev?.status?.scanId || report.title !== title.textContent ||
         state.status?.rootPath !== prev?.status?.rootPath || state.tree !== prev?.tree)) dismiss();
-    rescan.disabled = removalPending(state);
+    if (!root.hidden) lockEdits(state);
     button.hidden = !report || !state.status?.ready;
     if (!report || button.hidden) return;
     const summary = report.error ? "" : [
@@ -199,7 +220,7 @@ export function mountScanAccess(
     button.setAttribute("aria-label", button.title);
   };
   store.subscribe((state, prev) => {
-    if (changed(state, prev, "phase", "status", "shell", "tree", "remote", "deletion", "setDeletion")) render(state, prev);
+    if (changed(state, prev, "phase", "status", "shell", "tree", "remote", "deletion", "setDeletion", "pendingMarks", "switchingRoot")) render(state, prev);
   });
   render(store.get());
   return open;

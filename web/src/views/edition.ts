@@ -1,5 +1,6 @@
 import type { Controller } from "../app/controller.ts";
 import { formatCount } from "../format/format.ts";
+import { safeText } from "../format/names.ts";
 import { scanErrorText, scanLine, timeLeftText } from "../model/scanprogress.ts";
 import { isScanning, type AppState } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
@@ -73,6 +74,11 @@ export function editionModel(state: AppState, now: number = Date.now()): Edition
   if (!status || !ready) return null;
   const text = `scanned ${editionMoment(ready.finishedUnixMs, now)}`;
   if (isScanning(state)) {
+    const mount = status.scanning?.mount;
+    if (mount) return {
+      text, run: `Adding ${safeText(mount.path.split("/").at(-1)!)}…`, failed: false,
+      hint: `Adding ${safeText(mount.path)} to this map`, action: "stop",
+    };
     return { text, run: newScan(state), failed: false, hint: "", action: state.sheet === "disk" ? "stop" : null };
   }
   const idle: EditionModel = { text, run: "", failed: false, hint: "", action: null };

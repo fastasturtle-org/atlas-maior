@@ -2,7 +2,7 @@ import { Kind, type ChildItem } from "../api/types.ts";
 import type { Controller } from "../app/controller.ts";
 import { formatCount, formatFigure, formatShare, formatSize, plural } from "../format/format.ts";
 import { displayName, nodeName, safeText } from "../format/names.ts";
-import { folderReadProblem, linuxServer, NOT_SCANNED, notScannedNote } from "../model/cross.ts";
+import { folderReadProblem, linuxServer, NOT_SCANNED, notScannedNote, systemMount } from "../model/cross.ts";
 import { nativePath } from "../model/platform.ts";
 import { labelledAncestor, mapIndex } from "../model/mapindex.ts";
 import { visibleMap } from "../model/camera.ts";
@@ -137,6 +137,17 @@ export function mountChildList(
     return row ? Number(row.dataset.id) : null;
   };
   const isDirRow = (id: number) => rows.get(id)?.dataset.dir === "1";
+  const enter = (id: number) => {
+    const state = store.get();
+    const item = state.children?.items.find((child) => child.id === id);
+    if (!item?.notEntered) return void controller.navigateTo(id);
+    const scan = displayedScan(state);
+    if (scan === null || !state.current || state.current.id !== state.children?.dirId) return;
+    const path = childPath(state.current.path, item.name);
+    if (state.status?.system !== "Windows" && !systemMount(path, linuxServer(state.status))) {
+      void controller.scanMount(id, scan);
+    } else controller.select(id);
+  };
 
   parts.list.addEventListener("mouseover", (event) => {
     const hover = store.get().hover;
@@ -172,7 +183,7 @@ export function mountChildList(
   parts.list.addEventListener("dblclick", (event) => {
     if (signAct(event.target)) return;
     const id = rowId(event);
-    if (id !== null && isDirRow(id)) void controller.navigateTo(id);
+    if (id !== null && isDirRow(id)) enter(id);
   });
   parts.list.addEventListener("contextmenu", (event) => {
     const id = rowId(event);
@@ -218,7 +229,7 @@ export function mountChildList(
     if (event.key === "Enter" && current !== null && isDirRow(current)) {
       event.preventDefault();
       event.stopPropagation();
-      void controller.navigateTo(current);
+      enter(current);
       return;
     }
     const next = stepSelection(ids, current, event.key);
