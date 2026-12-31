@@ -211,17 +211,10 @@ Response get_treemap(const Request& request, const ReadyScan& scan, const Backen
   const auto rules = with_places ? backend.rules_state() : nullptr;
   if (with_places && !rules) return no_rules();
   const query::TreemapResult result = query::treemap(tree, *node, map);
-  MapRules parts;
-  if (rules) {
-    const auto* index = rules->index_for(scan.id);
-    parts.stamp = RulesStamp{.ready = rules->matched(scan.id), .revision = rules->revision};
-    parts.places = index ? map_places(*index, result) : MapPlaces{};
-    parts.entities = with_entities;
-    parts.named = index ? rules->entities.get() : nullptr;
-  }
   std::optional<MapSet> shown_set;
   if (set) shown_set = hidden_members(tree, *node, cuts, *layout, result, set->revision);
-  return json_response(200, treemap_body(scan, *node, map, result, parts, shown_set));
+  return json_response(
+      200, treemap_body(scan, *node, map, result, rules.get(), with_entities, shown_set));
 }
 
 Response get_breakdown(const Request& request, const ReadyScan& scan) {

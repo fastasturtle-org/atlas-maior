@@ -28,9 +28,39 @@ void write_not_entered(JsonWriter& w, const ReadyScan& scan, NodeRef node) {
   w.boolean("not_entered", true);
 }
 
-void write_stamp(JsonWriter& w, const RulesStamp& stamp) {
-  w.string("state", stamp.ready ? "ready" : "matching");
-  w.integer("revision", stamp.revision);
+void write_map_rules(JsonWriter& w, const RulesState& state, std::uint64_t scan_id,
+                     const query::TreemapResult& result, bool with_entities) {
+  w.begin_object("rules");
+  w.string("state", state.matched(scan_id) ? "ready" : "matching");
+  w.integer("revision", state.revision);
+  w.end_object();
+
+  // During a rematch keep showing the previous places, but only for this scan.
+  const auto* index = state.index_for(scan_id);
+  const auto places = index ? map_places(*index, result) : MapPlaces{};
+  w.begin_object("places");
+  for (const auto& [place, slot] : places.nodes) {
+    w.integer(std::to_string(place.value()), slot);
+  }
+  w.end_object();
+  w.begin_array("place_rules");
+  for (const auto* rule : places.rules) {
+    w.begin_object();
+    write_place_rule_fields(w, *rule);
+    w.end_object();
+  }
+  w.end_array();
+  if (!with_entities) return;
+  w.begin_object("entities");
+  if (state.entities) {
+    for (const auto& [place, slot] : places.nodes) {
+      if (const auto* named = state.entities->find(place)) {
+        w.key(std::to_string(place.value()));
+        write_entity(w, *state.entities, *named, false);
+      }
+    }
+  }
+  w.end_object();
 }
 
 void write_totals(JsonWriter& w, std::string_view key, std::int64_t id,
@@ -151,8 +181,8 @@ MapPlaces map_places(const rules::Index& index, const query::TreemapResult& resu
 }
 
 std::string treemap_body(const ReadyScan& scan, NodeRef node, const query::TreemapRequest& map,
-                         const query::TreemapResult& result, const MapRules& rules,
-                         const std::optional<MapSet>& set) {
+                         const query::TreemapResult& result, const RulesState* state,
+                         bool with_entities, const std::optional<MapSet>& set) {
   const Tree& tree = *scan.tree;
   JsonWriter w(kCompact);
   w.begin_object();
@@ -183,35 +213,7 @@ std::string treemap_body(const ReadyScan& scan, NodeRef node, const query::Treem
     w.end_array();
   }
   w.end_object();
-  if (rules.stamp) {
-    w.begin_object("rules");
-    write_stamp(w, *rules.stamp);
-    w.end_object();
-  }
-  if (rules.places) {
-    w.begin_object("places");
-    for (const auto& [place, slot] : rules.places->nodes) {
-      w.integer(std::to_string(place.value()), slot);
-    }
-    w.end_object();
-    w.begin_array("place_rules");
-    for (const rules::CompiledRule* rule : rules.places->rules) {
-      w.begin_object();
-      write_place_rule_fields(w, *rule);
-      w.end_object();
-    }
-    w.end_array();
-    if (rules.entities) {
-      w.begin_object("entities");
-      for (const auto& [place, slot] : rules.places->nodes) {
-        const rules::NamedPlace* named = rules.named ? rules.named->find(place) : nullptr;
-        if (named == nullptr) continue;
-        w.key(std::to_string(place.value()));
-        write_entity(w, *rules.named, *named, false);
-      }
-      w.end_object();
-    }
-  }
+  if (state) write_map_rules(w, *state, scan.id, result, with_entities);
   if (set) {
     w.begin_object("set");
     w.integer("revision", set->revision);

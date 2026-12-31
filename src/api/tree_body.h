@@ -12,26 +12,10 @@
 
 namespace maior::api {
 
-// The rules behind the annotations of a response: matched for its tree with the current rules
-// and settings, and the rules revision then.
-struct RulesStamp {
-  bool ready = false;
-  std::uint64_t revision = 0;
-};
-
 // The rects and chain members of a treemap that are places, and the rules of those places.
 struct MapPlaces {
   std::vector<std::pair<tree::NodeRef, std::uint32_t>> nodes;  // node → index in `rules`
   std::vector<const rules::CompiledRule*> rules;
-};
-
-// What a treemap response has of the rules: the stamp and visible places.
-struct MapRules {
-  std::optional<RulesStamp> stamp;
-  std::optional<MapPlaces> places;
-  // With places: the named places among them (`entities=1`); null for none yet.
-  bool entities = false;
-  const rules::Entities* named = nullptr;
 };
 
 // One binary search per rect and chain member; nothing per node of the tree.
@@ -53,8 +37,8 @@ struct MapSet {
 // GET /api/v1/treemap.
 [[nodiscard]] std::string treemap_body(const ReadyScan& scan, tree::NodeRef node,
                                        const query::TreemapRequest& map,
-                                       const query::TreemapResult& result,
-                                       const MapRules& rules = {},
+                                       const query::TreemapResult& result, const RulesState* state,
+                                       bool with_entities,
                                        const std::optional<MapSet>& set = std::nullopt);
 // GET /api/v1/breakdown.
 [[nodiscard]] std::string breakdown_body(const ReadyScan& scan, tree::NodeRef node,

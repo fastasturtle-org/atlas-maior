@@ -313,20 +313,17 @@ void measure_entities(const std::shared_ptr<const tree::Tree>& shared, std::stri
   std::size_t places_bytes = 0;
   std::size_t rects = 0;
   std::size_t places = 0;
+  const api::RulesState state{.revision = 1, .rules = with, .index = index, .index_scan = scan.id};
   for (int round = 0; round < 8; ++round) {
     for (const bool with_places : {round % 2 == 0, round % 2 != 0}) {
       const auto start = std::chrono::steady_clock::now();
       const query::TreemapResult result = query::treemap(*shared, tree::kRoot, map);
-      api::MapRules parts;
-      if (with_places) {
-        parts.stamp = api::RulesStamp{.ready = true, .revision = 1};
-        parts.places = api::map_places(*index, result);
-        places = parts.places->nodes.size();
-      }
-      const std::string body = api::treemap_body(scan, tree::kRoot, map, result, parts);
+      const std::string body =
+          api::treemap_body(scan, tree::kRoot, map, result, with_places ? &state : nullptr, false);
       (with_places ? places_ms : plain_ms).push_back(elapsed_ms(start));
       (with_places ? places_bytes : plain_bytes) = body.size();
       rects = result.rects.size();
+      if (with_places && round == 0) places = api::map_places(*index, result).nodes.size();
     }
   }
   std::printf(
@@ -435,6 +432,8 @@ TEST_CASE("named places: a 6 M node home folder of a monorepo developer", "[.nam
       median_of(match_ms), median_of(naming_ms), median_of(naming_ms) / median_of(match_ms) * 100);
 
   const api::ReadyScan scan{.id = 1, .tree = shared};
+  const api::RulesState state{
+      .revision = 1, .rules = rules, .index = index, .entities = entities, .index_scan = scan.id};
   const NodeRef caches = test::at(tree, "Library/Caches/JetBrains");
   for (const NodeRef shown : {tree::kRoot, caches}) {
     const query::TreemapRequest map{.width = 1260,
@@ -451,11 +450,7 @@ TEST_CASE("named places: a 6 M node home folder of a monorepo developer", "[.nam
       for (const bool named : {round % 2 == 0, round % 2 != 0}) {
         const auto start = std::chrono::steady_clock::now();
         const query::TreemapResult result = query::treemap(tree, shown, map);
-        api::MapRules parts{.stamp = api::RulesStamp{.ready = true, .revision = 1},
-                            .places = api::map_places(*index, result),
-                            .entities = named,
-                            .named = entities.get()};
-        const std::string body = api::treemap_body(scan, shown, map, result, parts);
+        const std::string body = api::treemap_body(scan, shown, map, result, &state, named);
         (named ? named_ms : plain_ms).push_back(elapsed_ms(start));
         (named ? named_bytes : plain_bytes) = body.size();
       }
