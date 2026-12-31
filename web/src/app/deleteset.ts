@@ -10,6 +10,7 @@ import { placeState, setMove } from "../model/setstate.ts";
 import { deletionReport } from "../views/deletelog.ts";
 import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
 import { actionScan, canDeleteSet, deleteRuns, displayedScan, mapActionScan, removalPending, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
+import type { TabStorage } from "../state/location.ts";
 import type { Store } from "../state/store.ts";
 import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
 
@@ -74,6 +75,7 @@ export class SetActions {
     private readonly api: ApiClient,
     private readonly store: Store<AppState>,
     private readonly host: SetHost,
+    private readonly session?: TabStorage,
   ) {}
 
   stop(): void {
@@ -367,7 +369,7 @@ export class SetActions {
       return this.follow(progress.attempt, progress.scanId);
     }
     if (!this.store.get().deletionReport &&
-        (progress.state === "done" || progress.state === "failed") && !wasPutAway(outcomeKey(progress))) {
+        (progress.state === "done" || progress.state === "failed") && !this.wasPutAway(outcomeKey(progress))) {
       const revision = this.store.get().deleteSet?.revision ?? null;
       this.store.update({
         setDeletion: { phase: progress.state, progress, message: null, revision },
@@ -382,7 +384,7 @@ export class SetActions {
     if (!d || (d.phase !== "done" && d.phase !== "failed")) return {};
     if (d.revision === undefined || d.revision === null) return { setDeletion: { ...d, revision } };
     if (d.revision === revision) return {};
-    if (d.progress) putAway(outcomeKey(d.progress));
+    if (d.progress) this.putAway(outcomeKey(d.progress));
     return { setDeletion: null };
   }
 
@@ -555,21 +557,25 @@ export class SetActions {
     // A lost edit reply can still mean the server accepted the change.
     if (!(e instanceof ApiError) || e.status >= 500 || e.status === 408) await this.refreshConflict();
   }
-}
 
-function wasPutAway(key: string): boolean {
-  try {
-    return globalThis.localStorage?.getItem(SEEN_RESULT_KEY) === key;
-  } catch {
-    return false;
+  private get resultStorage(): TabStorage | undefined {
+    return this.store.get().tree === null ? globalThis.localStorage : this.session;
   }
-}
 
-function putAway(key: string): void {
-  try {
-    globalThis.localStorage?.setItem(SEEN_RESULT_KEY, key);
-  } catch {
-    // Private mode: the result may come back after a reload.
+  private wasPutAway(key: string): boolean {
+    try {
+      return this.resultStorage?.getItem(SEEN_RESULT_KEY) === key;
+    } catch {
+      return false;
+    }
+  }
+
+  private putAway(key: string): void {
+    try {
+      this.resultStorage?.setItem(SEEN_RESULT_KEY, key);
+    } catch {
+      // Private mode: the result may come back after a reload.
+    }
   }
 }
 

@@ -65,10 +65,17 @@ export function toRemote(r: WireRemote): RemoteStatus {
   };
 }
 
-export function toOpenHosts(sources: readonly WireSource[]): OpenHost[] {
-  return sources
-    .filter((s) => s.kind === "ssh" && typeof s.host === "string")
+export interface Sources {
+  localRoot: string | null;
+  hosts: OpenHost[];
+}
+
+export function toSources(sources: readonly WireSource[]): Sources {
+  const local = sources.find((s) => s.kind === "local");
+  const hosts = sources
+    .filter((s) => s.kind === "ssh" && TREE_ID.test(s.id) && typeof s.host === "string")
     .map((s) => ({ id: s.id, host: s.host!, path: s.root_path, state: s.state ?? "connecting", problem: s.problem ?? null }));
+  return { localRoot: local?.root_path ?? null, hosts };
 }
 
 /** The id of a host tree: `h-` and 10 hex digits. */

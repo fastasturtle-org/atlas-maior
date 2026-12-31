@@ -43,7 +43,8 @@ import {
   type Viewport,
 } from "../state/app-state.ts";
 import { DEFAULT_INPUTS, type Scheme, type ThemeChoice, type ThemeInputs } from "../theme/inputs.ts";
-import { hashFor, parentPath, pathFromHash, rememberDeletionReport, sheetFromHash, takeDeletionReport, withSheet, type TabStorage } from "../state/location.ts";
+import { hashFor, parentPath, pathFromHash, readDeletionReport, rememberDeletionReport, sheetFromHash, takeDeletionReport, withSheet, type TabStorage } from "../state/location.ts";
+import { forgetHost, readPosition, savePosition, sourceSession } from "../state/source-memory.ts";
 import { changed, type Store } from "../state/store.ts";
 import { safeText } from "../format/names.ts";
 
@@ -85,6 +86,9 @@ export const DEFAULT_TIMING: Timing = {
 
 /** Access to the address bar; a fake in tests. */
 export interface HashHistory {
+  /** Only a switch made from a source control may restore the last folder. */
+  readonly restoreFolder?: boolean;
+  canReload?(): boolean;
   hash(): string;
   push(hash: string): void;
   replace(hash: string): void;
@@ -105,6 +109,7 @@ export class Controller {
   readonly rules: RulesActions;
   /** SSH hosts: open one, go to one and back, close, connect again. */
   readonly hosts: HostActions;
+  private readonly session?: TabStorage;
   private readonly nodes: NodeCache<NodeInfo>;
   private readonly breakdowns: NodeCache<Breakdown>;
   // A local operation can replace the tree while a status request is in flight.
@@ -157,9 +162,10 @@ export class Controller {
     private readonly clipboard: (text: string) => Promise<void> = writeClipboard,
     private readonly build?: BuildWatch,
     /** Loads the page again on another tree (a host id, null: this computer), or on the same tree. */
-    private readonly go: (tree: string | null) => void = () => undefined,
-    private readonly session?: TabStorage,
+    private readonly go: (tree: string | null, sheet?: Sheet) => void = () => undefined,
+    tab?: TabStorage,
   ) {
+    this.session = sourceSession(tab, store.get().tree);
     this.nodes = new NodeCache((id, signal) => this.api.node(id, signal));
     this.breakdowns = new NodeCache((id, signal) => {
       const read = this.api.breakdown(id, signal);
@@ -182,7 +188,7 @@ export class Controller {
       notify: (text) => this.notify(text),
       pollMs: timing.pollDeleteMs,
       retryMs: timing.retryMs,
-    }, session);
+    }, this.session);
     this.set = new SetActions(api, store, {
       notify: (text, action) => this.notify(text, action),
       dropNotice: () => this.dropNotice(),
@@ -195,7 +201,7 @@ export class Controller {
       clearSelection: () => this.select(null),
       pollMs: timing.pollDeleteMs,
       retryMs: timing.retryMs,
-    });
+    }, this.session);
     this.rules = new RulesActions(api, store, {
       notify: (text) => this.notify(text),
       handleError: (e) => this.handleError(e),
@@ -206,9 +212,18 @@ export class Controller {
     this.hosts = new HostActions(api, store, {
       notify: (text) => this.notify(text),
       poll: () => this.poll(),
-      go: (tree) => { if (!this.stopped) go(tree); },
+      go: (tree, sheet) => { if (!this.stopped) go(tree, sheet); },
+      showSheet: (sheet) => this.showSheet(sheet),
+      canReload: () => !this.stopped && (history.canReload?.() ?? true),
+      forget: (tree) => forgetHost(tab, tree),
     });
     store.subscribe((state, prev) => {
+      if (!this.stopped && state.phase !== "no-token") {
+        if (state.current && changed(state, prev, "current", "sheet") && state.current.scanId === api.scanId) {
+          savePosition(this.session, state.sheet, api.mapInstance, state.current.scanId, state.current.id);
+        }
+        if (prev.deletionReport && !state.deletionReport) takeDeletionReport(this.session);
+      }
       // Hover and selection can still need the same node request.
       if (this.menuPending && (
         state.status?.scanId !== prev.status?.scanId ||
@@ -284,7 +299,7 @@ export class Controller {
   }
 
   start(): Promise<void> {
-    const report = takeDeletionReport(this.session);
+    const report = readDeletionReport(this.session);
     if (report) this.store.update({ deletionReport: report });
     return this.poll();
   }
@@ -312,6 +327,7 @@ export class Controller {
     clearTimeout(this.resizeTimer);
     clearTimeout(this.noticeTimer);
     clearTimeout(this.liveTimer);
+    this.hosts.stop();
     this.itemDelete.stop();
     this.set.stop();
     this.treemapAbort?.abort();
@@ -334,6 +350,7 @@ export class Controller {
     try {
       this.waitDelay = null;
       const status = await this.fetchStatus();
+      if (!this.stopped) void this.hosts.loadSources(false);
       if (this.waitDelay !== null) delay = this.waitDelay;
       if (status) {
         delay = this.nextPollDelay(status);
@@ -474,8 +491,21 @@ export class Controller {
   /** Shows a new ready tree at the directory shown before, or the nearest ancestor that still exists. */
   private async openScan(status: ScanStatus): Promise<void> {
     const current = this.store.get().current;
-    const before = current?.path ?? pathFromHash(this.history.hash()) ?? status.rootPath;
-    const node = await this.resolveNearest(before, status.rootPath, !current);
+    const hash = this.history.hash();
+    const path = current?.path ?? pathFromHash(hash);
+    const saved = !path && this.history.restoreFolder ? readPosition(this.session).folder : null;
+    let folder: NodeInfo | undefined;
+    if (saved && saved.instance === this.api.mapInstance && saved.scanId === status.scanId) {
+      try {
+        const node = await this.nodes.get(saved.id);
+        if (node.id === saved.id && node.scanId === saved.scanId && node.kind === Kind.Dir && isInside(node.path, status.rootPath)) folder = node;
+      } catch (e) {
+        if (!isNotFound(e)) throw e;
+      }
+    }
+    const before = path ?? folder?.path ?? status.rootPath;
+    const node = folder ?? await this.resolveNearest(before, status.rootPath, !current);
+    if (!current && hash !== this.history.hash()) return void this.poll();
     if (this.stopped || node.scanId !== this.api.scanId) return;
     this.store.update({ phase: "ready" });
     await this.travel(async () => node, { mode: "replace", address: current ? undefined : before });

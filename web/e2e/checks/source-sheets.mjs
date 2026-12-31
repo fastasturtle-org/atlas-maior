@@ -13,13 +13,16 @@ async function wait(p, expression, what) {
 }
 
 async function press(p, selector, count = 1) {
-  const point = await until(() => p.js(`(() => {
+  const point = await until(() => p.js(`(async () => {
     const target = document.querySelector(${JSON.stringify(selector)});
     if (!target || target.disabled) return null;
     target.scrollIntoView({ block: "nearest" });
     const r = target.getBoundingClientRect();
     const x = r.x + r.width / 2, y = r.y + r.height / 2;
-    return target.contains(document.elementFromPoint(x, y)) ? [x, y] : null;
+    // A scroll, late source list or viewport resize can move a control.
+    // Wait for layout and verify the same button still owns the hit.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return target.isConnected && !target.disabled && target.contains(document.elementFromPoint(x, y)) ? [x, y] : null;
   })()`), { timeout: 4000 });
   assert.ok(point, `${p.step}: cannot reach ${selector}`);
   await p.click(...point, { count });
@@ -78,7 +81,9 @@ async function checkEdit(p, api, sources) {
   await go(p, work, "set");
   p.step = "unmark one item only on build-host ~/work";
   await p.js(`(${holdEdit})()`);
-  await press(p, "#review-root .set-list-remove");
+  const row = await p.rect("#review-root .set-list-main");
+  await p.move(row.x + 5, row.y + row.h / 2);
+  await press(p, "#review-root .set-list-main .set-list-remove");
   await wait(p, "!!window.release", "no edit request");
   assert.deepEqual(await p.js("window.edit"), { path: `/api/v1/${prefix(work)}set/remove`, instance: work.instance });
   assert.equal(await p.js(`document.querySelector('${tab(archive, "set")}').disabled`), true);
@@ -120,10 +125,17 @@ async function checkFolder(p, api, local, work) {
   await go(p, local, "disk");
 
   p.step = "the same SSH address now belongs to a different helper";
+  const order = "[...document.querySelectorAll('#rail [data-source]')].map(e => e.dataset.source)";
+  const before = await p.js(order);
   await api("sources/close", { source: work.id });
   const reopened = await api("sources/open", { kind: "ssh", host: work.host, path: work.root_path });
   assert.equal(reopened.id, work.id);
   assert.notEqual((await api(prefix(work) + "status")).map_instance, work.instance);
+  const loads = "performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === '/api/v1/sources').length";
+  const loaded = await p.js(loads);
+  await p.js("window.dispatchEvent(new Event('focus'))");
+  await wait(p, `${loads} > ${loaded}`, "the page did not refresh its source list");
+  assert.deepEqual(await p.js(order), before, "the reopened source displaced a different sheet");
   await go(p, work, "disk");
   assert.equal(await p.js("location.hash"), `#@${work.id}/`);
   assert.equal(await p.js("document.querySelector('#up').hidden"), true);

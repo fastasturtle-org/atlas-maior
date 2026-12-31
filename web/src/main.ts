@@ -1,10 +1,11 @@
 import "./styles/index.css";
 import { ApiClient } from "./api/client.ts";
 import { BuildWatch } from "./app/build.ts";
-import { CHILDREN_PAGE, Controller, DEFAULT_TIMING, type HashHistory } from "./app/controller.ts";
+import { CHILDREN_PAGE, Controller, DEFAULT_TIMING } from "./app/controller.ts";
 import { Canvas2DRenderer } from "./render/canvas2d.ts";
-import { initialState } from "./state/app-state.ts";
-import { colourFromUrl, forgetToken, joinTreeHash, loadToken, sheetFromHash, splitTreeHash, withColour, withoutToken } from "./state/location.ts";
+import { initialState, type Sheet } from "./state/app-state.ts";
+import { colourFromUrl, forgetToken, loadToken, sheetFromHash, withColour, withoutToken } from "./state/location.ts";
+import { SourceHistory } from "./state/source-history.ts";
 import { createStore } from "./state/store.ts";
 import { trackTimeLeft } from "./state/timeleft.ts";
 import { readThemeInputs, resolveScheme, themeFromUrl, type Scheme, type ThemeChoice } from "./theme/inputs.ts";
@@ -42,22 +43,6 @@ import { mountPanelFit } from "./views/panelfit.ts";
 import { mountHostDialog } from "./views/hostdialog.ts";
 import { mountHome } from "./views/home.ts";
 import { mountHostSheet, mountHostTag } from "./views/hostsheet.ts";
-
-/** The tree of this page: a host tree with `#@<id>/…`, else the local tree. A change of tree loads the page again. */
-const pageTree = splitTreeHash(location.hash).tree;
-
-/** The controller sees the hash of the folder and the sheet; the address keeps the tree in front of it. */
-const browserHistory: HashHistory = {
-  hash: () => splitTreeHash(location.hash).rest,
-  push: (hash) => history.pushState(null, "", location.pathname + location.search + joinTreeHash(pageTree, hash)),
-  replace: (hash) => history.replaceState(null, "", location.pathname + location.search + joinTreeHash(pageTree, hash)),
-};
-
-/** Another tree (or this one again) in a new page: nothing of this tree stays. Back in the browser comes back here. */
-function goToTree(tree: string | null): void {
-  if (tree !== pageTree) history.pushState(null, "", location.pathname + location.search + joinTreeHash(tree, ""));
-  location.reload();
-}
 
 type SimpleStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const noStorage: SimpleStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
@@ -103,6 +88,8 @@ function main(): void {
   // The token leaves the address bar (and so the browser history) before anything else runs.
   if (url.hash.startsWith("#token=") || url.searchParams.has("token")) history.replaceState(null, "", withoutToken(url));
 
+  const browserHistory = new SourceHistory(location, history, session, token);
+  const pageTree = browserHistory.tree;
   const root = document.documentElement;
   const dark = matchMedia("(prefers-color-scheme: dark)");
   let choice: ThemeChoice = themeFromUrl(url) ?? "auto";
@@ -125,6 +112,15 @@ function main(): void {
   const api = new ApiClient({ token: token ?? "", tree: pageTree });
   const build = new BuildWatch(session, () => location.reload());
   const controller = new Controller(api, store, browserHistory, DEFAULT_TIMING, undefined, build, goToTree, session);
+  function reloadTree(): void {
+    controller.stop();
+    document.body.inert = true;
+    location.reload();
+  }
+  function goToTree(tree: string | null, sheet?: Sheet): void {
+    if (tree !== pageTree) browserHistory.open(tree, sheet);
+    reloadTree();
+  }
   const applyTheme = () => {
     const next = applyScheme();
     const style = getComputedStyle(root);
@@ -156,6 +152,7 @@ function main(): void {
     else if (store.get().phase === "no-token") clearRoute();
   });
   api.session.addEventListener("abort", () => {
+    browserHistory.clear();
     if (api.replaced) {
       // Reconnect as a fresh tab, never repeat the action that discovered the restart.
       location.reload();
@@ -302,16 +299,24 @@ function main(): void {
   window.addEventListener("popstate", () => {
     if (location.hash.startsWith("#token=")) return;
     if (store.get().phase === "no-token") return clearRoute();
-    if (splitTreeHash(location.hash).tree !== pageTree) location.reload();
-    else void controller.historyChanged();
+    const action = browserHistory.pop(() => controller.hosts.maySwitch());
+    if (action === "reload") reloadTree();
+    else if (action === "travel") void controller.historyChanged();
   });
-  // A hidden tab polls slowly (the browser throttles its timers): ask at once when it comes back.
+  // A history entry restored from the browser cache must recheck the session
+  // before its old controls, node ids or deletion state can be used again.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) reloadTree();
+  });
+  const refresh = () => {
+    void controller.poll();
+    void controller.hosts.loadSources();
+  };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void controller.poll();
+    if (document.visibilityState === "visible") refresh();
   });
-  window.addEventListener("focus", () => void controller.poll());
+  window.addEventListener("focus", refresh);
   void controller.start();
-  if (pageTree !== null) void controller.hosts.loadSources();
 }
 
 main();

@@ -1,6 +1,6 @@
 import type { RemoteProblem } from "../api/hosts.ts";
 import { safeText } from "../format/names.ts";
-import { canOpenHosts, type AppState, type RemoteView } from "../state/app-state.ts";
+import { canOpenHosts, removalPending, type AppState, type RemoteView } from "../state/app-state.ts";
 
 /** A refusal of "Open SSH host" in plain words, by the error code of the server; null for a code that is not a refusal. */
 export function refusalText(code: string): string | null {
@@ -120,6 +120,12 @@ function sheetOf(remote: RemoteView): HostSheetModel {
 /** The title of the browser tab: the shown folder, the host of a host tree, the product. */
 export function pageTitle(folder: string | null, host: string | null): string {
   return [folder, host, "Atlas Maior"].filter((part) => part !== null && part !== "").join(" · ");
+}
+
+/** Switching sheets within this source leaves the controller and its pending work in place. */
+export function canSwitchSource(state: AppState): boolean {
+  return state.phase !== "no-token" && !state.switchingRoot && !state.driveReview &&
+    state.pendingMarks === 0 && !removalPending(state);
 }
 
 /** A command about hosts: open one, back to this computer, close this one, go to another open one. */

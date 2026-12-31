@@ -1,6 +1,7 @@
 import type { ColourMode } from "../api/types.ts";
 import { rootLength } from "../format/paths.ts";
 import type { DeletionReport, Sheet } from "./app-state.ts";
+import { forgetPositions } from "./source-memory.ts";
 
 /** Only `?colour=age` opts out of the default Place mode. */
 export function colourFromUrl(url: URL): ColourMode {
@@ -62,16 +63,25 @@ export function rememberDeletionReport(storage: TabStorage | undefined, report: 
   }
 }
 
-export function takeDeletionReport(storage?: TabStorage): DeletionReport | null {
+export function readDeletionReport(storage?: TabStorage): DeletionReport | null {
   try {
     const saved = storage?.getItem(INTERRUPTED_KEY);
     if (!saved) return null;
-    storage?.removeItem(INTERRUPTED_KEY);
     if (saved === "declined" || saved === "unknown") return { kind: saved, logFailed: false };
     return saved.length <= 256 ? safeReport(JSON.parse(saved)) : null;
   } catch {
     return null;
   }
+}
+
+export function takeDeletionReport(storage?: TabStorage): DeletionReport | null {
+  const report = readDeletionReport(storage);
+  try {
+    storage?.removeItem(INTERRUPTED_KEY);
+  } catch {
+    // A private tab may block writes.
+  }
+  return report;
 }
 
 /**
@@ -85,6 +95,7 @@ export function loadToken(url: URL, storage: TabStorage): string | null {
     if (fromUrl && fromUrl !== storage.getItem(TOKEN_KEY)) {
       storage.removeItem(ITEM_ATTEMPT_KEY);
       storage.removeItem(INTERRUPTED_KEY);
+      forgetPositions(storage);
       storage.setItem(TOKEN_KEY, fromUrl);
     }
     return fromUrl ?? storage.getItem(TOKEN_KEY);
@@ -93,9 +104,19 @@ export function loadToken(url: URL, storage: TabStorage): string | null {
   }
 }
 
+/** A new page can keep this map only if this tab still has its exact credential. */
+export function canReload(token: string | null, storage: TabStorage): boolean {
+  try {
+    return !!token && storage.getItem(TOKEN_KEY) === token;
+  } catch {
+    return false;
+  }
+}
+
 export function forgetToken(storage: TabStorage): void {
   try {
     storage.removeItem(TOKEN_KEY);
+    forgetPositions(storage);
     storage.removeItem(ITEM_ATTEMPT_KEY);
     storage.removeItem(INTERRUPTED_KEY);
   } catch {

@@ -169,6 +169,8 @@ export interface AppState {
   remote: RemoteView | null;
   /** The open hosts of this computer, for "Go to <host>". */
   hosts: readonly OpenHost[];
+  /** The local helper's root, including while viewing a host. */
+  localRoot: string | null;
   hostDialog: HostDialog | null;
   status: ScanStatus | null;
   /** The time left of the running scan, from the polls of its status (see TimeLeftTracker). */
@@ -260,6 +262,7 @@ export function initialState(scheme: Scheme, theme: ThemeChoice = "auto"): AppSt
     tree: null,
     remote: null,
     hosts: [],
+    localRoot: null,
     hostDialog: null,
     status: null,
     timeLeft: NO_TIME_LEFT,

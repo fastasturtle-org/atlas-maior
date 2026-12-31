@@ -413,6 +413,73 @@ describe("the page of a host tree", () => {
     t.controller.stop();
   });
 
+  it("accepts only the newest source list and keeps references stable on identical refreshes", async () => {
+    const t = page("ssh-local", null);
+    await t.controller.start();
+    const host = { id: ID, host: "box", path: "~/work", state: "ready" as const, problem: null };
+    let resolve!: (value: Awaited<ReturnType<ApiClient["sources"]>>) => void;
+    vi.spyOn(t.api, "sources").mockImplementationOnce(() => new Promise((done) => { resolve = done; }))
+      .mockResolvedValue({ localRoot: ROOT, hosts: [host] });
+    const slow = t.controller.hosts.loadSources();
+    await t.controller.hosts.loadSources();
+    const latest = t.store.get().hosts;
+    expect(latest).toEqual([host]);
+    resolve({ localRoot: "/older", hosts: [] });
+    await slow;
+    await t.controller.hosts.loadSources();
+    expect(t.store.get().localRoot).toBe(ROOT);
+    expect(t.store.get().hosts).toBe(latest);
+    t.controller.stop();
+  });
+
+  it("keeps sheet targets in place if a host was reopened between two snapshots", async () => {
+    const t = page("ssh-sheets", null);
+    await t.controller.start();
+    await t.controller.hosts.loadSources();
+    const before = t.store.get().hosts;
+    const first = before[0]!;
+    await t.api.closeHost(first.id);
+    await t.api.openHost(first.host, first.path);
+    expect((await t.api.sources()).hosts.at(-1)?.id).toBe(first.id);
+    await t.controller.hosts.loadSources();
+    expect(t.store.get().hosts).toBe(before);
+    await t.api.closeHost(first.id);
+    await t.controller.hosts.loadSources();
+    expect(t.store.get().hosts).toEqual(before.slice(1));
+    t.controller.stop();
+  });
+
+  it("keeps all other sources available when a bookmarked host is gone", async () => {
+    const t = page("ssh-sheets", "h-0000000000");
+    await t.controller.start();
+    await t.controller.hosts.loadSources();
+    expect(t.store.get()).toMatchObject({ remote: { state: "gone" }, localRoot: ROOT });
+    expect(t.store.get().hosts).toHaveLength(4);
+    expect(t.urls.filter((url) => url.includes("/trees/")).every((url) => url.endsWith("/h-0000000000/status"))).toBe(true);
+    t.controller.stop();
+  });
+
+  it("checks again before leaving on a late Connect or Close reply", async () => {
+    const t = page("ssh-local", null);
+    await t.controller.start();
+    const close = vi.spyOn(t.api, "closeHost");
+    t.controller.hosts.openDialog();
+    const connect = t.controller.hosts.connect("build-host", "~/work");
+    t.store.update({ pendingMarks: 1 });
+    await connect;
+    expect(close).toHaveBeenCalledOnce();
+    expect(t.went).toEqual([]);
+    t.controller.stop();
+
+    const h = page("ssh-connect", hostTreeId("build-host", "~"));
+    await h.controller.start();
+    const closing = h.controller.hosts.close();
+    h.store.update({ setDeletion: { phase: "checking", progress: null, message: null } });
+    await closing;
+    expect(h.went).toEqual([]);
+    h.controller.stop();
+  });
+
   it("says when the host is not open", async () => {
     const t = page("ssh-local", "h-0000000000");
     await t.controller.start();
@@ -430,7 +497,7 @@ describe("the page of a host tree", () => {
     await t.controller.hosts.connect("-x", "~");
     expect(t.store.get().hostDialog).toMatchObject({ busy: false, error: refusalText("bad_host") });
     await t.controller.hosts.connect("build-host", "");
-    expect(t.urls).toContain("/api/v1/sources/open?kind=ssh&host=build-host&path=%7E");
+    expect(t.urls).toContain(`/api/v1/sources/open?kind=ssh&host=build-host&path=%7E&map_instance=${t.api.mapInstance}`);
     expect(t.went).toEqual([hostTreeId("build-host", "~")]);
     await t.controller.hosts.loadSources();
     expect(t.store.get().hosts.map((h) => h.host)).toEqual(["build-host"]);

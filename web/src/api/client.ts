@@ -15,7 +15,7 @@ import {
   type WirePlaces,
   type WireRules,
 } from "./rules.ts";
-import { routePath, TREE_ID, toOpenHosts, toRemote, type HostWait, type OpenHost, type WireRemote, type WireSource } from "./hosts.ts";
+import { routePath, TREE_ID, toRemote, toSources, type HostWait, type Sources, type WireRemote, type WireSource } from "./hosts.ts";
 import { toSearchPage, type SearchPage, type WireSearch } from "./search.ts";
 import { toSetDeleteProgress, toSetView, type SetDeleteProgress, type SetEdit, type SetView, type WireSetDeleteProgress, type WireSetView } from "./set.ts";
 import type {
@@ -93,6 +93,11 @@ export class ApiClient {
 
   get scanId(): number | null {
     return this.pinnedScan;
+  }
+
+  /** Public identity of this map, separate from the token. Older helpers have none. */
+  get mapInstance(): string | null {
+    return this.instance ?? null;
   }
 
   get session(): AbortSignal {
@@ -188,9 +193,9 @@ export class ApiClient {
     };
   }
 
-  /** The open hosts of this computer's server (the local tree is left out). */
-  async sources(): Promise<OpenHost[]> {
-    return toOpenHosts((await this.request<{ sources: WireSource[] }>("GET", "sources")).sources);
+  /** The local root and the SSH folders the same helper keeps open. */
+  async sources(): Promise<Sources> {
+    return toSources((await this.request<{ sources: WireSource[] }>("GET", "sources")).sources);
   }
 
   /** Opens an SSH host (or finds it open) and gives the id of its tree. */

@@ -9,6 +9,7 @@ import { Controller, DEFAULT_TIMING } from "../src/app/controller.ts";
 import { anyDeleteRuns, canDeleteSet, initialState } from "../src/state/app-state.ts";
 import { ITEM_ATTEMPT_KEY, type TabStorage } from "../src/state/location.ts";
 import { createStore } from "../src/state/store.ts";
+import { sourceSession } from "../src/state/source-memory.ts";
 import { mountDeleteLog } from "../src/views/deletelog.ts";
 import { mountPlace } from "../src/views/place.ts";
 import { mountSetList } from "../src/views/setlist.ts";
@@ -304,7 +305,9 @@ describe("reloading during Delete now", () => {
     t.button.click();
     await settle();
     const tree = t.store.get().tree;
-    expect(JSON.parse(sessionStorage.getItem(ITEM_ATTEMPT_KEY)!)).toEqual({
+    const session = sourceSession(sessionStorage, tree)!;
+    if (remote) expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
+    expect(JSON.parse(session.getItem(ITEM_ATTEMPT_KEY)!)).toEqual({
       tree, attempt: t.state()!.progress!.attempt, scanId: 1, id: t.id,
     });
     await t.step(1000);
@@ -334,7 +337,7 @@ describe("reloading during Delete now", () => {
     const next = await reload(t.api, tree);
     expect(next.report.textContent).toBe(report.textContent);
     next.report.querySelector("button")!.click();
-    expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
+    expect(session.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
     const dismissed = await reload(t.api, tree);
     expect(dismissed.report.hidden).toBe(true);
     expect(dismissed.store.get().deletion).toBeNull();
@@ -374,6 +377,26 @@ describe("reloading during Delete now", () => {
     expect(store.get().deletion).toMatchObject({ phase: "unknown", progress: null, path: "" });
     expect(report.hidden).toBe(true);
     expect(sessionStorage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
+  });
+
+  it("keeps an interrupted host result through local navigation and repeated reloads until dismissal", async () => {
+    const t = await page("item", { logError }, true, sessionStorage);
+    const tree = t.store.get().tree!;
+    t.button.click();
+    await settle();
+    await t.step(1000);
+    await t.step(1000);
+    t.api.expire(new MapReplacedError());
+    const local = makeServer();
+    local.server.finishScan();
+    const other = await reload(local.api);
+    expect(other.report.hidden).toBe(true);
+    const host = await reload(local.api, tree);
+    expect(host.report.textContent).toContain("Could not write to the deletion log.");
+    const again = await reload(local.api, tree);
+    expect(again.report.textContent).toBe(host.report.textContent);
+    again.report.querySelector("button")!.click();
+    expect((await reload(local.api, tree)).report.hidden).toBe(true);
   });
 
   it("does not claim a foreign job when the tree differs or storage is inaccessible", async () => {
