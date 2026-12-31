@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "treemap/squarified.h"
+#include "util/saturate.h"
 
 namespace maior::query {
 namespace {
@@ -13,6 +14,18 @@ namespace {
 using tree::NodeRef;
 using tree::Tree;
 using treemap::Rect;
+
+std::uint64_t cut_value(const tree::CutSize& size, Metric metric) {
+  switch (metric) {
+    case Metric::allocated:
+      return size.allocated;
+    case Metric::logical:
+      return size.logical;
+    case Metric::files:
+      return size.files;
+  }
+  return 0;
+}
 
 // A rect that is laid out but not yet in the result. The walk takes the largest first; a child
 // is never larger than its parent, so the result holds every rect above some size.
@@ -233,24 +246,18 @@ class MapMaker {
 
 SetLayout::SetLayout(const Tree& tree, Metric metric, std::span<const tree::Cut> members)
     : tree_(tree), metric_(metric) {
-  const auto value = [&](NodeRef node) { return metric_value(tree, node, metric); };
+  const auto record = [&](NodeRef node, const tree::CutSize& going) {
+    parts_[node.value()] =
+        Entry{.size = cut_value(going, metric), .allocated = going.allocated, .in_member = true};
+  };
   for (const tree::Cut& member : members) {
-    std::uint64_t kept_total = 0;
-    for (const NodeRef kept : member.kept) {
-      const std::uint64_t kept_size = value(kept);
-      kept_total += kept_size;
-      parts_[kept.value()] = Entry{.part = Part::kept};
-      for (NodeRef up = tree.parent(kept); up != member.node && up != tree::kNoNode;
-           up = tree.parent(up)) {
-        auto [entry, added] = parts_.try_emplace(up.value(), Entry{.size = value(up)});
-        entry->second.part = Part::kept_way;
-        entry->second.size -= std::min(entry->second.size, kept_size);
-      }
-    }
-    const std::uint64_t own = value(member.node) - std::min(value(member.node), kept_total);
-    parts_[member.node.value()] = Entry{.size = own, .part = Part::member};
+    for (const NodeRef kept : member.kept) parts_[kept.value()] = {};
+    const tree::CutSize going = tree::removed_by(tree, member, record);
+    record(member.node, going);
+    const std::uint64_t own = cut_value(going, metric);
     for (NodeRef up = tree.parent(member.node); up != tree::kNoNode; up = tree.parent(up)) {
-      parts_[up.value()].size += own;
+      auto& size = parts_[up.value()].size;
+      size = saturating_add(size, own);
     }
   }
 }
@@ -264,7 +271,7 @@ std::uint64_t SetLayout::size(NodeRef node, bool in_member) const {
 bool SetLayout::in_member(NodeRef node, bool folder_in_member) const {
   const auto found = parts_.find(node.value());
   if (found == parts_.end()) return folder_in_member;
-  return found->second.part == Part::member || found->second.part == Part::kept_way;
+  return found->second.in_member;
 }
 
 bool SetLayout::in_member(NodeRef node) const {
@@ -272,12 +279,16 @@ bool SetLayout::in_member(NodeRef node) const {
     const auto found = parts_.find(up.value());
     if (found == parts_.end()) continue;
     // Beside the way or below a kept item nothing is in the set.
-    return found->second.part == Part::member || found->second.part == Part::kept_way;
+    return found->second.in_member;
   }
   return false;
 }
 
 std::uint64_t SetLayout::value(NodeRef node) const { return size(node, in_member(node)); }
+
+std::uint64_t SetLayout::member_allocated(NodeRef member) const {
+  return parts_.at(member.value()).allocated;
+}
 
 TreemapResult treemap(const Tree& tree, NodeRef node, const TreemapRequest& request) {
   return MapMaker(tree, request).run(node);

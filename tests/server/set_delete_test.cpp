@@ -569,6 +569,19 @@ TEST_CASE("sizes of the set leave out the kept items") {
   CHECK(view.allocated == t.allocated + tree.allocated(env.node("keep/k")));
   CHECK(view.scan_id == env.scan_id());
 
+  const api::Api api(service, {.token = "test", .port = 4321}, {});
+  const auto response = api.handle(
+      {.method = "GET",
+       .path = "/api/v1/treemap",
+       .params = {{"id", "0"}, {"w", "400"}, {"h", "300"}, {"set", "1"}, {"label_w", "0"}},
+       .host = "127.0.0.1:4321",
+       .token = "test"});
+  REQUIRE(response.status == 200);
+  const auto map = test::json(response);
+  CHECK(map.find("scan_id")->number()->count == view.scan_id);
+  CHECK(map.find("set")->find("revision")->number()->count == view.revision);
+  CHECK(map.find("values")->find("0")->number()->count == view.allocated);
+
   env.delete_set();
   REQUIRE(service.set_delete_progress().state == DeleteState::cancelled);
   const auto asked = env.confirmation->asked_sets();

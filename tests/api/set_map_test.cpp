@@ -13,6 +13,7 @@
 #include "api/set_parts.h"
 #include "rules/rule_trees.h"
 #include "support/json_body.h"
+#include "tree/builder.h"
 #include "util/json_value.h"
 
 namespace maior::api {
@@ -25,10 +26,10 @@ constexpr std::string_view kToken = "0123456789abcdef0123456789abcdef";
 
 class MapBackend final : public Backend {
  public:
-  explicit MapBackend(std::initializer_list<std::string_view> entries) {
+  explicit MapBackend(tree::Tree tree) {
     auto ready = std::make_shared<ReadyScan>();
     ready->id = 4;
-    ready->tree = std::make_shared<const tree::Tree>(test::rule_tree("/r", entries));
+    ready->tree = std::make_shared<const tree::Tree>(std::move(tree));
     scan = std::move(ready);
   }
 
@@ -68,7 +69,10 @@ class MapBackend final : public Backend {
 
 struct Env {
   explicit Env(std::initializer_list<std::string_view> entries)
-      : backend(entries),
+      : Env(test::rule_tree("/r", entries)) {}
+
+  explicit Env(tree::Tree tree)
+      : backend(std::move(tree)),
         api(backend, AccessRules{.token = std::string(kToken), .port = kPort}, {}) {}
 
   [[nodiscard]] Response map(std::vector<std::pair<std::string, std::string>> extra = {}) const {
@@ -185,6 +189,96 @@ TEST_CASE("a member that is all kept items has no rect and is hidden") {
   CHECK_FALSE(rect_ids(body).contains(env.at("t/a").value()));
   CHECK(count(body, "hidden") == 1);
   CHECK(count(body, "hidden_allocated") == 0);
+}
+
+TEST_CASE("the marked map sizes only the branches that go, including their directory blocks") {
+  tree::TreeBuilder builder("/r", 4096);
+  const auto m = builder.add_dir(tree::kRoot, "m", 4096);
+  const auto d = builder.add_dir(m, "d", 4096);
+  builder.add_file(d, "keep", 4096, 17);
+  builder.add_file(d, "f", 4096, 123);
+  builder.add_file(builder.add_dir(m, "e", 4096), "g", 4096, 377);
+  Env env(std::move(builder).build());
+  env.backend.add("m", {"m/d/keep"});
+  const auto cuts = set_cuts(env.backend.set, *env.backend.scan);
+  REQUIRE(cuts.size() == 1);
+  const auto going = tree::removed_by(*env.backend.scan->tree, cuts.front());
+  REQUIRE(going.allocated == 12288);
+  const auto body = json(env.map({{"set", "1"}}));
+  CHECK(value_of(body, tree::kRoot) == going.allocated);
+  CHECK(value_of(body, env.at("m")) == going.allocated);
+  CHECK(value_of(body, env.at("m/d")) == 4096);
+  CHECK(value_of(body, env.at("m/e")) == 8192);
+  for (const JsonValue& rect : *body.find("rects")->array()) {
+    const auto& cells = *rect.array();
+    if (cells[0].number()->value != env.at("m/d").value()) continue;
+    const double area = cells[7].number()->value * cells[8].number()->value;
+    CHECK(std::abs(area - 400.0 * 300.0 / 3) < 40.0);
+  }
+  const auto logical = json(env.map({{"set", "1"}, {"metric", "logical"}}));
+  CHECK(value_of(logical, tree::kRoot) == 500);
+  CHECK(value_of(logical, env.at("m/d")) == 123);
+  const auto files = json(env.map({{"set", "1"}, {"metric", "files"}}));
+  CHECK(value_of(files, tree::kRoot) == going.files);
+  CHECK(value_of(files, env.at("m/d")) == 1);
+  for (const auto* metric : {"allocated", "logical", "files"}) {
+    INFO(metric);
+    const auto hidden = json(env.map({{"set", "1"}, {"metric", metric}, {"max_rects", "1"}}));
+    CHECK(count(hidden, "hidden") == 1);
+    CHECK(count(hidden, "hidden_allocated") == going.allocated);
+  }
+}
+
+TEST_CASE("kept siblings and nested exclusions share the folders that stay") {
+  tree::TreeBuilder builder("/r");
+  const auto m = builder.add_dir(tree::kRoot, "m", 4096);
+  const auto d = builder.add_dir(m, "d", 4096);
+  builder.add_file(builder.add_dir(d, "a", 4096), "keep", 50, 50);
+  builder.add_file(d, "b", 100, 100);
+  const auto c = builder.add_dir(d, "c", 4096);
+  builder.add_file(c, "keep", 150, 150);
+  SECTION("no branch goes") {
+    Env env(std::move(builder).build());
+    env.backend.add("m", {"m/d/a", "m/d/b", "m/d/c/keep"});
+    const auto body = json(env.map({{"set", "1"}, {"collapse", "1"}}));
+    CHECK(value_of(body, tree::kRoot) == 0);
+    CHECK(rect_ids(body).size() == 1);
+    CHECK(count(body, "hidden") == 1);
+    CHECK(count(body, "hidden_allocated") == 0);
+  }
+  SECTION("each remaining branch counts once") {
+    builder.add_file(c, "f", 10, 10);
+    builder.add_file(d, "g", 20, 20);
+    builder.add_file(m, "h", 40, 40);
+    Env env(std::move(builder).build());
+    env.backend.add("m", {"m/d/c/keep", "m/d/a/keep", "m/d/b", "m/d/a"});
+    const auto body = json(env.map({{"set", "1"}}));
+    CHECK(value_of(body, tree::kRoot) == 70);
+    CHECK(value_of(body, env.at("m/d")) == 30);
+    CHECK(value_of(body, env.at("m/d/c")) == 10);
+    CHECK_FALSE(rect_ids(body).contains(env.at("m/d/a").value()));
+  }
+}
+
+TEST_CASE("the marked map keeps the scan's hard link charges when a name stays") {
+  tree::TreeBuilder builder("/r");
+  const auto m = builder.add_dir(tree::kRoot, "m", 4096);
+  builder.record_hard_link(builder.add_file(m, "a", 8192, 5000), {5, 88}, 5000);
+  builder.record_hard_link(builder.add_file(m, "b", 0, 0), {5, 88}, 5000);
+  Env env(std::move(builder).build());
+  SECTION("charged name goes") {
+    env.backend.add("m", {"m/b"});
+    CHECK(value_of(json(env.map({{"set", "1"}})), tree::kRoot) == 8192);
+    CHECK(value_of(json(env.map({{"set", "1"}, {"metric", "logical"}})), tree::kRoot) == 5000);
+  }
+  SECTION("uncharged name goes") {
+    env.backend.add("m", {"m/a"});
+    const auto body = json(env.map({{"set", "1"}}));
+    CHECK(value_of(body, tree::kRoot) == 0);
+    CHECK(count(body, "hidden") == 1);
+    CHECK(count(body, "hidden_allocated") == 0);
+    CHECK(value_of(json(env.map({{"set", "1"}, {"metric", "files"}})), tree::kRoot) == 1);
+  }
 }
 
 TEST_CASE("the map of the set in a chain, by files, of a folder, and gone members") {

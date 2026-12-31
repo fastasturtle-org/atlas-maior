@@ -24,6 +24,7 @@
 #include "ssh/checks.h"
 #include "util/parse_count.h"
 #include "util/path_root.h"
+#include "util/saturate.h"
 
 namespace maior::api {
 namespace {
@@ -86,7 +87,8 @@ std::optional<NodeRef> folder_param(Params& params, const Tree& tree) {
 // The members at or inside the node of a map of the set that have no rect, nor a place in a
 // chain.
 MapSet hidden_members(const Tree& tree, NodeRef node, const std::vector<tree::Cut>& cuts,
-                      const query::TreemapResult& result, std::uint64_t revision) {
+                      const query::SetLayout& layout, const query::TreemapResult& result,
+                      std::uint64_t revision) {
   std::unordered_set<std::uint32_t> unseen;
   for (const tree::Cut& cut : cuts) unseen.insert(cut.node.value());
   const auto seen = [&](NodeRef rect) { unseen.erase(rect.value()); };
@@ -103,7 +105,7 @@ MapSet hidden_members(const Tree& tree, NodeRef node, const std::vector<tree::Cu
     }
     if (!below) continue;
     ++set.hidden;
-    set.hidden_allocated += tree::removed_by(tree, cut).allocated;
+    set.hidden_allocated = saturating_add(set.hidden_allocated, layout.member_allocated(cut.node));
   }
   return set;
 }
@@ -236,7 +238,7 @@ Response get_treemap(const Request& request, const ReadyScan& scan, const Backen
     parts.named = rules->entities;
   }
   std::optional<MapSet> shown_set;
-  if (set) shown_set = hidden_members(tree, *node, cuts, result, set->revision);
+  if (set) shown_set = hidden_members(tree, *node, cuts, *layout, result, set->revision);
   return json_response(200, treemap_body(scan, *node, map, result, parts, shown_set));
 }
 

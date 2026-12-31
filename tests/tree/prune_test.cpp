@@ -314,6 +314,7 @@ TEST_CASE("what a cut removes is what the root loses") {
     const CutSize size = removed_by(tree, cut);
     const Pruned pruned = without_parts(tree, std::span(&cut, 1));
     CHECK(size.allocated == tree.allocated(kRoot) - pruned.tree.allocated(kRoot));
+    CHECK(size.logical == tree.logical(kRoot) - pruned.tree.logical(kRoot));
     CHECK(size.files == tree.files(kRoot) - pruned.tree.files(kRoot));
   }
 }

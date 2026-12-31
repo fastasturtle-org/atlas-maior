@@ -539,17 +539,19 @@ The check is on the path in memory, with no access to the disk.
   `probe`). Before the first result of the tree it is `{}`. Without it the
   response does not change.
 - `set=1` (default 0, only with review enabled, else 403 `delete_off`):
-  the map of only the delete set. The members of the set with their
-  content, without their kept items, and the folders on the way to them;
-  nothing else has a size, so nothing else gets a rect. The size of a member
-  is its `metric` value less that of its kept items; a folder on the way
-  has the sum of the members in it. `values` are these sizes. The body gets
-  `"set":{"revision":R,"hidden":N,"hidden_allocated":B}`: the revision of
-  the set that the map shows, and the members at or inside N that are in the
-  tree and have no rect of their own (too small, in an "other" rect, cut by
-  `max_rects`, or all kept), with the bytes that the set delete would take of
-  them. A member that is the member of a chain has a rect. A member that is
-  not in the tree is not counted. The chains of `collapse=1` follow the
+  the map of only the delete set. Areas and `values` count the branches
+  the set would remove, in allocated bytes, logical bytes or files according
+  to `metric`. Kept items contribute nothing. A folder that stays to hold
+  a kept item contributes only the removable branches inside it, excluding
+  its own blocks. This includes the marked folder itself. Folders above
+  members show the sum of the members in them. Hard links keep the scan's
+  charges, so the allocated bytes need not equal the space freed on disk.
+  The body includes `"set":{"revision":R,"hidden":N,"hidden_allocated":B}`.
+  R identifies the set revision. N counts members at or below the requested
+  node that are in the tree and have no rect of their own (too small, in an
+  "other" rect, cut by `max_rects`, or all kept). B counts their removable
+  allocated bytes for every `metric`. A member in a chain has a rect.
+  Missing members do not count. The chains of `collapse=1` follow the
   folders of the tree, but a chain does not go into a folder that has no
   size on this map. With the other parameters (`metric`, `rules`, `places`,
   labels) the map works as without `set`. Without `set` the response does

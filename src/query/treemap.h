@@ -23,8 +23,8 @@ struct LabelSize {
   double height = 0;
 };
 
-// The map of only the delete set: its members with their content, without their kept items, in
-// the folders on the way to them. Sizes in one metric.
+// The map of only the delete set. Folders that stay to hold kept items contribute only
+// their removable branches, in the chosen metric.
 class SetLayout {
  public:
   // Members none inside another, each with kept nodes strictly inside it, none inside another.
@@ -38,12 +38,14 @@ class SetLayout {
   [[nodiscard]] bool in_member(tree::NodeRef node) const;
   // The size of any node on this map.
   [[nodiscard]] std::uint64_t value(tree::NodeRef node) const;
+  // Hidden members are reported in allocated bytes regardless of the map metric.
+  [[nodiscard]] std::uint64_t member_allocated(tree::NodeRef member) const;
 
  private:
-  enum class Part : std::uint8_t { way, member, kept_way, kept };
   struct Entry {
     std::uint64_t size = 0;
-    Part part = Part::way;
+    std::uint64_t allocated = 0;
+    bool in_member = false;
   };
 
   const tree::Tree& tree_;

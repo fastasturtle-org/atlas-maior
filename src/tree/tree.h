@@ -15,6 +15,7 @@
 
 #include "util/buffer.h"
 #include "util/file_identity.h"
+#include "util/function_ref.h"
 #include "util/unix_time.h"
 
 namespace maior::tree {
@@ -159,10 +160,15 @@ void normalize_kept(const Tree& tree, NodeRef node, std::vector<NodeRef>& kept);
 // nodes, the folders on the way to them and a cut node that holds them stay with their own size.
 struct CutSize {
   std::uint64_t allocated = 0;
+  std::uint64_t logical = 0;
   std::uint64_t files = 0;
   bool hard_links = false;
 };
-[[nodiscard]] CutSize removed_by(const Tree& tree, const Cut& cut);
+// Optionally report each folder strictly between the cut and a kept node, once, with the
+// amount removed below it. A folder with no removable children contributes zero.
+using CutFolder = FunctionRef<void(NodeRef, const CutSize&)>;
+[[nodiscard]] CutSize removed_by(const Tree& tree, const Cut& cut,
+                                 std::optional<CutFolder> report = std::nullopt);
 
 // without_parts with one cut and nothing kept.
 [[nodiscard]] Pruned without_subtree(

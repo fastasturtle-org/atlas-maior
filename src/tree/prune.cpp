@@ -64,6 +64,40 @@ bool has_ancestor(const Tree& tree, NodeRef node, const std::unordered_set<std::
   return false;
 }
 
+// Only the paths to kept nodes need individual sizes. An entire removable subtree, even in a
+// folder with millions of children, contributes its scan totals in one step.
+struct KeptPaths {
+  std::unordered_set<std::uint32_t> kept;
+  std::unordered_map<std::uint32_t, CutSize> folders;
+  std::vector<NodeRef> order;  // parents before children
+
+  KeptPaths(const Tree& tree, const Cut& cut) {
+    for (const NodeRef node : cut.kept) {
+      if (!tree.contains(node) || node == cut.node) bad_cuts("a kept node is unknown");
+      kept.insert(node.value());
+    }
+    folders.try_emplace(cut.node.value());
+    order.push_back(cut.node);
+    for (const NodeRef node : cut.kept) {
+      const auto first = order.size();
+      NodeRef up = tree.parent(node);
+      for (; up != kNoNode; up = tree.parent(up)) {
+        if (kept.contains(up.value())) bad_cuts("a kept node is inside another");
+        if (!folders.try_emplace(up.value()).second) break;  // Already traced to the cut.
+        order.push_back(up);
+      }
+      if (up == kNoNode) bad_cuts("a kept node is outside its cut");
+      std::reverse(order.begin() + static_cast<std::ptrdiff_t>(first), order.end());
+    }
+  }
+
+  void removed_children(const Tree& tree, NodeRef folder, auto visit) const {
+    for (const NodeRef child : tree.children(folder)) {
+      if (!folders.contains(child.value()) && !kept.contains(child.value())) visit(child);
+    }
+  }
+};
+
 // What goes: the tops of the removed subtrees. A cut without kept nodes is one top; with kept
 // nodes, each child of a folder on the way that is neither kept nor on the way is one.
 class Plan {
@@ -93,25 +127,9 @@ class Plan {
       add_top(cut.node);
       return;
     }
-    std::unordered_set<std::uint32_t> way{cut.node.value()};
-    std::unordered_set<std::uint32_t> kept;
-    for (const NodeRef node : cut.kept) {
-      if (!tree_.contains(node) || node == cut.node) bad_cuts("a kept node is unknown");
-      kept.insert(node.value());
-    }
-    std::vector<NodeRef> order{cut.node};
-    for (const NodeRef node : cut.kept) {
-      NodeRef up = tree_.parent(node);
-      for (; up != kNoNode && up != cut.node; up = tree_.parent(up)) {
-        if (kept.contains(up.value())) bad_cuts("a kept node is inside another");
-        if (way.insert(up.value()).second) order.push_back(up);
-      }
-      if (up == kNoNode) bad_cuts("a kept node is outside its cut");
-    }
-    for (const NodeRef folder : order) {
-      for (const NodeRef child : tree_.children(folder)) {
-        if (!way.contains(child.value()) && !kept.contains(child.value())) add_top(child);
-      }
+    const KeptPaths paths(tree_, cut);
+    for (const NodeRef folder : paths.order) {
+      paths.removed_children(tree_, folder, [&](NodeRef child) { add_top(child); });
     }
   }
 
@@ -404,14 +422,33 @@ void normalize_kept(const Tree& tree, NodeRef node, std::vector<NodeRef>& kept) 
   });
 }
 
-CutSize removed_by(const Tree& tree, const Cut& cut) {
-  const Plan plan(tree, std::span(&cut, 1));
-  CutSize size{.hard_links = plan.removes_hard_links()};
-  for (const NodeRef top : plan.tops()) {
-    size.allocated = saturating_add(size.allocated, tree.allocated(top));
-    size.files += tree.files(top);
+CutSize removed_by(const Tree& tree, const Cut& cut, std::optional<CutFolder> report) {
+  if (cut.node == kRoot || !tree.contains(cut.node)) bad_cuts("a cut is the root or unknown");
+  const auto entire = [&](NodeRef node, bool check_links) {
+    return CutSize{.allocated = tree.allocated(node),
+                   .logical = tree.logical(node),
+                   .files = tree.files(node),
+                   .hard_links = check_links && tree.has_hard_links(node)};
+  };
+  if (cut.kept.empty()) return entire(cut.node, true);
+  const auto add = [](CutSize& to, const CutSize& from) {
+    to.allocated = saturating_add(to.allocated, from.allocated);
+    to.logical = saturating_add(to.logical, from.logical);
+    to.files += from.files;
+    to.hard_links |= from.hard_links;
+  };
+  KeptPaths paths(tree, cut);
+  for (auto it = paths.order.rbegin(); it != paths.order.rend(); ++it) {
+    const NodeRef folder = *it;
+    CutSize& size = paths.folders.at(folder.value());
+    const bool linked = tree.has_hard_links(folder);
+    paths.removed_children(
+        tree, folder, [&](NodeRef child) { add(size, entire(child, linked && !size.hard_links)); });
+    if (folder == cut.node) break;
+    if (report) (*report)(folder, size);
+    add(paths.folders.at(tree.parent(folder).value()), size);
   }
-  return size;
+  return paths.folders.at(cut.node.value());
 }
 
 Pruned without_subtree(const Tree& tree, NodeRef node, std::pmr::memory_resource* memory) {
