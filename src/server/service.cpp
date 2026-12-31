@@ -170,7 +170,8 @@ std::expected<ScanOutcome, std::string> scan_or_error(const ScanFunction& scan,
 Service::Service(std::string root_path, ScanFunction scan, RevealFunction reveal,
                  VolumeFunction volume, std::optional<DeleteOptions> deletion,
                  EstimateSources estimates, std::optional<RuleSources> rules,
-                 std::optional<CacheOptions> cache, bool agent_review_enabled, Launch launch)
+                 std::optional<CacheOptions> cache, bool agent_review_enabled,
+                 WorkerLauncher launch)
     : root_path_(std::move(root_path)),
       scan_(std::move(scan)),
       reveal_(std::move(reveal)),
@@ -316,7 +317,7 @@ void Service::start_scan_locked() {
   // The worker needs mutex_ to publish progress. Publish its state only after launch succeeds.
   auto progress = std::make_shared<ScanProgress>();
   const auto started = std::chrono::steady_clock::now();
-  thread_ = launch_([this, id = next_id_, progress, started](std::stop_token stop) {
+  thread_ = start_worker(launch_, [this, id = next_id_, progress, started](std::stop_token stop) {
     run_scan(id, progress, started, std::move(stop));
   });
   ++next_id_;
@@ -526,7 +527,7 @@ std::expected<void, api::DeleteRefusal> Service::start_job(
   const std::lock_guard lock(mutex_);
   // The last delete thread needs the lock no more.
   if (delete_thread_.joinable()) delete_thread_.join();
-  delete_thread_ = launch_([this, run, job = *job](std::stop_token stop) {
+  delete_thread_ = start_worker(launch_, [this, run, job = *job](std::stop_token stop) {
     // An exception here would end the process, maybe after the files are gone.
     try {
       (this->*run)(job, std::move(stop));
@@ -825,7 +826,7 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
     if (saver_.joinable()) saver_.join();
     const std::lock_guard lock(save_mutex_);
     try {
-      saver_ = launch_([this, id, scan](std::stop_token) { save_shape(id, scan); });
+      saver_ = start_worker(launch_, [this, id, scan](std::stop_token) { save_shape(id, scan); });
       saving_ = true;
     } catch (...) {
       // The preview is optional. Its failure must not invalidate an already published scan.

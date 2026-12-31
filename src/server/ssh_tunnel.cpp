@@ -288,25 +288,19 @@ Tunnel::Tunnel(TunnelOptions options) : options_(std::move(options)) { start(); 
 Tunnel::~Tunnel() { close(); }
 
 void Tunnel::start() {
-  {
-    const std::lock_guard lock(mutex_);
-    status_ = TunnelStatus{};
-    endpoint_.reset();
-  }
-  try {
-    monitor_ = std::jthread([this](std::stop_token stop) {
-      try {
-        run(stop);
-      } catch (...) {
-        // A failed worker or installer must not unwind through the monitor thread.
-        if (!stop.stop_requested())
-          set(TunnelState::failed, TunnelProblem::unreachable,
-              "The SSH session ended unexpectedly.");
-      }
-    });
-  } catch (const std::system_error&) {
-    set(TunnelState::failed, TunnelProblem::unreachable, "The SSH session could not start.");
-  }
+  // Leave the previous failure visible if the system cannot start a new monitor.
+  const std::lock_guard lock(mutex_);
+  monitor_ = start_worker(options_.launch_monitor, [this](std::stop_token stop) {
+    try {
+      run(stop);
+    } catch (...) {
+      // A failed worker or installer must not unwind through the monitor thread.
+      if (!stop.stop_requested())
+        set(TunnelState::failed, TunnelProblem::unreachable, "The SSH session ended unexpectedly.");
+    }
+  });
+  status_ = TunnelStatus{};
+  endpoint_.reset();
 }
 
 TunnelStatus Tunnel::status() const {
@@ -333,7 +327,7 @@ bool Tunnel::reconnect() {
     if (status_.state != TunnelState::failed) return false;
   }
   // The monitor sets failed as its last step: it has ended or is about to.
-  if (monitor_.joinable()) monitor_.join();
+  join_monitor();
   start();
   return true;
 }
@@ -347,6 +341,10 @@ void Tunnel::request_close() {
 void Tunnel::close() {
   request_close();
   const std::lock_guard control(control_);
+  join_monitor();
+}
+
+void Tunnel::join_monitor() {
   if (!monitor_.joinable()) return;
   monitor_.join();
   {

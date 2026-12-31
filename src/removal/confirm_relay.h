@@ -8,9 +8,9 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <utility>
 
 #include "removal/confirmation.h"
+#include "util/worker.h"
 
 namespace maior::removal {
 
@@ -24,16 +24,10 @@ inline constexpr std::size_t kChannelLineLimit = 64 * 1024;
 // at once. Without a confirmation (delete is off here) the lines are taken and never answered.
 class ConfirmRelay {
  public:
-  using Work = std::function<void(std::stop_token)>;
-  // On success the launcher returns the joinable thread running the dialog.
-  using Launch = std::function<std::jthread(Work)>;
-
   // send writes one line (without '\n') to the input of the host, from the reader
   // or the dialog thread. It must stay valid until the relay is destroyed.
-  ConfirmRelay(
-      std::string host, std::shared_ptr<Confirmation> confirmation,
-      std::function<void(std::string_view)> send,
-      Launch launch = [](Work work) { return std::jthread(std::move(work)); });
+  ConfirmRelay(std::string host, std::shared_ptr<Confirmation> confirmation,
+               std::function<void(std::string_view)> send, WorkerLauncher launch = {});
   ConfirmRelay(const ConfirmRelay&) = delete;
   ConfirmRelay& operator=(const ConfirmRelay&) = delete;
 
@@ -48,7 +42,7 @@ class ConfirmRelay {
   std::string host_;
   std::shared_ptr<Confirmation> confirmation_;
   std::function<void(std::string_view)> send_;
-  Launch launch_;
+  WorkerLauncher launch_;
   std::mutex mutex_;
   std::string open_id_;  // empty when no dialog is open
   // Last so destruction stops and joins the dialog before releasing its state and sender.

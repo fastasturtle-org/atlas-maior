@@ -497,6 +497,37 @@ TEST_CASE("a missing Linux helper is installed before retrying the original conn
   CHECK(installs == 1);
 }
 
+TEST_CASE("a failed SSH monitor launch refuses open and reconnect without stranding a host",
+          "[posix][startup]") {
+  const Host host;
+  SshSourceOptions ssh;
+  std::atomic<int> starts = 0;
+  ssh.launch_monitor = [&](WorkerTask work) {
+    const auto n = ++starts;
+    if (n == 1) return std::jthread{};
+    if (n == 3)
+      throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+    return std::jthread(std::move(work));
+  };
+  Local local(std::move(ssh));
+  const auto refused = local.post("/api/v1/sources/open?kind=ssh&host=box");
+  REQUIRE(refused);
+  CHECK(refused->status == 500);
+  CHECK(test::error_code(*refused) == "open_failed");
+  CHECK_FALSE(host.started());
+  const auto id = local.open("kind=ssh&host=box");
+  REQUIRE(local.reaches(id, "failed"));
+  const auto reconnect = std::format("/api/v1/trees/{}/reconnect", id);
+  const auto failed = local.post(reconnect);
+  REQUIRE(failed);
+  CHECK(failed->status == 500);
+  CHECK(test::error_code(*failed) == "open_failed");
+  CHECK(local.state(id) == "failed");
+  REQUIRE(local.post(reconnect)->status == 202);
+  REQUIRE(local.reaches(id, "failed"));
+  CHECK(starts == 4);
+}
+
 TEST_CASE("an SSH setup exception ends that connection and leaves the server usable", "[posix]") {
   const Host host;
   std::atomic<int> calls = 0;

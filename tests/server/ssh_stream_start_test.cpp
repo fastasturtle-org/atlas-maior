@@ -28,12 +28,12 @@ TEST_CASE("a failed SSH stream startup joins every worker without advertising re
           "[startup]") {
   int started = 0;
   std::atomic<int> finished = 0;
-  const auto launch = [&](stream::Work run) {
+  const auto launch = [&](WorkerTask run) {
     if (started == 2)
       throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
     ++started;
-    return std::jthread([&, run = std::move(run)] {
-      run();
+    return std::jthread([&, run = std::move(run)](std::stop_token stop) {
+      run(stop);
       ++finished;
     });
   };
@@ -48,7 +48,7 @@ TEST_CASE("a failed SSH stream startup joins every worker without advertising re
 
 TEST_CASE("the SSH stream publishes its greeting only after starting its workers", "[startup]") {
   int started = 0;
-  const auto launch = [&](stream::Work run) {
+  const auto launch = [&](WorkerTask run) {
     ++started;
     return std::jthread(std::move(run));
   };

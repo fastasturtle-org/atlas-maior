@@ -188,7 +188,7 @@ std::optional<stream::Reply> stream::reply(std::string_view line) {
 }
 
 int serve_ssh_stream(MapServerOptions options, std::istream& source,
-                     std::function<void(std::string_view)> send, stream::Launch launch) {
+                     std::function<void(std::string_view)> send, WorkerLauncher launch) {
   std::array<char, stream::kMaxRequest + 2> buffer{};
   const auto read = [&]() -> std::string_view {
     if (!source.getline(buffer.data(), buffer.size()) || source.eof()) return {};
@@ -222,7 +222,7 @@ int serve_ssh_stream(MapServerOptions options, std::istream& source,
   service.start_initial_scan();
 
   Workers workers{.channel = channel.get()};
-  const auto serve = [&] {
+  const auto serve = [&](std::stop_token) {
     while (auto call = workers.next()) {
       auto& request = call->request;
       request.host = "127.0.0.1:0";
@@ -236,7 +236,7 @@ int serve_ssh_stream(MapServerOptions options, std::istream& source,
       send(response(call->id, answer));
     }
   };
-  for (auto& worker : workers.threads) worker = launch(serve);
+  for (auto& worker : workers.threads) worker = start_worker(launch, serve);
   send(stream::greeting(hello.substr(stream::kHello.size()), channel != nullptr));
 
   std::uint64_t last = 0;

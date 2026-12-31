@@ -30,6 +30,7 @@
 #include "server/set_store.h"
 #include "tree/tree.h"
 #include "util/function_ref.h"
+#include "util/worker.h"
 
 namespace maior::server {
 
@@ -66,16 +67,11 @@ struct DeleteOptions {
 // the command line or the process lifetime.
 class Service final : public api::Backend {
  public:
-  using Work = std::function<void(std::stop_token)>;
-  // On success the launcher returns the joinable thread running this task.
-  using Launch = std::function<std::jthread(Work)>;
-
-  Service(
-      std::string root_path, ScanFunction scan, RevealFunction reveal,
-      VolumeFunction volume = nullptr, std::optional<DeleteOptions> deletion = std::nullopt,
-      EstimateSources estimates = {}, std::optional<RuleSources> rules = std::nullopt,
-      std::optional<CacheOptions> cache = std::nullopt, bool agent_review_enabled = false,
-      Launch launch = [](Work work) { return std::jthread(std::move(work)); });
+  Service(std::string root_path, ScanFunction scan, RevealFunction reveal,
+          VolumeFunction volume = nullptr, std::optional<DeleteOptions> deletion = std::nullopt,
+          EstimateSources estimates = {}, std::optional<RuleSources> rules = std::nullopt,
+          std::optional<CacheOptions> cache = std::nullopt, bool agent_review_enabled = false,
+          WorkerLauncher launch = {});
   Service(const Service&) = delete;
   Service& operator=(const Service&) = delete;
   // Stops a delete (a dialog gets cancel, a removal stops between two items) and a scan, then
@@ -224,7 +220,7 @@ class Service final : public api::Backend {
   const std::optional<os::FileIdentity> agent_root_;
   const removal::Places places_;
   const EstimateSources estimates_;
-  const Launch launch_;
+  const WorkerLauncher launch_;
   LastScan cache_;
 
   // Lock order: SetStore, publication_, mutex_. Only starting a scan and committing a draft

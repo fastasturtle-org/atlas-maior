@@ -27,8 +27,8 @@ struct Workers {
   std::atomic<int> starts{0};
   std::atomic<int> fail{0};
 
-  Service::Launch launcher() {
-    return [this](Service::Work task) {
+  WorkerLauncher launcher() {
+    return [this](WorkerTask task) {
       if (++starts == fail)
         throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
       return std::jthread(std::move(task));

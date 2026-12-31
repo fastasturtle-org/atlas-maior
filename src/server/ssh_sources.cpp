@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <format>
+#include <system_error>
 
 #include "api/json_body.h"
 #include "http/unix_client.h"
@@ -189,8 +190,13 @@ std::expected<api::Opened, api::SourceRefusal> SshSources::open(std::string_view
       .remote_port = options_.remote_port,
       .log = options_.log,
       .install = options_.install,
+      .launch_monitor = options_.launch_monitor,
   };
-  tunnels_.emplace_back(id, std::make_shared<Tunnel>(std::move(tunnel)));
+  try {
+    tunnels_.emplace_back(id, std::make_shared<Tunnel>(std::move(tunnel)));
+  } catch (const std::system_error&) {
+    return std::unexpected(refusal(api::SourceError::failed, "the SSH session could not start"));
+  }
   return api::Opened{.id = id, .created = true};
 }
 
@@ -227,9 +233,12 @@ std::expected<void, api::SourceRefusal> SshSources::reconnect(std::string_view i
   if (!tunnel) {
     return std::unexpected(refusal(api::SourceError::no_tree, "no open tree has this id"));
   }
-  if (!tunnel->reconnect()) {
-    return std::unexpected(
-        refusal(api::SourceError::connected, "the host is connected or connecting"));
+  try {
+    if (!tunnel->reconnect())
+      return std::unexpected(
+          refusal(api::SourceError::connected, "the host is connected or connecting"));
+  } catch (const std::system_error&) {
+    return std::unexpected(refusal(api::SourceError::failed, "the SSH session could not start"));
   }
   return {};
 }

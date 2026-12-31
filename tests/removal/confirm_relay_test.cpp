@@ -108,7 +108,7 @@ TEST_CASE("a failed dialog launch answers keep once and leaves the next question
   bool empty = false;
   SECTION("the system cannot start a thread") {}
   SECTION("no worker started") { empty = true; }
-  auto launch = [empty, first = true](ConfirmRelay::Work task) mutable {
+  auto launch = [empty, first = true](WorkerTask task) mutable {
     if (std::exchange(first, false)) {
       if (empty) return std::jthread{};
       throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));

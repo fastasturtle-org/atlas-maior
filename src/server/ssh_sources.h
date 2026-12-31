@@ -32,6 +32,7 @@ struct SshSourceOptions {
   std::function<void(std::string_view)> log;
   HostInstaller install;
   bool bundle_missing = false;
+  WorkerLauncher launch_monitor;
 };
 
 // Windows: the system OpenSSH client. Otherwise $MAIOR_SSH, else /usr/bin/ssh when it exists, else

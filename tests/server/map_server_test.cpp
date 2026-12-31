@@ -60,7 +60,7 @@ TEST_CASE("a map waits for the HTTP worker pool before publishing its URL", "[st
   std::promise<void> release;
   auto gate = release.get_future();
   auto started = std::async(std::launch::async, [&] {
-    return MapServer::start({
+    auto server = MapServer::start({
         .root = "/r",
         .scan = sample,
         .http_queue =
@@ -70,6 +70,7 @@ TEST_CASE("a map waits for the HTTP worker pool before publishing its URL", "[st
               return std::make_unique<httplib::ThreadPool>(1);
             },
     });
+    return server ? std::move(*server) : nullptr;
   });
   const auto reached = entered.get_future().wait_for(3s);
   const auto before_pool = started.wait_for(100ms);
@@ -78,8 +79,8 @@ TEST_CASE("a map waits for the HTTP worker pool before publishing its URL", "[st
   REQUIRE(reached == std::future_status::ready);
   CHECK(before_pool == std::future_status::timeout);
   REQUIRE(server);
-  httplib::Client client("127.0.0.1", (*server)->port());
-  const httplib::Headers auth{{"X-Maior-Token", (*server)->token()}};
+  httplib::Client client("127.0.0.1", server->port());
+  const httplib::Headers auth{{"X-Maior-Token", server->token()}};
   const auto status = client.Get("/api/v1/status", auth);
   REQUIRE(status);
   CHECK(status->status == 200);

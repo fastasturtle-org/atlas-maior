@@ -20,6 +20,7 @@
 #include "http/unix_client.h"
 #include "removal/confirmation.h"
 #include "ssh/child.h"
+#include "util/worker.h"
 
 namespace maior::server {
 
@@ -69,6 +70,7 @@ struct TunnelOptions {
   std::function<std::uint16_t()> remote_port;  // null: random in 20000-32767
   std::function<void(std::string_view)> log;   // a line for the server log; null: none
   HostInstaller install;
+  WorkerLauncher launch_monitor;
 };
 
 struct TunnelStatus {
@@ -125,6 +127,7 @@ class Tunnel {
 
  private:
   void start();
+  void join_monitor();
   void run(std::stop_token stop);
   // One connection, on another port while the port on the host is in use.
   TunnelEnd connect_once(std::stop_token stop);

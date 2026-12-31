@@ -10,7 +10,7 @@
 namespace maior::removal {
 
 ConfirmRelay::ConfirmRelay(std::string host, std::shared_ptr<Confirmation> confirmation,
-                           std::function<void(std::string_view)> send, Launch launch)
+                           std::function<void(std::string_view)> send, WorkerLauncher launch)
     : host_(std::move(host)),
       confirmation_(std::move(confirmation)),
       send_(std::move(send)),
@@ -70,11 +70,9 @@ void ConfirmRelay::start(std::string_view id, std::string_view json) {
 
     // Even an immediate answer waits for the successful launch to publish the id.
     const std::lock_guard lock(mutex_);
-    dialog_ = launch_(std::move(ask));
-    if (dialog_.joinable()) {
-      open_id_.swap(pending);
-      return;
-    }
+    dialog_ = start_worker(launch_, std::move(ask));
+    open_id_.swap(pending);
+    return;
   } catch (...) {
     // No thread took responsibility for answering this question.
   }

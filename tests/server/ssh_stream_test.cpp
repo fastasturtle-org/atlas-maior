@@ -289,6 +289,24 @@ TEST_CASE("stopping all hosts signals every monitor before waiting for any of th
   sources.close_all();
 }
 
+TEST_CASE("a failed Windows SSH monitor start keeps the session available for retry", "[startup]") {
+  Fixture fixture;
+  int starts = 0;
+  fixture.options.launch_monitor = [&](WorkerTask task) {
+    if (++starts == 2) return std::jthread{};
+    return std::jthread(std::move(task));
+  };
+  SshSources sources(fixture.options);
+  const auto id = fixture.start(sources, "missing", "failed");
+  const auto refused = sources.reconnect(id);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().error == api::SourceError::failed);
+  CHECK(sources.remote(id)->state == "failed");
+  REQUIRE(sources.reconnect(id));
+  REQUIRE(test::wait_until([&] { return sources.remote(id)->state == "failed"; }, 3s));
+  CHECK(starts == 3);
+}
+
 TEST_CASE("an SSH monitor failure unwinds the open pipes, then allows a manual reconnect") {
   Fixture fixture;
   std::atomic<bool> fail = true;
