@@ -1,9 +1,11 @@
 #include "server/state_file.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <format>
 #include <system_error>
+#include <thread>
 
 #include "removal/protection.h"
 #include "scan/os.h"
@@ -68,14 +70,22 @@ std::expected<void, std::string> make_private_dirs(const fs::path& dir) {
   return {};
 }
 
-std::expected<Fd, std::string> lock_state_file(const fs::path& file) {
+std::expected<Fd, std::string> lock_state_file(
+    const fs::path& file, std::optional<std::chrono::steady_clock::time_point> deadline) {
+  using Clock = std::chrono::steady_clock;
+  using namespace std::chrono_literals;
   if (auto made = make_private_dirs(file.parent_path()); !made)
     return std::unexpected(made.error());
   fs::path path = file;
   path += ".lock";
-  auto lock = os::lock_private_file(path);
-  if (!lock) return fail(path, lock.error().message());
-  return std::move(*lock);
+  while (!deadline || Clock::now() < *deadline) {
+    auto lock = os::lock_private_file(path, !deadline);
+    if (lock) return std::move(*lock);
+    if (!deadline || lock.error() != std::errc::operation_would_block)
+      return fail(path, lock.error().message());
+    std::this_thread::sleep_until(std::min(*deadline, Clock::now() + 10ms));
+  }
+  return fail(path, "timed out waiting for another writer");
 }
 
 std::expected<void, std::string> write_state_file(const fs::path& file, std::string_view text) {
