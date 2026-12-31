@@ -83,12 +83,27 @@ A Windows client can display the dialog. A Windows server refuses
 
 ## Open a host from the page
 
-On macOS, Linux or Windows, choose **Open SSH host…** in the command box of a
-local `maior serve` page. Enter an alias or `user@host` and an optional path
-on the host. An empty path opens the remote home. The host name stays visible
-above the map. **Back to this computer** keeps the connection. **Close**
-ends it. If the connection fails, use **Connect again** after fixing the
-reported problem.
+On a local map, choose **SSH** next to the sheets or **Find → Open SSH host…**.
+Enter an alias or `user@host` and a folder on that machine. Leave the folder
+empty for the remote home. Opening two folders on the same host gives each
+one its own **Disk** and **To delete** sheets. Check the host and folder
+beside the sheets and at the top of the review list before acting.
+
+On a phone, choose the source in the bottom panel. The **1** and **2** keys
+select sheets within the active source. Switching sources leaves the other
+connections open. The tab restores the previous folder when the same scan
+is still available. A new scan starts at its root. **Close** ends the
+selected connection. Use **Connect again** to retry a failed connection.
+In the desktop app, opening a different local folder replaces the session
+and closes its SSH connections.
+
+To include a second disk in the same map, open **Partial map**, expand the
+folders on other file systems, and click the row marked **Scan & add**.
+For example, if you opened `/` and your work folder is a separate mount,
+this reads the work folder and adds it to the current map. You can stop
+the addition and keep the previous map. **Rescan** includes successful
+additions for this session. The disk bar still describes the original
+volume. Added volumes are read-only.
 
 For each host, the page posts `sources/open?kind=ssh&host=<host>&path=<path>`
 ([api.md](api.md), "SSH hosts"), and the routes of that tree are under

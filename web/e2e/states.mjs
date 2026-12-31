@@ -117,8 +117,12 @@ export const SCENARIO_STATES = [
     scenario: "not-entered",
     async open(p) {
       if (!(await p.waitReady())) return false;
-      await p.js(`document.querySelector('#scan-access')?.click(); document.querySelector('.access-body li button')?.click()`);
-      return until(() => p.js(`!!document.querySelector('.place-dates.is-cross')`), { timeout: 5000 });
+      // Open the folder itself by address. The report now adds its contents in place.
+      await p.js(`document.querySelector('#scan-access').click();
+        const path = document.querySelector('.access-add bdi').textContent;
+        document.querySelector('.access .review-close').click();
+        location.hash = '#' + encodeURIComponent(path).replaceAll('%2F', '/')`);
+      return until(() => p.js(`!!document.querySelector('.place-dates.is-cross .scan-mount:enabled')`), { timeout: 5000 });
     },
   },
   {
@@ -126,8 +130,10 @@ export const SCENARIO_STATES = [
     scenario: "system-mounts",
     async open(p) {
       if (!(await p.waitReady())) return false;
-      await p.js(`document.querySelector('#scan-access')?.click(); document.querySelector('.access-body li button')?.click()`);
-      return until(() => p.js(`/system volume/i.test(document.querySelector('.place-dates')?.textContent ?? '')`), { timeout: 5000 });
+      await p.js(`document.querySelector('#scan-access').click()`);
+      return until(() => p.js(`/system volume/i.test(document.querySelector('.access-body')?.textContent ?? '') &&
+        document.querySelectorAll('.access-add').length === 1 &&
+        document.querySelector('.access-add bdi').textContent === '/Volumes/Backup'`), { timeout: 5000 });
     },
   },
 ];
