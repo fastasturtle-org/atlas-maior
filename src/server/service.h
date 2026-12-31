@@ -240,6 +240,7 @@ class Service final : public api::Backend {
   // While a scan runs with a live map. Its own lock is taken after mutex_, never before it.
   std::shared_ptr<LiveMap> live_;
   bool scanning_ = false;
+  bool scan_committed_ = false;  // stop can no longer change this scan's outcome
   std::optional<std::string> error_;
   bool cancelled_ = false;
   std::uint64_t next_id_ = 1;

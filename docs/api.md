@@ -413,8 +413,10 @@ A 202 response with `{"started":true}` starts a scan of that folder alone.
 Follow `status`. While it runs, `scanning.mount` contains the previous
 `id` and `path`, progress counts describe only the addition, and
 `scanning.map` and `scanning.expected` are null. The previous map remains
-readable. A successful scan replaces its empty folder with the new subtree
-and publishes a new `scan_id` under the original root. Resolve paths again
+readable. While `scanning.mount` is present, `scan_id` and `ready` still refer
+to that previous map. A successful scan replaces its empty folder with the
+new subtree and publishes a new `scan_id` under the original root as it
+clears `scanning`. Resolve paths again
 before using node ids. Other skipped folders, including newly discovered
 nested mounts, remain available for separate requests.
 
@@ -431,7 +433,8 @@ An entered mount remains protected from removal.
 to stop. 202 `{"stopping":true}`; the scan
 ends soon after (the walk stops between two folders), and `status` tells the
 result. Cancellation returns 409 `no_scan` when no scan is running or when
-the new tree is already published, even while the server saves estimates.
+the result is already committed. This includes the final handover of a
+mount addition and the time spent saving estimates after a full scan.
 Server stop (Ctrl-C) stops a running scan the same way.
 
 `GET /api/v1/node?id=N`

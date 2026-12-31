@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -90,6 +91,64 @@ api::Response post_mount(Service& service, const api::ReadyScan& snapshot, NodeR
        .params = {{"scan", std::to_string(snapshot.id)}, {"id", std::to_string(node.value())}},
        .host = "localhost:4321",
        .token = "test"});
+}
+
+TEST_CASE("mount progress and its original tree are retired together", "[linux][mount][threads]") {
+  using namespace std::chrono_literals;
+  const test::TempDir tmp;
+  const test::TempHome home(tmp.path());
+  const auto root = fs::canonical(tmp.path()) / "root";
+  const auto work = root / "work";
+  test::write_file(root / "ordinary", 3);
+  test::write_file(work / "data", 500);
+  const LinuxMount selected(work);
+
+  // Both scans launch the walk and then a preview worker. Stop at the second preview,
+  // after the successful mount walk, while status requests can still read the service.
+  std::atomic<int> starts = 0;
+  std::promise<void> at_preview, release;
+  auto waiting = at_preview.get_future();
+  auto resume = release.get_future();
+  const WorkerLauncher launch = [&](WorkerTask task) {
+    if (++starts == 4) {
+      at_preview.set_value();
+      (void)resume.wait_for(10s);
+    }
+    return std::jthread(std::move(task));
+  };
+  Service service(root.generic_string(), disk_scanner(1), nullptr, nullptr, {}, {}, RuleSources{},
+                  {}, false, launch);
+  service.start_initial_scan();
+  service.wait_until_idle();
+  service.wait_rules_idle();
+  const auto before = service.ready();
+  REQUIRE(before);
+  const auto id = at(*before, work);
+  REQUIRE(post_mount(service, *before, id).status == 202);
+  const bool reached = waiting.wait_for(5s) == std::future_status::ready;
+  const auto during = service.status();
+  const auto visible = service.ready();
+  const bool stopped = service.cancel_scan();
+  const auto rescan = service.start_rescan();
+  release.set_value();
+  service.wait_until_idle();
+  service.wait_rules_idle();
+  REQUIRE(reached);
+  CHECK(during.state == api::ScanState::scanning);
+  REQUIRE(during.scanning);
+  REQUIRE(during.scanning->mount);
+  CHECK(during.scanning->mount->node == id);
+  CHECK(during.ready == before);
+  CHECK(visible == before);
+  CHECK_FALSE(stopped);
+  CHECK(rescan == api::RescanStart::scan_running);
+  const auto after = service.status();
+  REQUIRE(after.state == api::ScanState::ready);
+  CHECK_FALSE(after.scanning);
+  REQUIRE(after.ready);
+  CHECK(after.ready->id != before->id);
+  CHECK(after.ready->stats.logical == 503);
+  CHECK(service.rules_state()->index_for(after.ready->id));
 }
 
 TEST_CASE("a partial scan reads only the selected mount, keeps nested boundaries and pins rescans",

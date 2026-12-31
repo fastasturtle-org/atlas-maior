@@ -320,6 +320,7 @@ void Service::start_scan_locked(std::optional<api::ScanningMount> mount) {
   });
   ++next_id_;
   scanning_ = true;
+  scan_committed_ = false;
   cancelled_ = false;
   progress_ = std::move(progress);
   mount_ = std::move(mount);
@@ -386,8 +387,7 @@ std::expected<api::FolderMap, api::FolderRefusal> Service::scan_folder(std::int6
 
 bool Service::cancel_scan() {
   const std::lock_guard lock(mutex_);
-  // A published tree already counts as finished, even while we save its scan estimates.
-  if (!scanning_ || (ready_ && ready_->id == next_id_ - 1)) return false;
+  if (!scanning_ || scan_committed_) return false;
   thread_.request_stop();
   guided_stop_.request_stop();
   return true;
@@ -749,6 +749,7 @@ void Service::end_scan_failed(std::string_view what) {
   {
     const std::lock_guard lock(mutex_);
     scanning_ = false;
+    mount_.reset();
     live_.reset();
     cancelled_ = false;
     error_ = std::format("the scan of {} failed: {}", root_path_, what);
@@ -832,13 +833,15 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
   {
     const std::lock_guard lock(mutex_);
     cancelled_ = cancelled || (base && stop.stop_requested());
+    scan_committed_ = true;
     live_.reset();
     if (cancelled_) {
       old = std::move(scan);
       error_.reset();
     } else if (scan) {
-      added_mounts_ = std::move(progress->added_mounts);
-      old = std::exchange(ready_, scan);
+      // Full scans publish before writing estimates. A mount's progress names a node in
+      // the previous tree, so keep that tree current until the progress is cleared.
+      if (!base) old = std::exchange(ready_, scan);
       error_.reset();
       shape_.reset();
       shape_names_.reset();
@@ -846,11 +849,9 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
       error_ = outcome.error();
     }
   }
-  // Freed outside the lock, unless a request still holds it. Idle comes after, so the memory of
-  // the old tree is back before the next scan can start.
+  // Release the previous full scan outside the service lock.
   old.reset();
-  base.reset();
-  if (scan && rules_) rules_->set_tree(scan);
+  if (!base && scan && rules_) rules_->set_tree(scan);
   if (finished && estimates_.saved_scans) (void)save_scan(*estimates_.saved_scans, *finished);
   if (scan) {
     // A previous save can outlast the bounded wait in start_live_map. Let it finish before
@@ -866,8 +867,14 @@ void Service::scan_steps(std::uint64_t id, std::shared_ptr<ScanProgress> progres
       rescan_shape_.reset();
     }
   }
+  if (base && scan && rules_) rules_->set_tree(scan);
   {
     const std::lock_guard lock(mutex_);
+    if (base && scan) {
+      added_mounts_ = std::move(progress->added_mounts);
+      ready_ = std::move(scan);  // base keeps the old tree alive until after unlocking
+    }
+    mount_.reset();
     scanning_ = false;
   }
   idle_.notify_all();
