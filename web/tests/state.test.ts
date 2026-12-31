@@ -8,6 +8,8 @@ import {
   parentPath,
   pathFromHash,
   readToken,
+  rememberDeletionReport,
+  takeDeletionReport,
   withColour,
   withoutToken,
 } from "../src/state/location.ts";
@@ -180,10 +182,13 @@ describe("token storage", () => {
   it("lets a token in the address replace the stored one", () => {
     const storage = memoryStorage();
     loadToken(page("?token=old"), storage);
+    rememberDeletionReport(storage, { kind: "item", logFailed: true });
     storage.setItem(ITEM_ATTEMPT_KEY, "previous attempt");
     loadToken(page("?token=old"), storage);
     expect(storage.getItem(ITEM_ATTEMPT_KEY)).toBe("previous attempt");
+    expect(storage.getItem("maior.interrupted")).not.toBeNull();
     expect(loadToken(page("?token=new"), storage)).toBe("new");
+    expect(takeDeletionReport(storage)).toBeNull();
     expect(storage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
     expect(loadToken(page(), storage)).toBe("new");
   });
@@ -191,10 +196,29 @@ describe("token storage", () => {
   it("forgets the token", () => {
     const storage = memoryStorage();
     loadToken(page("?token=abc"), storage);
+    rememberDeletionReport(storage, { kind: "item", logFailed: true });
     storage.setItem(ITEM_ATTEMPT_KEY, "pending");
     forgetToken(storage);
+    expect(takeDeletionReport(storage)).toBeNull();
     expect(storage.getItem(ITEM_ATTEMPT_KEY)).toBeNull();
     expect(loadToken(page(), storage)).toBeNull();
+  });
+
+  it("carries only a bounded summary to a replacement helper", () => {
+    const store = memoryStorage();
+    const summary = { kind: "set", logFailed: true, removed: 1, total: 3, bytes: 42 } as const;
+    const privateResult = { ...summary, path: "/test", token: "secret", problem: "disk error", attempt: 9 };
+    rememberDeletionReport(store, privateResult);
+    expect(JSON.parse(store.getItem("maior.interrupted")!)).toEqual(summary);
+    expect(takeDeletionReport(store)).toEqual(summary);
+    expect(takeDeletionReport(store)).toBeNull();
+    for (const bad of [{ kind: "/private" }, { bytes: "/private" }, { total: -1 }, { removed: 4 },
+      { logFailed: 1 }, { removed: 0.1 }, { total: 1e99 }]) {
+      store.setItem("maior.interrupted", JSON.stringify({ ...summary, ...bad }));
+      expect(takeDeletionReport(store)).toBeNull();
+    }
+    store.setItem("maior.interrupted", "unknown");
+    expect(takeDeletionReport(store)).toEqual({ kind: "unknown", logFailed: false });
   });
 
   it("still works when storage is not available", () => {
@@ -209,6 +233,8 @@ describe("token storage", () => {
         throw new Error("denied");
       },
     };
+    rememberDeletionReport(broken, { kind: "item", logFailed: true });
+    expect(takeDeletionReport(broken)).toBeNull();
     expect(loadToken(page("?token=abc"), broken)).toBe("abc");
     expect(loadToken(page(), broken)).toBeNull();
     expect(() => forgetToken(broken)).not.toThrow();

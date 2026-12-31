@@ -1,6 +1,6 @@
 import type { ColourMode } from "../api/types.ts";
 import { rootLength } from "../format/paths.ts";
-import type { InterruptedRemoval, Sheet } from "./app-state.ts";
+import type { DeletionReport, Sheet } from "./app-state.ts";
 
 /** The colour mode named in the page address: `?colour=age`; anything else (also the old `rules`) is type. */
 export function colourFromUrl(url: URL): ColourMode {
@@ -31,22 +31,44 @@ const INTERRUPTED_KEY = "maior.interrupted";
 
 export type TabStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-/** A replacement helper has no history for our last request. Carry only a warning across the reload. */
-export function rememberInterruption(storage: TabStorage | undefined, outcome: InterruptedRemoval): void {
+function count(n: unknown): n is number {
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+}
+
+/** Rebuild the allowlisted fields on both sides of storage. Never serialize a progress object. */
+function safeReport(value: unknown): DeletionReport | null {
+  if (!value || typeof value !== "object") return null;
+  const { kind, logFailed, bytes, files, errors, removed, total } = value as Record<string, unknown>;
+  if (typeof logFailed !== "boolean") return null;
+  if (kind === "declined" || kind === "unknown") return logFailed ? null : { kind, logFailed };
+  if (kind === "item" || kind === "skipped") return { kind, logFailed };
+  // Byte totals can exceed the exact integer range of a JavaScript number.
+  if (typeof bytes !== "number" || !Number.isInteger(bytes) || bytes < 0 || bytes > 2 ** 64) return null;
+  if (kind === "failed" && count(files) && count(errors)) return { kind, logFailed, files, errors, bytes };
+  if (kind === "set" && count(removed) && count(total) && removed <= total && total > 0) {
+    return { kind, logFailed, removed, total, bytes };
+  }
+  return null;
+}
+
+/** A replacement helper has no history for the old request. Carry only its outcome. */
+export function rememberDeletionReport(storage: TabStorage | undefined, report: DeletionReport): void {
   try {
-    storage?.setItem(INTERRUPTED_KEY, outcome);
     storage?.removeItem(ITEM_ATTEMPT_KEY);
+    const safe = safeReport(report);
+    if (safe) storage?.setItem(INTERRUPTED_KEY, JSON.stringify(safe));
   } catch {
     // The tab may have disabled storage.
   }
 }
 
-export function takeInterruption(storage?: TabStorage): InterruptedRemoval | null {
+export function takeDeletionReport(storage?: TabStorage): DeletionReport | null {
   try {
-    const outcome = storage?.getItem(INTERRUPTED_KEY);
-    if (outcome !== "declined" && outcome !== "unknown") return null;
+    const saved = storage?.getItem(INTERRUPTED_KEY);
+    if (!saved) return null;
     storage?.removeItem(INTERRUPTED_KEY);
-    return outcome;
+    if (saved === "declined" || saved === "unknown") return { kind: saved, logFailed: false };
+    return saved.length <= 256 ? safeReport(JSON.parse(saved)) : null;
   } catch {
     return null;
   }
