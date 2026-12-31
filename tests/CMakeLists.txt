@@ -98,6 +98,7 @@ maior_add_tests(server_tests
     server/scan_estimate_test.cpp
     server/scan_tree_test.cpp
     server/service_test.cpp
+    server/service_start_test.cpp
     server/set_file_test.cpp
     server/set_store_test.cpp
     server/token_file_test.cpp

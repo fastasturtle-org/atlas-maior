@@ -5,6 +5,7 @@
 #include <format>
 #include <limits>
 #include <string>
+#include <system_error>
 #include <unordered_set>
 
 #include "api/delete_body.h"
@@ -302,7 +303,7 @@ Response hosts_off() { return error(501, "not_supported", "this server opens no 
 
 }  // namespace
 
-Response Api::handle(const Request& request) const {
+Response Api::handle(const Request& request) const try {
   switch (check_access(rules_, request)) {
     case AccessCheck::allowed:
       break;
@@ -314,6 +315,9 @@ Response Api::handle(const Request& request) const {
       return error(403, "forbidden", "missing or wrong token");
   }
   return request.path.starts_with("/api/") ? handle_api(request) : handle_static(request);
+} catch (const std::system_error&) {
+  // Both HTTP and the SSH stream call this entry point on a worker thread.
+  return error(500, "internal", "a system error prevented the server from handling the request");
 }
 
 Response Api::handle_static(const Request& request) const {

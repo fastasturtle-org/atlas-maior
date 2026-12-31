@@ -14,6 +14,7 @@
 #include <stop_token>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "api/backend.h"
 #include "removal/confirmation.h"
@@ -64,10 +65,16 @@ struct DeleteOptions {
 // the command line or the process lifetime.
 class Service final : public api::Backend {
  public:
-  Service(std::string root_path, ScanFunction scan, RevealFunction reveal,
-          VolumeFunction volume = nullptr, std::optional<DeleteOptions> deletion = std::nullopt,
-          EstimateSources estimates = {}, std::optional<RuleSources> rules = std::nullopt,
-          std::optional<CacheOptions> cache = std::nullopt, bool agent_review_enabled = false);
+  using Work = std::function<void(std::stop_token)>;
+  // On success the launcher returns the joinable thread running this task.
+  using Launch = std::function<std::jthread(Work)>;
+
+  Service(
+      std::string root_path, ScanFunction scan, RevealFunction reveal,
+      VolumeFunction volume = nullptr, std::optional<DeleteOptions> deletion = std::nullopt,
+      EstimateSources estimates = {}, std::optional<RuleSources> rules = std::nullopt,
+      std::optional<CacheOptions> cache = std::nullopt, bool agent_review_enabled = false,
+      Launch launch = [](Work work) { return std::jthread(std::move(work)); });
   Service(const Service&) = delete;
   Service& operator=(const Service&) = delete;
   // Stops a delete (a dialog gets cancel, a removal stops between two items) and a scan, then
@@ -76,6 +83,8 @@ class Service final : public api::Backend {
 
   [[nodiscard]] api::Status status() const override;
   [[nodiscard]] std::shared_ptr<const api::ReadyScan> ready() const override;
+  // The first scan has no request to reply to. Report a launch error in the first status instead.
+  void start_initial_scan();
   api::RescanStart start_rescan() override;
   bool forget_cache() override;
   [[nodiscard]] std::optional<api::ShapeMap> shape_map(double width, double height, double label_w,
@@ -182,9 +191,11 @@ class Service final : public api::Backend {
   // A log that cannot be written fails nothing: the job result tells it.
   template <class Job>
   void log_removal(Job& job, std::string_view ended_early);
-  template <class Job>
-  void start_job_locked(std::shared_ptr<Job> job,
-                        void (Service::*run)(const std::shared_ptr<Job>&, std::stop_token));
+  template <class Job, class Prepare>
+  std::expected<void, api::DeleteRefusal> start_job(
+      std::uint64_t scan_id, std::uint64_t attempt, std::shared_ptr<Job>& current,
+      std::uint64_t& current_attempt,
+      void (Service::*run)(const std::shared_ptr<Job>&, std::stop_token), Prepare prepare);
 
   const std::string root_path_;
   const ScanFunction scan_;
@@ -194,6 +205,7 @@ class Service final : public api::Backend {
   const std::optional<os::FileIdentity> agent_root_;
   const removal::Places places_;
   const EstimateSources estimates_;
+  const Launch launch_;
   LastScan cache_;
 
   mutable std::mutex mutex_;
@@ -212,8 +224,7 @@ class Service final : public api::Backend {
   std::shared_ptr<ScanProgress> progress_;
   std::chrono::steady_clock::time_point started_;
   std::optional<api::ExpectedItems> expected_;
-  std::thread thread_;
-  std::stop_source scan_stop_;  // of the running scan
+  std::jthread thread_;
   bool deleting_ = false;
   std::shared_ptr<DeleteJob> job_;         // the last one
   std::shared_ptr<SetDeleteJob> set_job_;  // the last one

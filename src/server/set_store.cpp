@@ -132,13 +132,14 @@ std::optional<api::DeleteRefusal> SetStore::Access::check(std::uint64_t revision
                             .message = "the marked items changed; reload them"};
 }
 
-std::optional<api::DeleteRefusal> SetStore::Access::reserve_delete() {
-  if (error_) return error_;
-  if (!store_.file_) return std::nullopt;
-  auto reservation = reserve_delete_set(*store_.file_, store_.root_, store_.saved_);
-  if (!reservation) return reservation.error();
-  store_.reservation_ = std::move(*reservation);
-  return std::nullopt;
+std::expected<Fd, api::DeleteRefusal> SetStore::Access::reserve_delete() const {
+  if (error_) return std::unexpected(*error_);
+  if (!store_.file_) return Fd{};
+  return reserve_delete_set(*store_.file_, store_.root_, store_.saved_);
+}
+
+void SetStore::Access::hold_delete(Fd reservation) noexcept {
+  store_.reservation_ = std::move(reservation);
 }
 
 void SetStore::release_delete() {

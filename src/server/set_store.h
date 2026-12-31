@@ -44,7 +44,9 @@ class SetStore {
     [[nodiscard]] std::uint64_t revision() const { return store_.revision_.load(); }
     [[nodiscard]] Written commit(bool remember = true);
     [[nodiscard]] Written undo();
-    [[nodiscard]] std::optional<api::DeleteRefusal> reserve_delete();
+    // Keep the reservation local until there is a worker to release it.
+    [[nodiscard]] std::expected<Fd, api::DeleteRefusal> reserve_delete() const;
+    void hold_delete(Fd reservation) noexcept;
     void drop_undo() { store_.undo_.clear(); }
     [[nodiscard]] std::size_t undo_steps() const { return store_.undo_.size(); }
 

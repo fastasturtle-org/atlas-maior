@@ -184,7 +184,7 @@ int serve_ssh_stream(MapServerOptions options, std::istream& source,
   // The host-side API still checks access. Its private credentials never leave this process.
   const std::string token = api::make_token();
   const api::Api api(service, {.token = token}, options.assets);
-  (void)service.start_rescan();
+  service.start_initial_scan();
 
   std::mutex mutex;
   std::condition_variable changed;
