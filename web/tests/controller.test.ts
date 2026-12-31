@@ -671,20 +671,20 @@ describe("Controller pointer and commands", () => {
     expect(t.store.get().selectionInfo?.id).toBe(b!.id);
   });
 
-  it("gives the details and the breakdown of a selected folder in one update", async () => {
+  it("shows a selection in one update without requesting a breakdown of the selected subtree", async () => {
     const t = await ready();
     controllers.push(t.controller);
     const dir = t.store.get().children!.items.find((c) => c.kind === Kind.Dir)!;
-    const updates: { info: number | undefined; breakdown: number | undefined }[] = [];
+    const breakdown = vi.spyOn(t.api, "breakdown");
+    const updates: number[] = [];
     const off = t.store.subscribe((s, prev) => {
-      if (s.selectionInfo !== prev.selectionInfo || s.placeBreakdown !== prev.placeBreakdown) {
-        updates.push({ info: s.selectionInfo?.id, breakdown: s.placeBreakdown?.id });
-      }
+      if (s.selectionInfo && s.selectionInfo !== prev.selectionInfo) updates.push(s.selectionInfo.id);
     });
     t.controller.select(dir.id);
     await vi.waitFor(() => expect(t.store.get().selectionInfo?.id).toBe(dir.id));
     off();
-    expect(updates).toEqual([{ info: dir.id, breakdown: dir.id }]);
+    expect(updates).toEqual([dir.id]);
+    expect(breakdown).not.toHaveBeenCalled();
   });
 
   it("reloads the page once when the status has another build", async () => {
@@ -931,18 +931,23 @@ describe("Controller pointer and commands", () => {
     expect(t.store.get().layout?.values.size).toBeGreaterThan(0);
   });
 
-  it("loads the breakdown of the shown folder and of a selected folder", async () => {
+  it("keeps the displayed folder's breakdown until navigation changes the map", async () => {
     const t = await ready();
     controllers.push(t.controller);
     await flush();
-    expect(t.store.get().sheetBreakdown?.id).toBe(t.store.get().current!.id);
+    const original = t.store.get().sheetBreakdown;
+    expect(original?.id).toBe(t.store.get().current!.id);
     const dir = t.store.get().children!.items.find((c) => c.kind === Kind.Dir)!;
+    const breakdown = vi.spyOn(t.api, "breakdown");
     t.controller.select(dir.id);
     await flush();
-    await flush();
-    expect(t.store.get().placeBreakdown?.id).toBe(dir.id);
+    expect(t.store.get().sheetBreakdown).toBe(original);
     t.controller.select(null);
-    expect(t.store.get().placeBreakdown).toBeNull();
+    expect(t.store.get().sheetBreakdown).toBe(original);
+    expect(breakdown).not.toHaveBeenCalled();
+    await t.controller.navigateTo(dir.id);
+    expect(t.store.get().sheetBreakdown?.id).toBe(dir.id);
+    expect(breakdown).toHaveBeenCalledTimes(1);
   });
 
   it("selects the block on a click and clears it on a click on the selected block", async () => {

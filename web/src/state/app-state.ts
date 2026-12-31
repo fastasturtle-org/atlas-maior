@@ -220,9 +220,8 @@ export interface AppState {
   commandsOpen: boolean;
   /** Names on the map; off leaves the lines only, and names come by hover. */
   labels: boolean;
-  /** Bytes by file group of the shown folder (the key) and of the selected place. */
+  /** The age scale describes the displayed folder even while a child is selected. */
   sheetBreakdown: Breakdown | null;
-  placeBreakdown: Breakdown | null;
   deletion: Deletion | null;
   /** An outcome recovered after reload or missing from the log. Kept until dismissed. */
   deletionReport: DeletionReport | null;
@@ -295,7 +294,6 @@ export function initialState(scheme: Scheme, theme: ThemeChoice = "auto"): AppSt
     commandsOpen: false,
     labels: true,
     sheetBreakdown: null,
-    placeBreakdown: null,
     deletion: null,
     deletionReport: null,
     deleteSet: null,

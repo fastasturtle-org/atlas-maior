@@ -777,7 +777,6 @@ describe("the place block keeps its slots", () => {
   const folder = node({ id: 8, name: "build", path: "/Users/x/dev/build", allocated: 600_000_000, deletable: true, ancestors: [{ id: 0, name: "/Users/x" }, { id: 7, name: "dev" }] });
   const file = node({ id: 9, name: "a.bin", path: "/Users/x/dev/a.bin", kind: Kind.File, files: 0, dirs: 0, deletable: true, ancestors: [{ id: 0, name: "/Users/x" }, { id: 7, name: "dev" }] });
   const pathOf: Record<number, string> = { 7: "/Users/x/dev", 8: "/Users/x/dev/build", 9: "/Users/x/dev/a.bin" };
-  const breakdown = { id: 8, scanId: 1, groups: [{ group: 0, bytes: 100, files: 1 }], total: 100 } as never;
 
   const setOf = (places: number[], kept: number[] = []): SetView => ({
     scanId: 1,
@@ -821,13 +820,12 @@ describe("the place block keeps its slots", () => {
       expect(first.row).toEqual(["place-actions", "delete-state", "link-button delete-now"]);
       expect(first.lines).toEqual([true, true]);
       const states: Partial<AppState>[] = [
-        { selection: 8, selectionInfo: folder, placeBreakdown: breakdown },
-        { selection: 8, selectionInfo: folder, placeBreakdown: null },
-        { selection: 9, selectionInfo: file, placeBreakdown: null },
+        { selection: 8, selectionInfo: folder },
+        { selection: 9, selectionInfo: file },
         { selection: 9, selectionInfo: { ...file, created: null, modified: null } },
-        { selection: 8, selectionInfo: null, placeBreakdown: null },
+        { selection: 8, selectionInfo: null },
         { selection: null, selectionInfo: null },
-        { selection: 8, selectionInfo: folder, colour: "age", placeBreakdown: breakdown },
+        { selection: 8, selectionInfo: folder, colour: "age" },
         { selection: 8, selectionInfo: folder, deleteSet: setOf([]) },
         { selection: 8, selectionInfo: folder, deleteSet: setOf([8]) },
         { selection: 9, selectionInfo: file, deleteSet: setOf([7]) },

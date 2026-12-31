@@ -125,8 +125,8 @@ export class Controller {
   private noticeRun: (() => void) | null = null;
   private treemapAbort: AbortController | null = null;
   private childrenAbort: AbortController | null = null;
-  /** In-flight size breakdowns by node id. */
-  private readonly breakdowns = new Map<string, Promise<Breakdown | null>>();
+  /** Folder breakdowns shared by visits to the same map in one scan. */
+  private readonly breakdowns = new Map<number, Promise<Breakdown | null>>();
   private breakdownScan: number | null = null;
   /** The newest folder change, and the newest one that has landed or failed. */
   private navigation = 0;
@@ -696,11 +696,7 @@ export class Controller {
       this.handleError(e);
       return;
     }
-    const keptBreakdown = kept?.kind === Kind.Dir ? this.breakdown(kept.id) : null;
-    const [known, keptKnown] = await Promise.all([
-      settledWithin(breakdown, BREAKDOWN_WAIT_MS),
-      keptBreakdown ? settledWithin(keptBreakdown, BREAKDOWN_WAIT_MS) : null,
-    ]);
+    const known = await settledWithin(breakdown, BREAKDOWN_WAIT_MS);
     if (seq !== this.navigation || node.scanId !== this.api.scanId) return;
     this.landed = seq;
     if (page.scanId !== node.scanId || page.id !== node.id || (layout && layout.scanId !== node.scanId)) {
@@ -730,17 +726,11 @@ export class Controller {
       hoverInfo: null,
       menu: null,
       children: { dirId: page.id, total: page.total, items, loading: false },
-      placeBreakdown: keptKnown?.done ? keptKnown.value : null,
       sheetBreakdown: known.done ? known.value : sheet?.id === node.id && sheet.scanId === node.scanId ? sheet : null,
     });
     if (keep !== null && !kept) this.select(keep);
     this.refreshMapNames();
     this.rules.folderShown();
-    if (keptBreakdown && !keptKnown?.done) {
-      void keptBreakdown.then((b) => {
-        if (this.api.scanId === node.scanId && this.store.get().selection === kept!.id) this.store.update({ placeBreakdown: b });
-      });
-    }
     if (!known.done) {
       void breakdown.then((b) => {
         if (this.api.scanId === node.scanId && this.store.get().current?.id === node.id) this.store.update({ sheetBreakdown: b });
@@ -1016,32 +1006,15 @@ export class Controller {
     // A new choice in the index or on the map anchors Up at that choice.
     // Only explicit steps along the path keep the original file as an anchor.
     const onTrail = origin === "trail" && stepIndex(trailSteps(state.current, state.trail), selection) >= 0;
-    this.store.update({ selection, aggregate: null, selectionInfo: null, placeBreakdown: null, trail: onTrail ? state.trail : null, ...(ended ? { deletion: null } : {}) });
+    this.store.update({ selection, aggregate: null, selectionInfo: null, trail: onTrail ? state.trail : null, ...(ended ? { deletion: null } : {}) });
     if (selection === null) return;
-    // The details and the breakdown of a folder come in one update, so the panel changes once.
-    const early = this.knownDir(selection) ? this.breakdown(selection) : null;
     this.nodes.get(selection).then(
-      async (info) => {
+      (info) => {
         if (info.scanId !== scan || this.api.scanId !== scan || this.store.get().selection !== selection) return;
-        const breakdown = info.kind === Kind.Dir ? (early ?? this.breakdown(selection)) : null;
-        const known = breakdown ? await settledWithin(breakdown, BREAKDOWN_WAIT_MS) : { done: true as const, value: null };
-        if (this.api.scanId !== scan || this.store.get().selection !== selection) return;
-        this.store.update({ selectionInfo: info, placeBreakdown: known.done ? known.value : null, ...(this.store.get().trail ? {} : { trail: info }) });
-        if (known.done || !breakdown) return;
-        void breakdown.then((b) => {
-          if (this.api.scanId === scan && this.store.get().selection === selection) this.store.update({ placeBreakdown: b });
-        });
+        this.store.update({ selectionInfo: info, trail: this.store.get().trail ?? info });
       },
       (e) => this.handleError(e),
     );
-  }
-
-  /** The item is a folder by its block on the map or its row in the index. */
-  private knownDir(id: number): boolean {
-    const { layout, children } = this.store.get();
-    const slot = layout?.slotOf.get(id);
-    if (slot !== undefined && layout!.id[slot] === id) return layout!.kind[slot] === Kind.Dir;
-    return children?.items.find((c) => c.id === id)?.kind === Kind.Dir;
   }
 
   /**
@@ -1062,7 +1035,7 @@ export class Controller {
       const parentId = layout.id[layout.parent[slot]!]!;
       const parent = current.hoverInfo?.id === parentId ? current.hoverInfo : current.current?.id === parentId ? current.current : null;
       const aggregate = { layout, slot, parent };
-      this.store.update({ selection: null, selectionInfo: null, trail: null, aggregate, placeBreakdown: null, whatIsOpen: false });
+      this.store.update({ selection: null, selectionInfo: null, trail: null, aggregate, whatIsOpen: false });
       if (!parent) this.nodes.get(parentId).then(
         (info) => { if (this.store.get().aggregate === aggregate) this.store.update({ aggregate: { ...aggregate, parent: info } }); },
         (e) => this.handleError(e),
@@ -1143,22 +1116,20 @@ export class Controller {
     this.store.update((s) => ({ labels: !s.labels }));
   }
 
-  /** Bytes by file type and age of a folder. */
-  breakdown(id: number): Promise<Breakdown | null> {
+  private breakdown(id: number): Promise<Breakdown | null> {
     if (this.breakdownScan !== this.api.scanId) {
       this.breakdowns.clear();
       this.breakdownScan = this.api.scanId;
     }
-    const key = String(id);
-    let pending = this.breakdowns.get(key);
+    let pending = this.breakdowns.get(id);
     if (!pending) {
       pending = this.api.breakdown(id).catch((e: unknown) => {
-        if (this.breakdowns.get(key) !== pending) return null;
-        this.breakdowns.delete(key);
+        if (this.breakdowns.get(id) !== pending) return null;
+        this.breakdowns.delete(id);
         if (isForbidden(e) || e instanceof StaleScanError || e instanceof NotReadyError) this.handleError(e);
         return null;
       });
-      this.breakdowns.set(key, pending);
+      this.breakdowns.set(id, pending);
     }
     return pending;
   }
