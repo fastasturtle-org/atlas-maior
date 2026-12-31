@@ -98,7 +98,8 @@ TEST_CASE("HTTP stop cuts off incoming requests before joining busy workers", "[
   auto incoming = std::async(std::launch::async, [&] {
     httplib::Client client("127.0.0.1", *port);
     client.set_connection_timeout(0, 250000);
-    client.set_read_timeout(1);
+    // A connection left in the backlog until /hold completes must fail the refusal check.
+    client.set_read_timeout(4);
     const auto deadline = std::chrono::steady_clock::now() + 6s;
     for (int i = 0; std::chrono::steady_clock::now() < deadline; ++i) {
       if (!client.Get("/ping")) return true;
