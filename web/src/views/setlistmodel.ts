@@ -220,7 +220,7 @@ export function setListModel(state: AppState, sort: SetSort): SetListModel {
     warnings: [...(paused ? [PAUSED_MARKS_TEXT] : []), ...(set?.warnings ?? []).map(safeText)],
     canEdit: !off && !runs,
     canDelete: canDeleteSet(state),
-    deleteText: `Delete ${plural(present, "item", "items")} · ${formatFigure(set?.allocated ?? 0)}…`,
+    deleteText: paused ? "Deletion paused" : `Delete ${plural(present, "item", "items")} · ${formatFigure(set?.allocated ?? 0)}…`,
     phase: state.setDeletion && !outcome ? reviewPhase(state.setDeletion, root, hostName(state)) : null,
     outcome,
   };

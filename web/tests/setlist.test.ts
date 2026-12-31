@@ -206,6 +206,25 @@ describe("the set list on sheet II", () => {
     expect(t.controller.set.removeEntries).toHaveBeenCalledWith([7], 5);
   });
 
+  it("keeps a paused parent removable from the list without marking an added volume", () => {
+    const path = ROOT + "/projects";
+    const reason = "This folder contains a mounted folder. Unmark it and choose items on this disk instead.";
+    const set = toSetView({
+      scan_id: 1, revision: 42, places: 1, present: 0, allocated: 0, files: 0, kept: 0,
+      members: [{ entry: 7, path, id: null, kind: null, paused_id: 42, allocated: 0, files: 0,
+        kept_allocated: 0, changed: reason, kept: [] }],
+    });
+    const t = rig({ deleteSet: set });
+    expect(t.root.querySelector(".set-list-row .set-list-warning")?.textContent).toBe(reason);
+    expect(placeState(set, path + "/work/file").sign).toBe("none");
+    expect(setIds(set).size).toBe(0);
+    const remove = t.root.querySelector<HTMLButtonElement>(".set-list-delete")!;
+    expect(remove.disabled).toBe(true);
+    expect(remove.textContent).toContain("Deletion paused");
+    t.root.querySelector<HTMLButtonElement>(".set-list-main .set-list-remove")!.click();
+    expect(t.controller.set.removeEntries).toHaveBeenCalledWith([7], 42);
+  });
+
   it("blocks a mixed review and keeps the paused folder's exclusions visible", () => {
     const item = member(1, "cache", 0, {
       id: null, pausedId: 20, changed: "A file replaced the marked folder.",

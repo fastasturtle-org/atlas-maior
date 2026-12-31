@@ -3,6 +3,7 @@ import type { Controller } from "../app/controller.ts";
 import { formatFigure, plural } from "../format/format.ts";
 import { canSwitchSource } from "../model/hosts.ts";
 import { mapSources, sourceLabel, type MapSource } from "../model/sources.ts";
+import { hasPausedMarks } from "../model/setstate.ts";
 import { canOpenHosts, hasTree, type AppState, type Sheet } from "../state/app-state.ts";
 import { changed, type Store } from "../state/store.ts";
 import type { Scheme } from "../theme/inputs.ts";
@@ -56,6 +57,9 @@ function setSum(state: AppState): { sum: string; sign: boolean; quiet: RailTab["
   const set = state.deleteSet;
   if ((set ? set.places : status.set?.places) === 0) return { sum: "", sign: false, quiet: "empty", about: "Nothing is marked to delete." };
   if (!set) return { sum: "", sign: false, quiet: null, about: "" };
+  if (!set.present && hasPausedMarks(set)) {
+    return { sum: "paused", sign: false, quiet: null, about: "Review paused marks in To delete." };
+  }
   return {
     sum: formatFigure(set.allocated),
     sign: true,

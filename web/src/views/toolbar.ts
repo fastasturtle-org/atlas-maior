@@ -2,6 +2,7 @@ import { canReview } from "../api/types.ts";
 import type { Controller } from "../app/controller.ts";
 import { hostName, isScanning, type AppState } from "../state/app-state.ts";
 import { hostWaiting } from "../model/hosts.ts";
+import { hasPausedMarks } from "../model/setstate.ts";
 import { nativePath } from "../model/platform.ts";
 import { changed, type Store } from "../state/store.ts";
 import { ariaShortcut, shortcutLabel, type Action } from "./keys.ts";
@@ -105,9 +106,10 @@ export function mountToolbar(
       buttons.review.hidden = state.sheet !== "disk" || state.phase !== "ready" || !canReview(state.status) || !set?.places;
       if (!buttons.review.hidden && set) {
         const deleteLabel = buttons.review.querySelector<HTMLElement>(".review-label span");
-        if (deleteLabel) deleteLabel.hidden = !state.status?.deleteEnabled;
-        const sum = formatFigure(set.allocated);
-        const label = `Review ${plural(set.places, "marked item", "marked items")} · ${sum} in To delete`;
+        const paused = hasPausedMarks(set);
+        if (deleteLabel) deleteLabel.hidden = !state.status?.deleteEnabled || paused;
+        const sum = paused ? "Paused" : formatFigure(set.allocated);
+        const label = paused ? "Review paused marks in To delete" : `Review ${plural(set.places, "marked item", "marked items")} · ${sum} in To delete`;
         buttons.review.title = label;
         buttons.review.setAttribute("aria-label", label);
         setText(buttons.review.querySelector("b")!, sum);
