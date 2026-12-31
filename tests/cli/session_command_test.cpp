@@ -476,10 +476,11 @@ JsonValue matching_review(Helper& helper) {
 
 TEST_CASE("session review lists share the map's hard link and recognition details") {
   const Fixture f;
-  const auto modules = f.data.path() / "project/node_modules";
-  test::write_file(f.data.path() / "project/package.json", 10);
+  const fs::path root(f.root);  // macOS may spell TMPDIR through a symlink.
+  const auto modules = root / "project/node_modules";
+  test::write_file(root / "project/package.json", 10);
   test::write_file(modules / "package/index.js", 16384);
-  fs::create_hard_link(modules / "package/index.js", f.data.path() / "survivor.js");
+  fs::create_hard_link(modules / "package/index.js", root / "survivor.js");
   Helper helper(f.root);
   REQUIRE(helper.event() == "ready");
   (void)command({"open", f.root, "--no-open", "--wait", "--json"});
@@ -504,9 +505,10 @@ TEST_CASE("session review lists share the map's hard link and recognition detail
 
 TEST_CASE("review JSON stays identical for exclusions, missing members and paused replacements") {
   const Fixture f;
-  const auto gone = f.data.path() / "gone";
-  const auto changed = f.data.path() / "was-file";
-  const auto directory = f.data.path() / "plain";
+  const fs::path root(f.root);
+  const auto gone = root / "gone";
+  const auto changed = root / "was-file";
+  const auto directory = root / "plain";
   const auto excluded = directory / "keep.bin";
   test::write_file(gone / "a", 900);
   test::write_file(changed, 1000);
@@ -535,8 +537,8 @@ TEST_CASE("review JSON stays identical for exclusions, missing members and pause
   REQUIRE(kept->status == 200);
   const auto with_keep = matching_review(helper);
   CHECK(JsonFields(&with_keep).count("kept") == 1);
-  fs::rename(gone, f.data.path() / "moved");
-  fs::rename(changed, f.data.path() / "original");
+  fs::rename(gone, root / "moved");
+  fs::rename(changed, root / "original");
   test::write_file(changed / "different.bin", 500);
   const auto rescan = page.Post("/api/v1/rescan", auth);
   REQUIRE(rescan);

@@ -482,6 +482,7 @@ TEST_CASE("a locked file stays with its reason; its read-only folder gets its mo
   test::write_file(root / "t/ro/other", 10);
   test::write_file(root / "t/open/locked", 10);
   test::write_file(root / "t/open/other", 10);
+  const auto open_mode = test::file_mode(root / "t/open");
   const Unlock unlock({root / "t/ro/locked", root / "t/open/locked", root / "t/ro"});
 #if defined(__APPLE__)
   if (::chflags((root / "t/ro/locked").c_str(), UF_IMMUTABLE) != 0 ||
@@ -506,7 +507,7 @@ TEST_CASE("a locked file stays with its reason; its read-only folder gets its mo
   CHECK_FALSE(fs::exists(root / "t/ro/other"));
   CHECK_FALSE(fs::exists(root / "t/open/other"));
   CHECK(test::file_mode(root / "t/ro") == 0555);
-  CHECK(test::file_mode(root / "t/open") == 0755);
+  CHECK(test::file_mode(root / "t/open") == open_mode);
 }
 
 // Only a folder of the user gets the owner's bits; "/" belongs to root (and has them anyway).
