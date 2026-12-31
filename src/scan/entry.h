@@ -30,6 +30,8 @@ struct Entry {
   UnixTime created = kNoTime;
   UnixTime modified = kNoTime;
   bool mount_point = false;
+  bool mount_known = true;     // Linux statx can omit the mount-root attribute
+  std::uint64_t mount_id = 0;  // 0 when unavailable
 
   Clone clone{};
   [[nodiscard]] bool deferred_size() const { return link_count > 1 || clone.id != 0; }

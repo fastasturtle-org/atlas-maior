@@ -234,7 +234,9 @@ dialog, so a Linux client can only view remote trees.
 Scans skip mounted filesystems by default. To include a mount under the
 chosen folder, use `--cross` with the mount path. Relative arguments start
 at the scanned folder. Linux kernels before 5.8 can miss bind mounts on
-the same filesystem, which can count entries twice.
+the same filesystem, which can count entries twice. For removal, a
+Linux host must report mount roots or mount IDs through `statx`
+so the server can check each step below the scan root.
 Keep [rule files](rules.md#files) private and avoid group write access.
 
 ## How it works

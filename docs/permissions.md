@@ -43,7 +43,9 @@ ordinary scan. Approval for permanent removal is separate.
 A selected root can resolve to its real directory. Inside it, the scanner
 does not follow symbolic links into their targets. On supported systems
 an explicit `--cross` can include a named mount in the scan. That option
-does not authorize deletion across the mount.
+does not authorize deletion across the mount. This includes Linux bind
+mounts on the same filesystem. To work inside a mounted folder, select
+it as the scan root.
 
 On macOS, choosing Home or the system disk from the welcome window gives
 you a chance to review permissions before scanning. The app does not open

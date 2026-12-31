@@ -33,7 +33,7 @@ Errors include `error` and `message`. A stale scan also returns the current
 | `forget_failed` | 500 | cannot remove the saved scan | `cache/forget` |
 | `no_scan` | 409 | no scan runs | `scan/cancel` |
 | `delete_running` | 409 | a delete runs | `rescan`, `delete` (POST), `set/delete` (POST), `set/add`, `set/keep`, `set/remove`, `set/unkeep`, `set/clear`, `set/undo` |
-| `protected` | 409 | the item is protected and cannot be deleted | `delete` (POST), `set/add` |
+| `protected` | 409 | the item is protected and cannot be deleted | `delete` (POST), `set/add`, `set/delete` (POST) |
 | `changed` | 409 | the item is not on disk as the tree has it, or cannot be opened for delete | `delete` (POST), `set/add` |
 | `not_in_set` | 409 | the item to keep is not inside a place of the set | `set/keep` |
 | `set_full` | 409 | the set or its state file is full | set edits |
@@ -652,14 +652,17 @@ also cover protected identities reached through another spelling.
 On Unix, direct children of the volume root are protected. On Windows,
 ordinary drive folders verified as belonging to the current account
 can be marked or removed. Files in the drive root and reserved system
-folders remain protected. The server refuses removal across another
-filesystem, even when the scan used `--cross`. It walks to the item
-without following links.
+folders remain protected. The server refuses removal at or below a mount
+inside the scan root, including a same-device Linux bind mount, even when
+the scan used `--cross`. It checks the path without following links before
+asking for confirmation. A mark at or below a mount stops the set request
+before the dialog. If a mount appears during the dialog, the server skips
+the affected member.
 The scan root, intermediate folders and any final directory must have the
 same device and file ID as in the scan. A missing identity also results in
 `changed`. The same check applies to set members and their exclusions.
 For files the server compares kind, size and modification time. After
-the dialog it checks the target identity again before removal.
+the dialog it checks the path and target identity again before removal.
 
 A 202 response with `{"started":true}` means the request was accepted.
 Removal runs on its own thread. The service walks directories through

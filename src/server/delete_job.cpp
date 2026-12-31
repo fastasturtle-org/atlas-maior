@@ -8,8 +8,8 @@ namespace maior::server {
 using api::DeleteState;
 
 DeleteJob::DeleteJob(std::shared_ptr<const api::ReadyScan> scan, tree::NodeRef node,
-                     removal::Target target)
-    : scan_(std::move(scan)), node_(node), target_(std::move(target)) {
+                     removal::Target target, removal::TreeItem item)
+    : scan_(std::move(scan)), node_(node), target_(std::move(target)), item_(std::move(item)) {
   const tree::Tree& tree = *scan_->tree;
   progress_ = api::DeleteProgress{
       .state = DeleteState::confirming,
@@ -33,7 +33,7 @@ JobEnd DeleteJob::run(removal::Confirmation& confirmation, std::stop_token stop)
     end(DeleteState::cancelled);
     return JobEnd::cancelled;
   }
-  if (const auto same = removal::still_same(*target_); !same) {
+  if (const auto same = removal::still_same(*target_, item_); !same) {
     // The service publishes the terminal state after it logs the skipped item.
     const std::lock_guard lock(mutex_);
     progress_.problem = same.error().message + "; nothing was removed";
@@ -121,6 +121,7 @@ bool DeleteJob::removal_started() const {
 void DeleteJob::release() {
   scan_.reset();
   target_.reset();
+  item_ = {};
 }
 
 DeleteState DeleteJob::state() const {

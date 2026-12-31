@@ -49,7 +49,7 @@ Kind kind_of_mode(mode_t mode) {
   }
 }
 
-constexpr unsigned kStatxMask = STATX_BASIC_STATS | STATX_BTIME;
+constexpr unsigned kStatxMask = STATX_BASIC_STATS | STATX_BTIME | STATX_MNT_ID;
 constexpr int kStatxFlags = AT_SYMLINK_NOFOLLOW | AT_STATX_DONT_SYNC | AT_NO_AUTOMOUNT;
 
 static_assert(STATX_ATTR_MOUNT_ROOT == kStatxAttrMountRoot);
@@ -85,6 +85,8 @@ Entry entry_of(const struct statx& st) {
       .created = (st.stx_mask & STATX_BTIME) != 0 ? to_unix_time(st.stx_btime.tv_sec) : kNoTime,
       .modified = to_unix_time(st.stx_mtime.tv_sec),
       .mount_point = mount_root.value_or(false),
+      .mount_known = mount_root.has_value(),
+      .mount_id = (st.stx_mask & STATX_MNT_ID) != 0 ? st.stx_mnt_id : 0,
   };
 }
 
@@ -138,7 +140,10 @@ std::expected<DirInfo, std::error_code> Dir::info() const {
                        .file_id = entry.file_id,
                        .allocated = entry.allocated,
                        .created = entry.created,
-                       .modified = entry.modified};
+                       .modified = entry.modified,
+                       .mount_point = entry.mount_point,
+                       .mount_known = entry.mount_known,
+                       .mount_id = entry.mount_id};
       });
 }
 

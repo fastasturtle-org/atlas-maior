@@ -162,6 +162,15 @@ maior_add_tests(set_delete_tests
   LIBRARIES maior_server
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # Exercise the real scanner and removal with synthetic mount metadata, without mounting anything.
+  foreach(binary IN ITEMS delete_tests ssh_source_tests)
+    target_sources(${binary} PRIVATE support/linux_mount.cpp)
+    target_link_options(${binary} PRIVATE LINKER:--wrap=statx)
+  endforeach()
+  target_sources(delete_tests PRIVATE server/linux_mount_test.cpp)
+endif()
+
 maior_add_tests(rules_service_tests
   LABEL threads
   SOURCES server/rules_service_test.cpp

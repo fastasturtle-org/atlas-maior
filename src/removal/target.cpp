@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 
+#include "removal/mount.h"
 #include "util/path_root.h"
 #include "util/utf8.h"
 
@@ -232,8 +233,9 @@ std::expected<Target, CheckFailure> open_reviewed_target(const TreeItem&, const 
 }
 #endif
 
-std::expected<Target, CheckFailure> open_target(const TreeItem& item,
-                                                std::span<const os::FileIdentity> protected_ids) {
+namespace {
+
+std::expected<Target, CheckFailure> locate(const TreeItem& item) {
   if (item.names.empty()) return refused("the scanned folder");
   auto dir = os::Dir::open(item.root);
   if (!dir)
@@ -243,6 +245,19 @@ std::expected<Target, CheckFailure> open_target(const TreeItem& item,
     return changed(std::format("the scanned folder cannot be read: {}", root.error().message()));
   if (!same_parent(item, 0, *root)) return changed("the scanned folder changed; rescan first");
   const std::span<const std::string> names(item.names);
+  // The chosen root can itself be a mount. Only steps below it must stay on that mount.
+  const auto check_step = [&](const auto& child,
+                              std::size_t depth) -> std::expected<void, CheckFailure> {
+    const auto mount = check_mount(root->dev, root->mount_id, child);
+    if (mount == MountCheck::same) return {};
+    const auto path = joined(names.first(depth));
+    if (mount == MountCheck::unknown) return refused(std::format("{}: {}", path, kUnknownMount));
+    if (child.dev != root->dev && depth < names.size()) {
+      return refused(std::format(
+          "{} is on another file system (a mount point); the delete does not go across it", path));
+    }
+    return refused(std::format("{} is a mount point", path));
+  };
   for (std::size_t i = 0; i + 1 < names.size(); ++i) {
     auto next = dir->open_at(names[i].c_str());
     if (!next) {
@@ -254,40 +269,40 @@ std::expected<Target, CheckFailure> open_target(const TreeItem& item,
       return changed(std::format("{} cannot be read any more: {}", joined(names.first(i + 1)),
                                  info.error().message()));
     }
-    // Also a mount point that the scan entered with --cross: the delete stays on the file system
-    // of the root.
-    if (info->dev != root->dev) {
-      return refused(std::format(
-          "{} is on another file system (a mount point); the delete does not go across it",
-          joined(names.first(i + 1))));
-    }
+    if (auto step = check_step(*info, i + 1); !step)
+      return std::unexpected(std::move(step.error()));
     if (!same_parent(item, i + 1, *info)) {
       return changed(
           std::format("{} changed since the scan; rescan first", joined(names.first(i + 1))));
     }
     dir = std::move(next);
   }
-  const auto parent = dir->info();
   const auto disk = dir->stat_at(names.back());
-  if (!parent || !disk) {
-    return changed(std::format("{} is gone: {}", joined(names),
-                               (parent ? disk.error() : parent.error()).message()));
+  if (!disk) {
+    return changed(std::format("{} is gone: {}", joined(names), disk.error().message()));
   }
-  if (disk->kind == os::Kind::dir && (disk->dev != parent->dev || disk->mount_point)) {
-    return refused(std::format("{} is a mount point", joined(names)));
-  }
-  if (!matches_tree(*disk, item)) {
-    return changed(std::format("{} changed since the scan; rescan first", joined(names)));
-  }
-  const os::FileIdentity id{disk->dev, disk->file_id};
-  if (std::ranges::find(protected_ids, id) != protected_ids.end()) {
-    return refused(std::format("{} is a protected folder under another name", joined(names)));
-  }
+  if (auto step = check_step(*disk, names.size()); !step)
+    return std::unexpected(std::move(step.error()));
   const bool top = item.root.size() == 3 && is_root(item.root) && names.size() == 1;
-  if (top && (!item.dir || dir->owned_folder_at(names.back()) != id)) {
+  return Target(std::move(*dir), names.back(), *disk, top);
+}
+
+}  // namespace
+
+std::expected<Target, CheckFailure> open_target(const TreeItem& item,
+                                                std::span<const os::FileIdentity> protected_ids) {
+  auto found = locate(item);
+  if (!found) return found;
+  if (!matches_tree(found->entry(), item)) {
+    return changed(std::format("{} changed since the scan; rescan first", joined(item.names)));
+  }
+  if (std::ranges::contains(protected_ids, found->identity())) {
+    return refused(std::format("{} is a protected folder under another name", joined(item.names)));
+  }
+  if (found->drive_child() && (!item.dir || !found->drive_owner_unchanged())) {
     return refused("only verified user-owned folders can be deleted at the top of a drive");
   }
-  return Target(std::move(*dir), names.back(), *disk, top);
+  return found;
 }
 
 namespace {
@@ -309,7 +324,8 @@ std::expected<void, CheckFailure> check_one(const Target& member, const TreeItem
   auto dir = member.parent().open_at(member.name().c_str());
   if (!dir) return changed(std::format("{} cannot be opened: {}", shown, dir.error().message()));
   const auto top = dir->info();
-  if (!top || !same_parent(item, 0, *top) ||
+  if (!top || check_mount(member.entry().dev, member.entry().mount_id, *top) != MountCheck::same ||
+      !same_parent(item, 0, *top) ||
       os::FileIdentity{top->dev, top->file_id} != member.identity()) {
     return changed(
         std::format("the marked item that holds the excluded item {} was replaced", shown));
@@ -332,13 +348,15 @@ std::expected<void, CheckFailure> check_one(const Target& member, const TreeItem
       }
       return {};
     }
-    if (entry->kind != os::Kind::dir || entry->dev != top->dev || entry->mount_point) {
+    if (entry->kind != os::Kind::dir ||
+        check_mount(top->dev, top->mount_id, *entry) != MountCheck::same) {
       return changed(std::format("the way to the excluded item {} changed", shown));
     }
     auto next = dir->open_at(item.names[i].c_str());
     if (!next) return changed(std::format("the way to the excluded item {} changed", shown));
     const auto info = next->info();
-    if (!info || !same_parent(item, i + 1, *info) || info->dev != entry->dev ||
+    if (!info || check_mount(top->dev, top->mount_id, *info) != MountCheck::same ||
+        !same_parent(item, i + 1, *info) || info->dev != entry->dev ||
         info->file_id != entry->file_id) {
       return changed(std::format("the way to the excluded item {} changed", shown));
     }
@@ -359,14 +377,11 @@ std::expected<void, CheckFailure> check_kept(const Target& member, std::span<con
   return {};
 }
 
-std::expected<void, CheckFailure> still_same(const Target& target) {
-  const auto disk = target.parent().stat_at(target.name());
-  if (!disk) {
-    return changed(
-        std::format("{} is gone: {}", to_utf8_lossy(target.name()), disk.error().message()));
-  }
-  if (os::FileIdentity{disk->dev, disk->file_id} != target.identity() ||
-      (disk->kind == os::Kind::dir) != target.dir()) {
+std::expected<void, CheckFailure> still_same(const Target& target, const TreeItem& item) {
+  // A new mount over an ancestor is invisible through the parent held across the dialog.
+  const auto found = locate(item);
+  if (!found) return std::unexpected(found.error());
+  if (found->identity() != target.identity() || found->dir() != target.dir()) {
     return changed(std::format("{} was replaced by another item", to_utf8_lossy(target.name())));
   }
   if (target.drive_child() && !target.drive_owner_unchanged()) {

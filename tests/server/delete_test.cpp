@@ -629,7 +629,7 @@ TEST_CASE("a skipped item stays in progress until the log result is known") {
                                .parents = {*parent}};
   auto target = removal::open_target(item, {});
   REQUIRE(target);
-  DeleteJob job(scan, node, std::move(*target));
+  DeleteJob job(scan, node, std::move(*target), item);
   env.confirmation->before_answer([&] { fs::rename(env.root / "t", env.root / "t-old"); });
   REQUIRE(job.run(*env.confirmation, {}) == JobEnd::failed);
   const auto lines = job.take_log_lines({});

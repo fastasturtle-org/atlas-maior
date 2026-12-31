@@ -30,10 +30,11 @@ TEST_CASE("a file and a folder that match the tree are found") {
   CHECK(file->name() == "f");
   CHECK_FALSE(file->dir());
   CHECK(file->entry().logical == 300);
-  const auto dir = open_target(item_of(root, {"a", "b"}), {});
+  const auto item = item_of(root, {"a", "b"});
+  const auto dir = open_target(item, {});
   REQUIRE(dir);
   CHECK(dir->dir());
-  CHECK(still_same(*dir));
+  CHECK(still_same(*dir, item));
 }
 
 TEST_CASE("a file that changed since the scan is refused") {
@@ -103,11 +104,12 @@ TEST_CASE("a folder swapped after the check is not the same") {
   const test::TempDir temp;
   const fs::path root = fs::canonical(temp.path());
   test::write_file(root / "t/f", 300);
-  const auto target = open_target(item_of(root, {"t"}), {});
+  const auto item = item_of(root, {"t"});
+  const auto target = open_target(item, {});
   REQUIRE(target);
   fs::rename(root / "t", root / "t2");
   fs::create_directories(root / "t");
-  const auto same = still_same(*target);
+  const auto same = still_same(*target, item);
   REQUIRE_FALSE(same);
   CHECK_THAT(same.error().message, ContainsSubstring("replaced"));
 }

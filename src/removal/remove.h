@@ -50,7 +50,8 @@ struct KeepTree {
 };
 
 // The removal enters a directory only on the device of its parent and never a mount point.
-[[nodiscard]] bool may_enter(std::int32_t parent_dev, const os::Entry& child);
+[[nodiscard]] bool may_enter(std::int32_t parent_dev, const os::Entry& child,
+                             std::uint64_t parent_mount = 0);
 
 // Removes the item and, for a directory, everything in it, with directory descriptors only. A
 // link is removed, never followed. After an error it goes on with the rest and leaves the

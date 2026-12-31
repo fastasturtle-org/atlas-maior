@@ -4,6 +4,7 @@
 #include <optional>
 #include <utility>
 
+#include "removal/mount.h"
 #include "util/utf8.h"
 
 namespace maior::removal {
@@ -22,6 +23,7 @@ struct Frame {
   os::Dir dir;
   std::string name;
   std::int32_t dev = 0;
+  std::uint64_t mount_id = 0;
   std::uint64_t allocated = 0;
   std::vector<Item> items;
   std::size_t next = 0;
@@ -75,22 +77,29 @@ class Remover {
     const Item item = std::move(top.items[top.next++]);
     if (stack_.size() == 1) on_top_(item.name);
     const KeepTree* keep = top.keep != nullptr ? top.keep->find(item.name) : nullptr;
-    if (keep != nullptr &&
-        (keep->kept || item.entry.kind != os::Kind::dir || !may_enter(top.dev, item.entry))) {
+    if (keep != nullptr && (keep->kept || !may_enter(top.dev, item.entry, top.mount_id))) {
       top.stays = true;
+      return;
+    }
+    if (!on_mount(item.name, top.dev, top.mount_id, item.entry)) {
+      top.failed = true;
       return;
     }
     if (item.entry.kind != os::Kind::dir) {
       if (!remove_file(top.dir, &top, item.name, item.entry)) top.failed = true;
       return;
     }
-    if (!may_enter(top.dev, item.entry)) {
-      fail(item.name, "a mount point or another volume; left as it is");
-      top.failed = true;
-      return;
-    }
     const std::size_t depth = stack_.size();
     if (!enter(top.dir, item.name, item.entry, keep)) stack_[depth - 1].failed = true;
+  }
+
+  bool on_mount(std::string_view name, std::int32_t dev, std::uint64_t mount_id,
+                const auto& child) {
+    const auto mount = check_mount(dev, mount_id, child);
+    if (mount == MountCheck::same) return true;
+    fail(name, mount == MountCheck::unknown ? kUnknownMount
+                                            : "a mount point or another volume; left as it is");
+    return false;
   }
 
   // Opens a directory, checks that it is the one listed, and reads all its entries.
@@ -110,9 +119,12 @@ class Remover {
       fail(name, "changed while it was removed; left as it is");
       return false;
     }
+    // The directory may have become a bind mount since it was listed, with the same identity.
+    if (!on_mount(name, listed.dev, listed.mount_id, *info)) return false;
     Frame frame{.dir = std::move(*dir),
                 .name = name,
                 .dev = info->dev,
+                .mount_id = info->mount_id,
                 .allocated = listed.allocated,
                 .keep = keep,
                 .stays = keep != nullptr};
@@ -294,8 +306,9 @@ const KeepTree* KeepTree::find(std::string_view name) const {
   return found == children.end() ? nullptr : &found->second;
 }
 
-bool may_enter(std::int32_t parent_dev, const os::Entry& child) {
-  return child.kind == os::Kind::dir && !child.mount_point && child.dev == parent_dev;
+bool may_enter(std::int32_t parent_dev, const os::Entry& child, std::uint64_t parent_mount) {
+  return child.kind == os::Kind::dir &&
+         check_mount(parent_dev, parent_mount, child) == MountCheck::same;
 }
 
 RemoveReport remove_target(const Target& target, RemoveCounters& counters,

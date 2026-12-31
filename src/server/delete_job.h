@@ -21,7 +21,8 @@ enum class JobEnd { cancelled, failed, removed, stopped };
 // runs it on its own thread and reads its progress from others.
 class DeleteJob {
  public:
-  DeleteJob(std::shared_ptr<const api::ReadyScan> scan, tree::NodeRef node, removal::Target target);
+  DeleteJob(std::shared_ptr<const api::ReadyScan> scan, tree::NodeRef node, removal::Target target,
+            removal::TreeItem item);
 
   [[nodiscard]] const api::ReadyScan& scan() const { return *scan_; }
   [[nodiscard]] tree::NodeRef node() const { return node_; }
@@ -53,6 +54,7 @@ class DeleteJob {
   std::shared_ptr<const api::ReadyScan> scan_;
   const tree::NodeRef node_;
   std::optional<removal::Target> target_;
+  removal::TreeItem item_;
   const std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now();
   removal::RemoveCounters counters_;
 

@@ -75,6 +75,9 @@ struct DirInfo {
   std::uint64_t allocated = 0;
   UnixTime created = kNoTime;
   UnixTime modified = kNoTime;
+  bool mount_point = false;
+  bool mount_known = true;
+  std::uint64_t mount_id = 0;
 };
 
 using EntryCallback = FunctionRef<void(const std::expected<Entry, EntryError>&)>;

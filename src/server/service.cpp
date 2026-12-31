@@ -552,10 +552,10 @@ std::expected<std::shared_ptr<DeleteJob>, api::DeleteRefusal> Service::prepare_d
   if (const auto reason = protection(path)) {
     return refuse(DeleteError::protected_item, std::format("{} cannot be deleted", *reason));
   }
-  auto target = removal::open_target(tree_item(root_path_, tree, node),
-                                     removal::protected_identities(places_));
+  auto item = tree_item(root_path_, tree, node);
+  auto target = removal::open_target(item, removal::protected_identities(places_));
   if (!target) return disk_refusal(std::move(target.error()));
-  return std::make_shared<DeleteJob>(std::move(scan), node, std::move(*target));
+  return std::make_shared<DeleteJob>(std::move(scan), node, std::move(*target), std::move(item));
 }
 
 void Service::run_delete(const std::shared_ptr<DeleteJob>& job, std::stop_token stop) {
@@ -1090,6 +1090,7 @@ std::expected<std::shared_ptr<SetDeleteJob>, api::DeleteRefusal> Service::prepar
     const std::vector<removal::SetMember>& set_members) const {
   const tree::Tree& tree = *scan->tree;
   std::vector<SetJobMember> members;
+  auto protected_ids = removal::protected_identities(places_);
   std::uint64_t kept_count = 0;
   for (const removal::SetMember& member : set_members) {
     // Only the path of a node, in the spelling of the tree, names it.
@@ -1106,6 +1107,12 @@ std::expected<std::shared_ptr<SetDeleteJob>, api::DeleteRefusal> Service::prepar
       auto checked = removal::open_reviewed_target(job.item, places_, *member.drive_review);
       if (!checked) return disk_refusal(std::move(checked.error()));
       job.drive_review = member.drive_review;
+    } else {
+      // A saved mark can now be on a mount, even if its device and inode are unchanged.
+      // Refuse protected targets before asking. Other changes still skip just that member.
+      auto checked = removal::open_target(job.item, protected_ids);
+      if (!checked && checked.error().error == removal::CheckError::protected_item)
+        return disk_refusal(std::move(checked.error()));
     }
     for (const removal::KeptPlace& kept : member.kept) {
       if (auto unsure = unsure_kept(tree, *node, member.path, kept.path)) {
@@ -1139,8 +1146,7 @@ std::expected<std::shared_ptr<SetDeleteJob>, api::DeleteRefusal> Service::prepar
                   std::format("no marked item can be deleted: {}", *members.front().skip));
   }
   return std::make_shared<SetDeleteJob>(std::move(scan), std::move(members),
-                                        removal::protected_identities(places_), kept_count,
-                                        deletion_->home);
+                                        std::move(protected_ids), kept_count, deletion_->home);
 }
 
 void Service::run_set_delete(const std::shared_ptr<SetDeleteJob>& job, std::stop_token stop) {

@@ -38,7 +38,7 @@ struct CheckFailure {
 };
 
 // The item on disk, found from the root one folder at a time without following links. Holds its
-// parent open: the removal never looks the path up again.
+// parent open for the removal, even when the path is rechecked after the dialog.
 class Target {
  public:
   Target(os::Dir parent, std::string name, os::Entry entry, bool drive_child = false)
@@ -101,7 +101,8 @@ class Target {
 [[nodiscard]] std::expected<void, CheckFailure> check_kept(const Target& member,
                                                            std::span<const TreeItem> kept);
 
-// The same item (device, inode, kind) as at the check? Asked again after the dialog.
-[[nodiscard]] std::expected<void, CheckFailure> still_same(const Target& target);
+// Recheck the whole path and the target identity (device, inode, kind) after the dialog.
+[[nodiscard]] std::expected<void, CheckFailure> still_same(const Target& target,
+                                                           const TreeItem& item);
 
 }  // namespace maior::removal
