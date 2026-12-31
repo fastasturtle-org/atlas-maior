@@ -42,7 +42,8 @@
 /* Keep the path and both notice actions reachable. The scan timestamp can
    give up some of its column before the age key pushes Find off the page. */
 .app[data-layout="dock"] .folio-context { min-width: 182px; }
-.app[data-layout="drawer"] .folio-context { min-width: 158px; }
+.app[data-layout="drawer"] .folio-context,
+.app[data-layout="dock"][data-sheet="set"] .folio-context { min-width: 158px; }
 .app:not([data-layout="sheet"]) .folio-notices .scan-access { flex-shrink: 0; }
 .scan-root:not([hidden]) {
   display: flex; align-items: baseline; align-self: flex-start; min-width: 0; max-width: 100%; gap: 10px;
@@ -157,8 +158,11 @@
 #key-classes[hidden], #key-signs[hidden] { display: none; }
 #key-signs { order: -1; grid-template-rows: repeat(3, 16px); }
 #key-signs li { height: 16px; }
+/* The review alternates between three signs and a note. Give both the
+   same column so that changing the view cannot move Names. */
+.app[data-sheet="set"] #key-signs { width: 16em; }
 #key-signs:has(.key-note) { grid-template-rows: none; grid-auto-flow: row; align-content: center; }
-#key-signs:has(.key-note) li { height: auto; line-height: 16px; }
+#key-signs:has(.key-note) li { height: auto; line-height: 16px; white-space: normal; }
 #key-scale {
   display: flex; gap: 14px; align-items: center; justify-content: space-between;
   margin: auto 0 0; padding: 12px 0 6px; border-top: 1px solid var(--faint-line);
@@ -307,6 +311,8 @@
 }
 @media (max-width: 1430px) {
   .app { --head: 54px; --foot: 64px; }
+  .app[data-sheet="set"] .folio-brand span,
+  .topbar:has(.review-marks:not([hidden])) .folio-brand span { display: none; }
   .topbar .actions { gap: 10px; }
   .folio-scan { font-size: 11px; }
   .folio-brand { font-size: 25px; gap: 8px; }
@@ -332,7 +338,6 @@
 }
 @media (max-width: 1320px) {
   .topbar { gap: 14px; }
-  .topbar:has(.review-marks:not([hidden])) .folio-brand span { display: none; }
   #key-classes [data-class="6"] .key-name, .legend-controls kbd { display: none; }
   #key-classes .swatch { width: 14px; }
   .folio-brand { font-size: 23px; }
@@ -382,6 +387,7 @@
   .status .locator, .locator .loc-sep { font-size: 15px; }
 }
 @media (max-width: 860px) {
+  .app[data-layout="drawer"][data-sheet="set"] .folio-brand { display: none; }
   .app[data-layout="drawer"] .topbar .actions { gap: 6px; }
   .app[data-layout="drawer"] #legend { flex-direction: column; justify-content: center; gap: 0; }
   .app[data-layout="drawer"] #key-classes { order: 1; }
