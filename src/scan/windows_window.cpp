@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <filesystem>
 
+#include "scan/windows_places_paint.h"
 #include "util/path_root.h"
 
 namespace maior::os::win {
@@ -46,6 +47,19 @@ struct Application {
   MapWindow map;
   const wchar_t* failure = nullptr;
 
+  void paint(HWND window, HDC dc) const {
+    RECT client{};
+    ::GetClientRect(window, &client);
+    const auto folder = map.opening_folder();
+    const bool dark = dark_appearance();
+    if (!folder.empty()) {
+      paint_opening(dc, client, ::GetDpiForWindow(window), dark, folder);
+    } else {
+      ::SetDCBrushColor(dc, window_paper(dark));
+      ::FillRect(dc, &client, static_cast<HBRUSH>(::GetStockObject(DC_BRUSH)));
+    }
+  }
+
   void stop(HWND window, const wchar_t* message = nullptr) {
     failure = message;
     ::DestroyWindow(window);
@@ -61,6 +75,7 @@ struct Application {
       switch (map.event(message, wparam)) {
         case MapWindow::Result::raise:
           bring_forward(window);
+          if (!map.opening_folder().empty()) ::UpdateWindow(window);
           map.focus();
           break;
         case MapWindow::Result::close:
@@ -78,11 +93,28 @@ struct Application {
       return 0;
     }
     switch (message) {
+      case WM_ERASEBKGND:
+        return 1;
+      case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        const auto dc = ::BeginPaint(window, &ps);
+        paint(window, dc);
+        ::EndPaint(window, &ps);
+        return 0;
+      }
+      case WM_PRINTCLIENT:
+        paint(window, reinterpret_cast<HDC>(wparam));
+        return 0;
+      case WM_SETTINGCHANGE:
+      case WM_THEMECHANGED:
+        ::InvalidateRect(window, nullptr, FALSE);
+        break;
       case WM_SETFOCUS:
         map.focus();
         return 0;
       case WM_SIZE:
         map.resize();
+        if (!map.opening_folder().empty()) ::InvalidateRect(window, nullptr, FALSE);
         return 0;
       case WM_MOVE:
         map.move();
@@ -101,9 +133,8 @@ struct Application {
         map.close();
         ::PostQuitMessage(0);
         return 0;
-      default:
-        return ::DefWindowProcW(window, message, wparam, lparam);
     }
+    return ::DefWindowProcW(window, message, wparam, lparam);
   }
 };
 
@@ -131,7 +162,6 @@ int open_map(HINSTANCE instance, const FolderChoice& choice, const fs::path& dat
   wc.lpszClassName = kClass;
   wc.hCursor = ::LoadCursorW(nullptr, IDC_ARROW);
   wc.hIcon = ::LoadIconW(instance, MAKEINTRESOURCEW(101));
-  wc.hbrBackground = ::GetSysColorBrush(COLOR_WINDOW);
   if (!::RegisterClassExW(&wc) && ::GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return 1;
   RECT work{};
   if (!::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) return 1;

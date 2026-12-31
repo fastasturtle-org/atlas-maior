@@ -27,6 +27,8 @@ struct Place {
 [[nodiscard]] std::wstring display_place(std::wstring_view raw);
 [[nodiscard]] std::optional<std::filesystem::path> browse_folder(HWND parent);
 
+struct WindowArt;
+
 class PlacesWindow {
  public:
   enum Control { browse = 101, places, recents, clear };
@@ -71,8 +73,7 @@ class PlacesWindow {
   int pressed_list_ = 0;
   bool failed_ = false;
   bool picking_ = false;
-  struct Art;
-  std::unique_ptr<Art> art_;
+  std::unique_ptr<WindowArt> art_;
 };
 
 }  // namespace maior::os::win

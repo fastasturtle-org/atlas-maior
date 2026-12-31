@@ -4,11 +4,12 @@
 
 namespace maior::os::win {
 
-struct PlacesWindow::Art {
-  Art(UINT dpi, bool dark);
-  ~Art();
-  Art(const Art&) = delete;
-  Art& operator=(const Art&) = delete;
+// The native Places picker and the first frame of the map share the same paper and type.
+struct WindowArt {
+  WindowArt(UINT dpi, bool dark);
+  ~WindowArt();
+  WindowArt(const WindowArt&) = delete;
+  WindowArt& operator=(const WindowArt&) = delete;
 
   int px(int value) const { return ::MulDiv(value, static_cast<int>(dpi), 96); }
   UINT dpi;
@@ -20,5 +21,8 @@ struct PlacesWindow::Art {
   int gap = 0;
   int banner = 0;
 };
+
+[[nodiscard]] COLORREF window_paper(bool dark);
+void paint_opening(HDC dc, RECT client, UINT dpi, bool dark, std::wstring_view folder);
 
 }  // namespace maior::os::win

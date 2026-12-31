@@ -1,9 +1,12 @@
 #include "scan/windows_places.h"
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <cstdint>
 #include <utility>
 
 #include "scan/windows_desktop.h"
+#include "scan/windows_places_paint.h"
 #include "scan/windows_recent.h"
 #include "support/files.h"
 #include "support/temp_dir.h"
@@ -76,6 +79,45 @@ TEST_CASE("Windows Places offers only folder controls in the tab order") {
   }
   CHECK(stops ==
         std::vector<int>{Control::browse, Control::places, Control::recents, Control::clear});
+}
+
+TEST_CASE("Windows opening paints the paper, status and folder in either appearance") {
+  constexpr int width = 780, height = 400;
+  BITMAPINFO info{};
+  info.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER),
+                    .biWidth = width,
+                    .biHeight = -height,
+                    .biPlanes = 1,
+                    .biBitCount = 32,
+                    .biCompression = BI_RGB};
+  void* bits = nullptr;
+  const auto dc = ::CreateCompatibleDC(nullptr);
+  REQUIRE(dc);
+  const auto bitmap = ::CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+  REQUIRE(bitmap);
+  const auto previous = ::SelectObject(dc, bitmap);
+  const auto* pixels = static_cast<const std::uint32_t*>(bits);
+  for (bool dark : {false, true}) {
+    for (int w : {width, 320}) {
+      CAPTURE(dark, w);
+      paint_opening(dc, {0, 0, w, height}, 144, dark, LR"(C:\Users\Example & Test\Projects)");
+      ::GdiFlush();
+      CHECK(::GetPixel(dc, 0, 0) == window_paper(dark));
+      const auto has_ink = [&](int top, int bottom) {
+        for (int y = top; y < bottom; ++y) {
+          const auto* row = pixels + y * width;
+          if (std::any_of(row, row + w, [&](auto pixel) { return pixel != pixels[0]; }))
+            return true;
+        }
+        return false;
+      };
+      CHECK(has_ink(0, height / 2 - 5));
+      CHECK(has_ink(height / 2 + 5, height));
+    }
+  }
+  ::SelectObject(dc, previous);
+  ::DeleteObject(bitmap);
+  ::DeleteDC(dc);
 }
 
 TEST_CASE("Windows Places returns to the same window on picker cancel") {

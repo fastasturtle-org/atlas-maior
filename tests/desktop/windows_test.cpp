@@ -227,12 +227,13 @@ class TestHost {
             REQUIRE(candidate);
             REQUIRE(report_failed_scan(candidate));
           }
-          if (message.message == kMaySwitch && hold_switch) {
-            hold_switch = false;
-            delayed_switch = message.wParam;
+          if (message.message == hold_message) {
+            hold_message = 0;
+            delayed_session = message.wParam;
             continue;
           }
           const auto result = map->event(message.message, message.wParam);
+          if (result == MapWindow::Result::raise) ++raises;
           if (fail_next_load && message.message == kPlaceChosen)
             REQUIRE(map->event(kOpenPlaces, message.wParam) == MapWindow::Result::handled);
           if (close_during_switch && message.message == kViewReady) {
@@ -317,8 +318,9 @@ class TestHost {
   bool fail_next_load = false;
   bool fail_next_scan = false;
   bool close_during_switch = false;
-  bool hold_switch = false;
-  WPARAM delayed_switch = 0;
+  UINT hold_message = 0;
+  WPARAM delayed_session = 0;
+  unsigned raises = 0;
   unsigned navigations = 0;
 
  private:
@@ -455,6 +457,57 @@ TEST_CASE("Windows Home keeps the current map when starting a replacement throws
   CHECK(map.close());
   check_closed(first);
   check_closed(second);
+}
+
+TEST_CASE("Windows opening keeps the first WebView hidden until its page is loaded") {
+  const bool close_during_startup = GENERATE(false, true);
+  CAPTURE(close_during_startup);
+  const test::TempDir h;
+  const test::TempHome home(h.path());
+  test::require_test_home();
+  const auto base = fs::canonical(h.path());
+  const auto first = base / "first";
+  test::write_file(first / "item", 1024);
+  TestHost host;
+  REQUIRE(host.window);
+  if (!runtime_available()) SKIP("WebView2 runtime unavailable");
+  MapWindow map(base / "App", test_places, TestPicker::pick);
+  host.map = &map;
+  // The host itself is never shown. Inspect the child's own visibility bit.
+  const auto visible_child = [&] {
+    for (auto child = ::GetWindow(host.window, GW_CHILD); child;
+         child = ::GetWindow(child, GW_HWNDNEXT)) {
+      if (::GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) return true;
+    }
+    return false;
+  };
+  host.hold_message = kSessionEvent;
+  REQUIRE(map.start(host.window, {first, WindowLaunch::picker}));
+  REQUIRE(host.wait([&] { return host.delayed_session && host.raises == 1; }));
+  CHECK(map.opening_folder() == first.native());
+  CHECK_FALSE(map.pending_page());
+  const auto session = host.delayed_session;
+  host.hold_message = kViewReady;
+  REQUIRE(map.event(kSessionEvent, session) == MapWindow::Result::handled);
+  REQUIRE(host.wait([&] { return !host.hold_message; }));
+  REQUIRE(map.pending_page());
+  CHECK_FALSE(map.page());
+  CHECK(map.opening_folder() == first.native());
+  map.resize();
+  CHECK_FALSE(visible_child());
+  CHECK(host.raises == 1);
+  if (!close_during_startup) {
+    // The initial page must also be shown on a failed scan so it can offer recovery.
+    REQUIRE(host.report_failed_scan(map.pending_page()));
+    REQUIRE(map.event(kViewReady, session) == MapWindow::Result::handled);
+    CHECK(map.opening_folder().empty());
+    CHECK(map.page());
+    CHECK(visible_child());
+  }
+  CHECK_FALSE(::IsWindowVisible(host.window));
+  CHECK(map.close());
+  CHECK(map.opening_folder().empty());
+  check_closed(first);
 }
 
 TEST_CASE("Windows Home stays responsive while the old helper stops") {
@@ -697,10 +750,11 @@ TEST_CASE("Windows Home switches roots in one hidden window and restores each re
 
   // Both renderers are ready. Delay the final permission to swap until after a
   // real CLI request has asked the window to show the original root again.
-  host.hold_switch = true;
+  host.hold_message = kMaySwitch;
   choose(L"place/1");
-  REQUIRE(host.wait([&] { return host.delayed_switch != 0; }));
+  REQUIRE(host.wait([&] { return host.delayed_session != 0; }));
   REQUIRE(map.pending_page());
+  CHECK(map.opening_folder().empty());
   const std::vector<std::string> reopen{MAIOR_BINARY, "open", first.generic_string(), "--wait",
                                         "--json"};
   const auto reply = os::run_command(reopen, Output::discard);
@@ -714,7 +768,7 @@ TEST_CASE("Windows Home switches roots in one hidden window and restores each re
                              L"document.querySelector('#home-page').hidden");
       },
       5s));
-  CHECK(map.event(kMaySwitch, host.delayed_switch) == MapWindow::Result::handled);
+  CHECK(map.event(kMaySwitch, host.delayed_session) == MapWindow::Result::handled);
   CHECK(map.page() == original);
   REQUIRE(host.wait([&] { return !map.draining(); }));
   check_closed(second);

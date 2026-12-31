@@ -19,6 +19,8 @@ class MapWindow {
   void move();
   void focus();
   bool close();
+  // Only for the initial launch. A replacement keeps the current map on screen.
+  [[nodiscard]] std::wstring_view opening_folder() const;
   [[nodiscard]] ICoreWebView2* page() const;
   [[nodiscard]] ICoreWebView2* pending_page() const;
   [[nodiscard]] bool draining() const { return !retiring_.empty(); }

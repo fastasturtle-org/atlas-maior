@@ -109,6 +109,22 @@ void button(HDC dc, RECT rect, COLORREF colour, int radius) {
   ::SelectObject(dc, old_fill);
 }
 
+bool high_contrast() {
+  HIGHCONTRASTW contrast{sizeof(contrast)};
+  return ::SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+         (contrast.dwFlags & HCF_HIGHCONTRASTON);
+}
+
+COLORREF paper_colour(bool dark, bool high) {
+  if (high) return ::GetSysColor(COLOR_WINDOW);
+  return dark ? RGB(18, 31, 41) : RGB(247, 244, 235);
+}
+
+HICON ship(int size) {
+  return static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101),
+                                         IMAGE_ICON, size, size, LR_SHARED));
+}
+
 }  // namespace
 
 bool dark_appearance() {
@@ -120,15 +136,14 @@ bool dark_appearance() {
   return !light;
 }
 
-PlacesWindow::Art::Art(UINT resolution, bool night) : dpi(resolution), dark(night) {
-  paper = dark ? RGB(18, 31, 41) : RGB(247, 244, 235);
+COLORREF window_paper(bool dark) { return paper_colour(dark, high_contrast()); }
+
+WindowArt::WindowArt(UINT resolution, bool night) : dpi(resolution), dark(night) {
+  const bool high = high_contrast();
+  paper = paper_colour(dark, high);
   ink = dark ? RGB(244, 242, 232) : RGB(38, 57, 67);
   accent = dark ? RGB(255, 143, 133) : RGB(170, 35, 44);
-  HIGHCONTRASTW contrast{sizeof(contrast)};
-  const bool high = ::SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-                    (contrast.dwFlags & HCF_HIGHCONTRASTON);
   if (high) {
-    paper = ::GetSysColor(COLOR_WINDOW);
     ink = ::GetSysColor(COLOR_WINDOWTEXT);
     accent = ink;
   }
@@ -154,22 +169,44 @@ PlacesWindow::Art::Art(UINT resolution, bool night) : dpi(resolution), dark(nigh
   small_glyph = font(15, L"Segoe MDL2 Assets");
 }
 
-PlacesWindow::Art::~Art() {
+WindowArt::~WindowArt() {
   for (auto handle : {brand, label, section, numeral, name, path, glyph, small_glyph})
     ::DeleteObject(handle);
   ::DeleteObject(background);
 }
 
+void paint_opening(HDC dc, RECT client, UINT dpi, bool dark, std::wstring_view folder) {
+  const WindowArt a(dpi, dark);
+  fill(dc, client, a.paper);
+  const auto px = [&](int v) { return a.px(v); };
+  const int width = std::min<int>(px(448), client.right - px(40));
+  if (width <= 0) return;
+  const int left = (client.right - width) / 2;
+  const int right = left + width;
+  const int y = client.bottom / 2;
+  const bool compact = width < px(380) || client.bottom < px(160);
+  const int size = px(compact ? 36 : 54);
+  const auto icon = width >= px(180) ? ship(size) : nullptr;
+  if (icon) ::DrawIconEx(dc, left, y - size - px(14), icon, size, size, 0, nullptr, DI_NORMAL);
+  const int caption = icon ? left + size + px(12) : left;
+  if (!compact) {
+    text(dc, {caption, y - size - px(14), right - px(118), y - px(14)}, a.brand, a.ink,
+         L"Atlas Maior");
+  }
+  fill(dc, {left, y, right, y + px(2)}, a.ink);
+  text(dc, {caption, y - px(52), right, y - px(18)}, a.label, a.muted, L"Opening map…",
+       compact ? DT_END_ELLIPSIS : DT_RIGHT | DT_END_ELLIPSIS);
+  recent_path(dc, {left, y + px(8), right, y + px(46)}, a.name, a.ink, a.muted, folder);
+}
+
 void PlacesWindow::refresh(bool dark) {
-  art_ = std::make_unique<Art>(::GetDpiForWindow(hwnd_), dark);
+  art_ = std::make_unique<WindowArt>(::GetDpiForWindow(hwnd_), dark);
   const BOOL prefer_dark = dark;
   ::DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &prefer_dark, sizeof(prefer_dark));
   for (auto id : {places, recents}) {
     ::SetWindowTheme(::GetDlgItem(hwnd_, id), dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
   }
-  const int size = art_->px(54);
-  icon_ = static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101),
-                                          IMAGE_ICON, size, size, LR_SHARED));
+  icon_ = ship(art_->px(54));
   layout();
 }
 

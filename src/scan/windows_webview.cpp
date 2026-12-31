@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "scan/windows_places_paint.h"
 #include "util/json.h"
 
 namespace maior::os::win {
@@ -132,6 +133,13 @@ bool MapView::create_controller(ICoreWebView2Environment* environment) {
       FAILED(environment_->CreateCoreWebView2ControllerOptions(&options)) ||
       FAILED(options->put_IsInPrivateModeEnabled(TRUE)))
     return false;
+  // Set the colour before the controller exists, including its initial blank document.
+  ComPtr<ICoreWebView2ControllerOptions3> colours;
+  if (SUCCEEDED(options.As(&colours))) {
+    const COLORREF paper = window_paper(dark_appearance());
+    colours->put_DefaultBackgroundColor(
+        {255, GetRValue(paper), GetGValue(paper), GetBValue(paper)});
+  }
   const auto created = Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
       [weak = weak_from_this()](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
         const auto self = weak.lock();
@@ -145,6 +153,7 @@ bool MapView::create_controller(ICoreWebView2Environment* environment) {
 
 bool MapView::configure(ICoreWebView2Controller* controller) {
   controller_ = controller;
+  if (!visible_ && FAILED(controller_->put_IsVisible(FALSE))) return false;
   if (FAILED(controller_->get_CoreWebView2(&view_)) || !view_ || !restrict_view(view_.Get()) ||
       !restrict_navigation(view_.Get(), origin_, environment_.Get()))
     return false;

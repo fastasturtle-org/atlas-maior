@@ -27,12 +27,12 @@ fs::path local_folder(const fs::path& path) {
 // Each helper and WebView posts the same unique id, even during handover. Late
 // events from a closed pair cannot affect a subsequent map in the same HWND.
 struct MapWindow::Session {
-  Session(HWND parent, UINT_PTR serial, fs::path path, WindowLaunch launch, bool visible)
+  Session(HWND parent, UINT_PTR serial, fs::path path, WindowLaunch launch)
       : id(serial),
         folder(std::move(path)),
         remember(launch == WindowLaunch::picker),
         helper(serial),
-        view(std::make_shared<MapView>(parent, serial, visible)) {}
+        view(std::make_shared<MapView>(parent, serial, false)) {}
 
   UINT_PTR id;
   fs::path folder;
@@ -41,6 +41,7 @@ struct MapWindow::Session {
   std::shared_ptr<MapView> view;
   ULONGLONG started = ::GetTickCount64();
   bool checking = false;
+  bool opening_shown = false;
 };
 
 MapWindow::MapWindow(fs::path data, Places places, PlacesWindow::Picker picker,
@@ -62,7 +63,7 @@ bool MapWindow::prepare(const fs::path& folder, WindowLaunch launch) {
   collect();
   if (folder.empty() || pending_ || retiring_.size() == kMaxRetiring) return false;
   if (!::SetTimer(window_, kMapTimer, 125, nullptr)) return false;
-  auto next = std::make_unique<Session>(window_, ++last_id_, folder, launch, !current_);
+  auto next = std::make_unique<Session>(window_, ++last_id_, folder, launch);
   if (!next->helper.start(window_, tree_path(folder.native()), launch, spawn_)) {
     if (next->helper.running()) retire(std::move(next));
     return false;
@@ -127,7 +128,9 @@ MapWindow::Result MapWindow::on_session(Session& session) {
       return Result::raise;
     case WindowEvent::Kind::ready:
       if (!session.view->start(data_ / L"WebView2", event->url)) return fail(Result::runtime_error);
-      return current_ ? Result::handled : Result::raise;
+      if (current_ || session.opening_shown) return Result::handled;
+      session.opening_shown = true;
+      return Result::raise;
   }
   return Result::handled;
 }
@@ -176,6 +179,12 @@ MapWindow::Result MapWindow::event(UINT message, WPARAM id) {
       return Result::handled;
     }
     if (::GetTickCount64() - pending_->started >= 45'000) return fail(Result::runtime_error);
+    // Places has already closed. Give a slow helper one timer tick to report reuse,
+    // then show the folder without waiting for its URL. A CLI reuse stays hidden.
+    if (!current_ && pending_->remember && !pending_->opening_shown) {
+      pending_->opening_shown = true;
+      return Result::raise;
+    }
     if (current_ && pending_->view->loaded() && !pending_->checking) {
       pending_->checking = true;
       pending_->view->check_ready();
@@ -252,6 +261,11 @@ void MapWindow::focus() {
 }
 
 ICoreWebView2* MapWindow::page() const { return current_ ? current_->view->page() : nullptr; }
+
+std::wstring_view MapWindow::opening_folder() const {
+  if (current_ || !pending_) return {};
+  return pending_->folder.native();
+}
 
 ICoreWebView2* MapWindow::pending_page() const {
   return pending_ ? pending_->view->page() : nullptr;

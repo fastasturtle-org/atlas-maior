@@ -5,6 +5,9 @@ MSI installation also provides a Start menu entry and an optional desktop
 shortcut. **Places** opens before scanning. Select **Home**, a local drive or a recent
 folder to open its map. For another location choose **Open Folder…**, then
 **Open map**. Cancel returns to Places without starting a server.
+The first window shows **Opening map…** and the selected path while
+WebView2 starts. It switches to the map as soon as the page loads,
+including while the scan is still running.
 The desktop scans folders with your account’s permissions. Opening a
 map or choosing **Rescan** never requests administrator approval.
 
