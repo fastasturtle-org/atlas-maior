@@ -466,8 +466,13 @@ of another file system". `ancestors` starts at the root and leaves out the
 node itself. `protected` says why the item itself cannot be deleted (see
 `delete`), or is null.
 An explicitly entered mount and its descendants remain visible but
-`protected`. These items have no `not_entered` flag. The server verifies
-the current mount boundaries again for removal.
+`protected`. These items have no `not_entered` flag. After `scan/mount`, any
+folder containing the added mount also returns `deletable:false` and a
+`protected` reason, including in `children`. The server refuses direct
+deletion, new marks, exclusions and agent proposals targeting the mount,
+its contents or a containing folder. This applies on subsequent rescans
+of the same session. Other branches remain available. The server still
+verifies the current mount boundaries on disk before removal.
 `deletable` is true when immediate removal is enabled and `protected` is null.
 In a local Windows session, `node` and `resolve` can return
 `"can_review_owner":true` for an eligible drive folder. The folder stays
@@ -893,17 +898,28 @@ or in an unreadable folder. Windows detects names seen together in the
 scan. The disk bar omits its free-space projection for that set because
 an unmarked link can keep the data on disk.
 
-A member with `paused_id` needs a fresh choice. Its path now has a different
-kind, or the older saved mark has no recorded kind. An existing child
-exclusion or drive ownership review identifies an older folder mark.
+A member with `paused_id` needs a fresh choice. This happens when the
+item changed kind, an older mark has no recorded kind, or a previous
+mark would now cover a mount added by `scan/mount` or any of its contents.
+An existing child exclusion or drive ownership review identifies an older folder mark.
 The current node's `paused_id` opens it on Disk. The ordinary `id` and
 `kind` are null, `changed` explains the pause even without `check=1`, and
 the entry contributes nothing to `present`, byte totals or the marked map.
 The server refuses the entire `set/delete` request with 409 `changed`
 before confirmation while any member is paused, including on an SSH host.
 
-The owner can unmark the paused entry or explicitly mark its replacement on
-Disk. A new `set/add` for that exact node and the current scan and revision
+For a mount pause, unmark the entry in To delete before marking individual
+items on the original disk. The server keeps the entry number and existing
+exclusions and leaves the set revision unchanged when the mount is added.
+If an exclusion already covers the entire added mount, the containing
+mark can stay active with that branch excluded. Removing the exclusion
+would expose the mount, so the owner must unmark the containing folder
+first. Direct deletion still refuses that folder because it ignores set
+exclusions. The additional pause for containing folders does not apply
+to skipped mounts or those selected at startup with `--cross`.
+
+For a kind change, the owner can unmark the paused entry or explicitly
+mark its replacement on Disk. A new `set/add` for that exact node and the current scan and revision
 rechecks the item and records the new kind in one undoable edit. When a
 file replaces a folder with exclusions, the owner must unmark that folder
 first. Marking a parent or child cannot resume the entry. Local agent

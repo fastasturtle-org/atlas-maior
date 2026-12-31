@@ -188,7 +188,7 @@ class Service final : public api::Backend {
       std::uint64_t revision, std::optional<MarkTarget> target = std::nullopt);
   [[nodiscard]] SetStore::Written commit_marks(MarkEdit& edit, MarkWrite write = MarkWrite::change);
   // Only an explicit mark of the replacement itself in the map can resume a paused entry.
-  static bool overlaps_paused(const tree::Tree& tree, const removal::DeleteSet& set,
+  static bool overlaps_paused(const api::ReadyScan& scan, const removal::DeleteSet& set,
                               std::string_view path, std::optional<tree::NodeRef> self);
   enum class MarkIntent { ordinary, reviewed_owner };
   [[nodiscard]] std::expected<api::SetEditDone, api::DeleteRefusal> mark(std::uint64_t scan_id,

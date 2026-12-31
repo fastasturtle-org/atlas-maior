@@ -201,7 +201,7 @@ std::expected<ScanOutcome, std::string> scan_mount(const ScanFunction& scan,
   if (stop.stop_requested()) return std::unexpected("Scan stopped.");
   outcome->not_entered = nodes_of(outcome->tree, missing);
   outcome->crossed_mounts = previous.crossed_mounts;
-  outcome->crossed_mounts.push_back({path});
+  outcome->crossed_mounts.push_back({.path = path, .added = true});
   std::ranges::sort(outcome->crossed_mounts, {}, &api::CrossedMount::path);
   for (auto& volume : outcome->crossed_mounts) {
     const auto root = query::resolve(outcome->tree, volume.path);

@@ -11,7 +11,10 @@
 #include <vector>
 
 #include "api/api.h"
+#include "api/set_parts.h"
+#include "api/tree_body.h"
 #include "query/node.h"
+#include "server/agent_review.h"
 #include "server/system.h"
 #include "support/delete_fakes.h"
 #include "support/files.h"
@@ -19,6 +22,7 @@
 #include "support/temp_dir.h"
 #include "support/wait.h"
 #include "tree/builder.h"
+#include "util/json.h"
 
 #if defined(__linux__)
 #include "support/linux_mount.h"
@@ -74,14 +78,213 @@ TEST_CASE("only a skipped folder in the current ready scan can be requested", "[
   CHECK_FALSE(service.cancel_scan());
 }
 
-#if defined(__linux__)
-using test::LinuxMount;
-
 NodeRef at(const api::ReadyScan& scan, const fs::path& path) {
   const auto result = query::resolve(*scan.tree, path.generic_string());
   REQUIRE(result);
   return *result;
 }
+
+// Use a real temporary tree for path and ownership checks. The injected scan
+// changes only which folders are reported as mounted. Every dialog declines.
+struct MountReview {
+  test::TempDir tmp;
+  fs::path home = fs::canonical(tmp.path());
+  test::TempHome guard{home};
+  fs::path root = home / "tree";
+  fs::path parent = root / "a/b";
+  fs::path branch = parent / "branch";
+  fs::path volume = branch / "mount";
+  fs::path remote = volume / "file";
+  fs::path local = parent / "local";
+  fs::path sibling = root / "a/b-other";
+  std::shared_ptr<test::FakeConfirmation> dialog =
+      std::make_shared<test::FakeConfirmation>(removal::Answer::keep);
+  std::optional<Service> service;
+  bool expanded = false;
+
+  explicit MountReview(bool added = true) {
+    fs::create_directories(volume);
+    test::write_file(local, 8192);
+    test::write_file(sibling, 4096);
+    auto scanner = [this, added, disk = disk_scanner(1)](
+                       const std::string& path, ScanProgress& progress, std::stop_token stop) {
+      auto result = disk(path, progress, stop);
+      if (result && expanded) {
+        const auto node = query::resolve(result->tree, volume.generic_string()).value();
+        result->crossed_mounts.push_back(
+            {volume.generic_string(), result->tree.allocated(node), added});
+      }
+      return result;
+    };
+    service.emplace(root.generic_string(), std::move(scanner), nullptr, nullptr,
+                    DeleteOptions{.confirmation = dialog, .home = home.generic_string()},
+                    EstimateSources{}, std::nullopt, std::nullopt, true);
+    service->start_initial_scan();
+    service->wait_until_idle();
+    REQUIRE(service->ready());
+  }
+
+  void expand() {
+    test::write_file(remote, 1 << 20);
+    expanded = true;
+    REQUIRE(service->start_rescan() == api::RescanStart::started);
+    service->wait_until_idle();
+    REQUIRE(service->ready()->crossed_mounts.size() == 1);
+  }
+
+  NodeRef node(const fs::path& path) const { return at(*service->ready(), path); }
+  std::uint64_t scan() const { return service->ready()->id; }
+  api::SetView view() const { return service->delete_set(false).value(); }
+
+  JsonValue propose(const std::vector<fs::path>& paths) {
+    JsonWriter writer(JsonWriter::Style::compact);
+    writer.begin_object();
+    writer.string("op", "set.add");
+    writer.integer("scan_id", scan());
+    writer.integer("revision", view().revision);
+    writer.begin_array("paths");
+    for (const auto& path : paths) writer.string(path.generic_string());
+    writer.end_array();
+    writer.end_object();
+    return test::json_of(agent_review(*service, writer.text()));
+  }
+};
+
+TEST_CASE("an added mount pauses a containing mark without authorizing any action on it",
+          "[mount][review]") {
+  MountReview env;
+  auto& service = *env.service;
+  REQUIRE(service.add_to_set(env.scan(), env.node(env.parent), env.view().revision));
+  const auto before = env.view();
+  REQUIRE(before.present == 1);
+  env.expand();
+  const auto ready = service.ready();
+  const auto revision = before.revision;
+  // A set view obtained just before the new map cannot repaint the mounted subtree either.
+  CHECK(api::set_cuts(before, *ready).empty());
+  for (bool check : {false, true}) {
+    const auto view = service.delete_set(check).value();
+    REQUIRE(view.members.size() == 1);
+    const auto& member = view.members.front();
+    CHECK(view.revision == revision);
+    CHECK(view.present == 0);
+    CHECK(view.allocated == 0);
+    CHECK(view.files == 0);
+    CHECK(member.entry == before.members.front().entry);
+    CHECK(member.node == tree::kNoNode);
+    CHECK(member.paused_node == env.node(env.parent));
+    REQUIRE(member.changed);
+    CHECK(member.changed->contains("mounted folder"));
+    CHECK(member.allocated == 0);
+    CHECK(member.files == 0);
+    CHECK(api::set_cuts(view, *ready).empty());
+  }
+  for (const auto& path :
+       {env.parent.parent_path(), env.parent, env.branch, env.volume, env.remote}) {
+    const auto id = env.node(path);
+    const auto body = test::json_of(api::node_body(*ready, id, service));
+    CHECK_FALSE(*body.find("deletable")->boolean());
+    CHECK(body.find("protected")->string()->contains("mounted"));
+    const auto mark = service.add_to_set(env.scan(), id, revision);
+    REQUIRE_FALSE(mark);
+    CHECK(mark.error().error == api::DeleteError::protected_item);
+    CHECK_FALSE(service.keep_in_set(env.scan(), id, revision));
+    const auto direct = service.start_delete(env.scan(), id);
+    REQUIRE_FALSE(direct);
+    CHECK(direct.error().error == api::DeleteError::protected_item);
+    const auto answer = env.propose({env.sibling, path});
+    REQUIRE(answer.find("error"));
+    CHECK(*answer.find("error")->string() == "protected");
+  }
+  CHECK(env.view().revision == revision);
+  CHECK_FALSE(service.keep_in_set(env.scan(), env.node(env.local), revision));
+  CHECK_FALSE(service.add_to_set(env.scan(), env.node(env.local), revision));
+  CHECK(env.propose({env.sibling}).find("results"));
+  const auto mixed = env.view();
+  REQUIRE(mixed.members.size() == 2);
+  CHECK(mixed.present == 1);
+  CHECK(mixed.files == 1);
+  CHECK(mixed.allocated == ready->tree->allocated(env.node(env.sibling)));
+  const auto cuts = api::set_cuts(mixed, *ready);
+  REQUIRE(cuts.size() == 1);
+  CHECK(cuts.front().node == env.node(env.sibling));
+  const auto refused = service.start_set_delete(env.scan(), mixed.revision);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().error == api::DeleteError::changed);
+  CHECK(env.dialog->asked_sets().empty());
+  CHECK(env.dialog->asked().empty());
+  const auto entry = before.members.front().entry;
+  REQUIRE(service.remove_from_set(removal::EntryNumbers(&entry, 1), mixed.revision));
+  REQUIRE(service.add_to_set(env.scan(), env.node(env.local), env.view().revision));
+  CHECK(env.view().present == 2);
+  CHECK(env.view().files == 2);
+  REQUIRE(service.start_set_delete(env.scan(), env.view().revision));
+  service.wait_until_idle();
+  REQUIRE(env.dialog->asked_sets().size() == 1);
+  CHECK(env.dialog->asked_sets().front().files == 2);
+  CHECK(service.set_delete_progress().state == api::DeleteState::cancelled);
+  CHECK(fs::file_size(env.remote) == 1 << 20);
+}
+
+TEST_CASE("a previous exclusion covering the whole added mount remains effective",
+          "[mount][review]") {
+  MountReview env;
+  auto& service = *env.service;
+  REQUIRE(service.add_to_set(env.scan(), env.node(env.parent), env.view().revision));
+  auto kept = env.volume;
+  SECTION("the mount itself was excluded") {}
+  SECTION("a folder above the mount was excluded") { kept = env.branch; }
+  REQUIRE(service.keep_in_set(env.scan(), env.node(kept), env.view().revision));
+  env.expand();
+  const auto view = env.view();
+  REQUIRE(view.present == 1);
+  CHECK(view.files == 1);
+  CHECK(view.members.front().paused_node == tree::kNoNode);
+  REQUIRE(view.kept == 1);
+  const auto& entry = view.members.front().kept.front();
+  CHECK(entry.node == env.node(kept));
+  const auto cuts = api::set_cuts(view, *service.ready());
+  REQUIRE(cuts.size() == 1);
+  CHECK(cuts.front().kept == std::vector<NodeRef>{env.node(kept)});
+  CHECK_FALSE(service.unkeep_in_set(entry.entry, view.revision));
+  CHECK_FALSE(service.start_delete(env.scan(), env.node(env.parent)));
+  CHECK(env.view().revision == view.revision);
+  REQUIRE(service.start_set_delete(env.scan(), view.revision));
+  service.wait_until_idle();
+  REQUIRE(env.dialog->asked_sets().size() == 1);
+  CHECK(env.dialog->asked_sets().front().files == 1);
+  CHECK(env.dialog->asked_sets().front().allocated == view.allocated);
+  CHECK(service.set_delete_progress().state == api::DeleteState::cancelled);
+}
+
+TEST_CASE(
+    "an existing mark on the mount is paused, while explicit --cross keeps the old parent policy",
+    "[mount][review]") {
+  SECTION("the mount itself was previously marked") {
+    MountReview env;
+    REQUIRE(env.service->add_to_set(env.scan(), env.node(env.volume), env.view().revision));
+    env.expand();
+    const auto view = env.view();
+    CHECK(view.present == 0);
+    REQUIRE(view.members.front().changed);
+    CHECK(view.members.front().changed->contains("mounted volume"));
+    CHECK(view.members.front().paused_node == env.node(env.volume));
+    CHECK_FALSE(env.service->start_set_delete(env.scan(), view.revision));
+    CHECK(env.dialog->asked_sets().empty());
+  }
+  SECTION("a mount selected at startup") {
+    MountReview env(false);
+    env.expand();
+    REQUIRE(env.service->add_to_set(env.scan(), env.node(env.parent), env.view().revision));
+    CHECK(env.view().present == 1);
+    REQUIRE(env.service->start_delete(env.scan(), env.node(env.parent)));
+    env.service->wait_until_idle();
+    CHECK(env.service->delete_progress().state == api::DeleteState::cancelled);
+  }
+}
+
+#if defined(__linux__)
+using test::LinuxMount;
 
 api::Response post_mount(Service& service, const api::ReadyScan& snapshot, NodeRef node) {
   const api::Api api(service, {.token = "test", .port = 4321}, {});
@@ -189,6 +392,21 @@ TEST_CASE("a partial scan reads only the selected mount, keeps nested boundaries
   REQUIRE(first->not_entered.size() == 2);
   const auto mark = at(*first, work);
   REQUIRE(first->is_not_entered(mark));
+  const auto parent = work.parent_path();
+  const auto marked =
+      service.add_to_set(first->id, at(*first, parent), service.status().set->revision);
+  REQUIRE(marked);
+  const auto check_paused = [&](const api::ReadyScan& current) {
+    const auto view = service.delete_set(false).value();
+    REQUIRE(view.members.size() == 1);
+    CHECK(view.revision == marked->revision);
+    CHECK(view.members.front().paused_node == at(current, parent));
+    CHECK(view.present == 0);
+    CHECK(view.allocated == 0);
+    CHECK(api::set_cuts(view, current).empty());
+    CHECK_FALSE(service.start_set_delete(current.id, view.revision));
+    CHECK(dialog->asked_sets().empty());
+  };
   const auto saved = test::read_text(cache.file);
   const auto estimate = test::read_text(state / "scans.json");
   REQUIRE_FALSE(saved.empty());
@@ -201,6 +419,7 @@ TEST_CASE("a partial scan reads only the selected mount, keeps nested boundaries
   REQUIRE(second);
   INFO(service.status().error.value_or(""));
   REQUIRE(second->id != first->id);
+  check_paused(*second);
   CHECK(reads == std::vector<std::string>{root.generic_string(), work.generic_string()});
   CHECK(second->tree->name(kRoot) == root.generic_string());
   CHECK(second->stats.logical == 111);
@@ -227,6 +446,7 @@ TEST_CASE("a partial scan reads only the selected mount, keeps nested boundaries
   const auto third = service.ready();
   REQUIRE(third);
   REQUIRE(third->id != second->id);
+  check_paused(*third);
   CHECK(third->stats.logical == 311);
   CHECK(third->stats.files == 3);
   REQUIRE(third->not_entered.size() == 1);
@@ -240,6 +460,7 @@ TEST_CASE("a partial scan reads only the selected mount, keeps nested boundaries
   const auto full = service.ready();
   REQUIRE(full);
   REQUIRE(full->id != third->id);
+  check_paused(*full);
   CHECK(reads.back() == root.generic_string());
   CHECK(full->stats.logical == 317);
   CHECK(full->crossed_mounts.size() == 2);

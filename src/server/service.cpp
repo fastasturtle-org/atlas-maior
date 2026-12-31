@@ -76,6 +76,11 @@ std::unexpected<api::DeleteRefusal> disk_refusal(removal::CheckFailure failure) 
                 std::move(failure.message));
 }
 
+std::string mount_refusal(const api::CrossedMount& mount, std::string_view path) {
+  if (mount.contains(path)) return "This item is on a mounted volume.";
+  return "This folder contains a mounted folder. Choose items on this disk instead.";
+}
+
 // Names below top down to the node, which is below it.
 std::vector<std::string> names_between(const tree::Tree& tree, tree::NodeRef top,
                                        tree::NodeRef node) {
@@ -594,6 +599,8 @@ std::expected<std::shared_ptr<DeleteJob>, api::DeleteRefusal> Service::prepare_d
   using api::DeleteError;
   const tree::Tree& tree = *scan->tree;
   const std::string path = tree.path(node);
+  if (const auto* mount = scan->overlaps_added_mount(path))
+    return refuse(DeleteError::protected_item, mount_refusal(*mount, path));
   if (const auto reason = protection(path)) {
     return refuse(DeleteError::protected_item, std::format("{} cannot be deleted", *reason));
   }
@@ -642,7 +649,7 @@ std::uint64_t Service::install(const api::ReadyScan& old, tree::Pruned pruned) {
   std::vector<api::CrossedMount> crossed;
   for (const auto& mount : old.crossed_mounts) {
     if (const auto node = query::resolve(*tree, mount.path))
-      crossed.push_back({mount.path, tree->allocated(*node)});
+      crossed.push_back({mount.path, tree->allocated(*node), mount.added});
   }
   std::shared_ptr<const api::ReadyScan> replaced;
   std::shared_ptr<const api::ReadyScan> scan;
@@ -969,14 +976,15 @@ std::optional<api::DeleteRefusal> Service::addable(
   return std::nullopt;
 }
 
-bool Service::overlaps_paused(const tree::Tree& tree, const removal::DeleteSet& set,
+bool Service::overlaps_paused(const api::ReadyScan& scan, const removal::DeleteSet& set,
                               std::string_view path, std::optional<tree::NodeRef> self) {
+  const tree::Tree& tree = *scan.tree;
   return std::ranges::any_of(set.members(), [&](const removal::SetMember& member) {
     if (member.path == path) return self && !member.matches_kind(tree.is_dir(*self));
     if (!removal::is_inside(path, member.path) && !removal::is_inside(member.path, path))
       return false;
     const auto node = query::resolve(tree, member.path);
-    return node && !member.matches_kind(tree.is_dir(*node));
+    return node && (!member.matches_kind(tree.is_dir(*node)) || scan.pauses_mark(member));
   });
 }
 
@@ -1030,6 +1038,15 @@ std::expected<api::SetView, api::DeleteRefusal> Service::delete_set(bool check) 
       else
         shown.changed =
             "A file replaced the marked folder. Check the file on Disk and mark it again.";
+    }
+    if (shown.node != tree::kNoNode) {
+      if (const auto* mount = scan->pauses_mark(member)) {
+        shown.paused_node = std::exchange(shown.node, tree::kNoNode);
+        shown.changed = mount->contains(member.path)
+                            ? "This item is on a mounted volume. Unmark it in To delete."
+                            : "This folder contains a mounted folder. Unmark it and choose items "
+                              "on this disk instead.";
+      }
     }
     std::vector<tree::NodeRef> counted;
     counted.reserve(member.kept.size());
@@ -1108,7 +1125,9 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::mark(std::uint64_t 
   const auto existing = std::ranges::find(set.members(), path, &removal::SetMember::path);
   const bool member = existing != set.members().end();
   const bool resume = member && !existing->matches_kind(tree.is_dir(node));
-  if (overlaps_paused(tree, set, path, std::nullopt))
+  if (const auto* mount = draft->scan()->overlaps_added_mount(path))
+    return refuse(DeleteError::protected_item, mount_refusal(*mount, path));
+  if (overlaps_paused(*draft->scan(), set, path, std::nullopt))
     return refuse(DeleteError::changed, "review the paused mark in To delete first");
   std::optional<os::DriveReview> reviewed;
   if (intent == MarkIntent::reviewed_owner) {
@@ -1151,7 +1170,9 @@ std::expected<api::SetEditDone, api::DeleteRefusal> Service::keep_in_set(std::ui
   if (!draft) return std::unexpected(draft.error());
   const auto& tree = *draft->scan()->tree;
   const auto path = tree.path(node);
-  if (overlaps_paused(tree, draft->set(), path, node))
+  if (const auto* mount = draft->scan()->overlaps_added_mount(path))
+    return refuse(DeleteError::protected_item, mount_refusal(*mount, path));
+  if (overlaps_paused(*draft->scan(), draft->set(), path, node))
     return refuse(DeleteError::changed, "review the paused mark in To delete first");
   const auto edit = draft->set().keep(path);
   if (!edit) return refuse(DeleteError::not_in_set, "the item is not inside a marked item");
@@ -1185,7 +1206,10 @@ std::expected<std::uint64_t, api::DeleteRefusal> Service::unkeep_in_set(std::uin
   if (!draft) return std::unexpected(draft.error());
   if (const auto scan = draft->scan()) {
     for (const auto& member : draft->set().members()) {
-      if (!std::ranges::contains(member.kept, entry, &removal::KeptPlace::entry)) continue;
+      const auto kept = std::ranges::find(member.kept, entry, &removal::KeptPlace::entry);
+      if (kept == member.kept.end()) continue;
+      if (scan->pauses_mark(member) || scan->overlaps_added_mount(kept->path))
+        return refuse(DeleteError::changed, "unmark the folder in To delete first");
       const auto node = query::resolve(*scan->tree, member.path);
       if (node && !member.matches_kind(scan->tree->is_dir(*node)))
         return refuse(DeleteError::changed, "unmark the old folder in To delete first");
@@ -1231,7 +1255,7 @@ std::expected<std::shared_ptr<SetDeleteJob>, api::DeleteRefusal> Service::prepar
     // Only the path of a node, in the spelling of the tree, names it.
     const auto node = query::resolve(tree, member.path);
     if (!node || tree.path(*node) != member.path) continue;
-    if (!member.matches_kind(tree.is_dir(*node)))
+    if (!member.matches_kind(tree.is_dir(*node)) || scan->pauses_mark(member))
       return refuse(DeleteError::changed, "review or unmark the paused items in To delete first");
     if (!member.drive_review && protection(member.path)) continue;
     SetJobMember job{.node = *node, .item = tree_item(root_path_, tree, *node)};

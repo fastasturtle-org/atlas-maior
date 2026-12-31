@@ -87,7 +87,9 @@ ScanFunction disk_scanner(std::optional<std::size_t> threads, std::vector<std::s
     }
     std::vector<api::CrossedMount> crossed;
     for (const auto id : result->crossed_mounts) {
-      crossed.push_back({result->dir_path(id).generic_string(), result->dirs[id].total.allocated});
+      const auto path = result->dir_path(id);
+      const bool added = std::ranges::contains(progress.added_mounts, path, &CrossPoint::path);
+      crossed.push_back({path.generic_string(), result->dirs[id].total.allocated, added});
     }
     std::ranges::sort(crossed, {}, &api::CrossedMount::path);
     const std::uint64_t errors = result->errors.size();
