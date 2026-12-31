@@ -26,7 +26,8 @@ import { emptyModel } from "../src/views/mapview.ts";
 import { mountLocator } from "../src/views/locator.ts";
 import { deleteLine } from "../src/views/placemodel.ts";
 import { titleBlockModel } from "../src/views/titleblock.ts";
-import { deleteOutcome, reviewModel } from "../src/views/setmodel.ts";
+import { mountSetList } from "../src/views/setlist.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
 import { tooltipModel } from "../src/views/tooltip.ts";
 import { sampleLayout } from "./helpers.ts";
 
@@ -222,7 +223,7 @@ describe("the views show the display form", () => {
     expect(safeText(belowRoot(path, "/Users/x"))).toBe(`${SAFE}/node_modules`);
   });
 
-  it("the set review: heading, rows, kept items and the result lines", () => {
+  it("the review shows safe group names, rows, excluded items and results but preserves the exact paths", () => {
     const member = (over: Partial<SetMember>): SetMember => ({ entry: 1, path: `/r/${HOSTILE}`, id: 2, isDir: true, allocated: 1, files: 1, keptAllocated: 0, changed: null, kept: [{ entry: 2, path: `/r/${HOSTILE}/k${HOSTILE}`, id: 3, allocated: 1, files: 1, changed: null, unsure: null }], ...over });
     const set = { scanId: 1, revision: 1, places: 1, present: 1, allocated: 1, files: 1, kept: 1, members: [member({})], warnings: [`left out ${HOSTILE}`] } as SetView;
     const progress = {
@@ -238,14 +239,25 @@ describe("the views show the display form", () => {
       rescan: false,
       elapsedMs: 0,
     } as unknown as SetDeleteProgress;
-    const s = state({ status: { rootPath: `/r` } as never, deleteSet: set, setDeletion: { phase: "done", progress, message: null } as never });
-    const m = reviewModel(s);
-    expect(m.rows[0]!.name).toBe(`${SAFE}/`);
-    expect(m.rows[0]!.kept[0]!.path).toBe(`k${SAFE}`);
+    const s = state({ phase: "ready", sheet: "set", status: { rootPath: "/r", scanId: 1, deleteEnabled: true } as never, deleteSet: set, setDeletion: { phase: "done", progress, message: null } });
+    const m = setListModel(s, "place");
+    const row = m.groups[0]!.rows[0]!;
+    expect(row.name).toBe(`${SAFE}/`);
+    expect(row.kept[0]!.name).toBe(`k${SAFE}`);
+    expect(row.path).toBe(set.members[0]!.path);
+    expect(row.kept[0]!.path).toBe(set.members[0]!.kept[0]!.path);
     expect(m.warnings).toEqual([`left out ${SAFE}`]);
-    expect(deleteOutcome(s.setDeletion, "/r")!.causes[0]).toMatchObject({ words: `cannot remove ${SAFE}`, system: `cannot remove ${SAFE}` });
-    const head = reviewModel(state({ status: { rootPath: `/${HOSTILE}` } as never, deleteSet: set }));
-    expect(head.heading).toBe(`To delete in /${SAFE}`);
+    expect(m.outcome!.causes[0]).toMatchObject({ words: `cannot remove ${SAFE}`, system: `cannot remove ${SAFE}` });
+    const root = document.createElement("section");
+    mountSetList(root, createStore(s), {} as Controller);
+    expect(root.textContent).toContain(SAFE);
+    expect(root.textContent).not.toMatch(HIDDEN);
+    for (const button of root.querySelectorAll("button")) {
+      expect(button.title).not.toMatch(HIDDEN);
+      expect(button.getAttribute("aria-label") ?? "").not.toMatch(HIDDEN);
+    }
+    const nested = { ...s, deleteSet: { ...set, members: [member({ path: `/r/${HOSTILE}/file`, kept: [] })] } };
+    expect(setListModel(nested, "place").groups[0]!.head).toBe(`${SAFE}/`);
   });
 
   it("the delete messages of one item, and the plate on the map", () => {

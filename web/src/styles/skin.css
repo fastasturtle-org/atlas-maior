@@ -704,8 +704,7 @@ kbd {
   font-size: var(--fs-13);
 }
 
-.set-list-phase.is-error,
-.set-list-result .is-error {
+.set-list-phase.is-error {
   color: var(--c-text);
 }
 

@@ -184,6 +184,17 @@ export default async function exclusions(ctx) {
         check(await tabTo(page, unmark), "Tab cannot reach the member's Unmark");
         check(await page.js("getComputedStyle(document.activeElement).opacity === '1'"), "focused Unmark is invisible");
         check(await tabTo(page, name), "Tab cannot reach the excluded name");
+        if (w === 1280) {
+          await page.js("window.focusedExclusion = document.activeElement");
+          const map = await page.rect(".map-surface");
+          const x = map.x + map.w / 2, y = map.y + map.h / 2;
+          await page.move(x, y);
+          await page.mouse("mouseWheel", x, y, { deltaX: 0, deltaY: -300, modifiers: CTRL });
+          check(await wait("document.getElementById('reset-zoom').textContent.includes('200%')"), "the map did not zoom");
+          await at(name, page.move);
+          check(await wait("document.activeElement === window.focusedExclusion && document.activeElement.matches(':hover')"),
+            "zoom replaced the focused exclusion or lost its pointer target");
+        }
         await page.js("window.copiedPath = null");
         await page.key("c");
         check(await wait(`window.copiedPath === ${JSON.stringify(file)}`), "focused name copied a different item");

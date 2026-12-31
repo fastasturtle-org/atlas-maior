@@ -96,13 +96,16 @@ export function holderSlot(layout: TreemapLayout, rel: readonly string[]): numbe
  * frame. A place too small to draw takes the block that holds it (see
  * holderSlot); `rel` is its path below the layout root.
  */
-export function mapReference(layout: TreemapLayout | null, id: number, surface: { width: number; height: number }, rel: readonly string[] = []): string {
+export function mapReference(
+  layout: TreemapLayout | null, id: number, surface: { width: number; height: number },
+  rel: readonly string[] = [], grid?: SheetGrid,
+): string {
   if (!layout || surface.width <= 0 || surface.height <= 0) return NO_REFERENCE;
   let slot = layout.slotOf.get(id);
   if (slot === undefined || slot <= 0) slot = holderSlot(layout, rel);
   const e = slot > 0 ? extentOf(layout, slot, surface) : { x0: 0, x1: surface.width, y0: 0, y1: surface.height };
   if (!e) return NO_REFERENCE;
-  return gridCell(sheetGrid(surface.width, surface.height), (e.x0 + e.x1) / 2, (e.y0 + e.y1) / 2) ?? NO_REFERENCE;
+  return gridCell(grid ?? sheetGrid(surface.width, surface.height), (e.x0 + e.x1) / 2, (e.y0 + e.y1) / 2) ?? NO_REFERENCE;
 }
 
 /** The extent of a slot on the surface, in surface pixels, or null. */

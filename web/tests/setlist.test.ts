@@ -8,8 +8,8 @@ import { setIds } from "../src/model/setmarks.ts";
 import { placeState } from "../src/model/setstate.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
-import { mountSetList, setListModel } from "../src/views/setlist.ts";
-import { reviewModel } from "../src/views/setmodel.ts";
+import { mountSetList } from "../src/views/setlist.ts";
+import { setListModel } from "../src/views/setlistmodel.ts";
 import { holderSlot, NO_REFERENCE } from "../src/views/sheetframe.ts";
 import { sampleLayout } from "./helpers.ts";
 
@@ -37,8 +37,8 @@ const view = (members: SetMember[]): SetView => {
     places: members.length,
     present: present.length,
     allocated: present.reduce((s, m) => s + m.allocated, 0),
-    files: 9,
-    kept: 0,
+    files: present.reduce((sum, m) => sum + m.files, 0),
+    kept: members.reduce((sum, m) => sum + m.kept.length, 0),
     members,
     warnings: [],
   };
@@ -198,7 +198,7 @@ describe("the set list on sheet II", () => {
     expect(row.textContent).toContain("Paused");
     expect(row.textContent).not.toContain("gone");
     expect(t.root.querySelector(".set-list-row .set-list-warning")!.textContent).toBe(reason);
-    expect(reviewModel(t.store.get()).rows[0]).toMatchObject({ gone: false, warnings: [reason] });
+    expect(setListModel(t.store.get(), "place").groups[0]!.rows[0]).toMatchObject({ gone: false, warnings: [reason] });
     row.querySelector<HTMLButtonElement>(".set-list-open")!.click();
     expect(t.controller.goToPlace).toHaveBeenCalledWith(42, path);
     expect(t.controller.set.toggle).not.toHaveBeenCalled();
@@ -213,7 +213,7 @@ describe("the set list on sheet II", () => {
     });
     const t = rig({ deleteSet: view([item, member(2, "other", 40)]) });
     expect(t.root.querySelector<HTMLButtonElement>(".set-list-delete")!.disabled).toBe(true);
-    expect(reviewModel(t.store.get()).canDelete).toBe(false);
+    expect(setListModel(t.store.get(), "place").canDelete).toBe(false);
     expect(t.root.querySelector(".set-list-kept")!.textContent).toContain("keep");
     expect(t.root.querySelector<HTMLButtonElement>(".set-list-kept .set-list-remove")!.disabled).toBe(true);
     expect(t.root.textContent).not.toContain("the rest of this folder will be deleted");
@@ -278,6 +278,134 @@ describe("the set list on sheet II", () => {
     t.store.update({ pendingMarks: 0 });
     expect(button.disabled).toBe(false);
     expect(t.root.querySelector(".set-list-main")).toBe(first);
+  });
+
+  it("moves selection and grid references without replacing the focused row or its hover target", () => {
+    const members = [member(1, "dir", 100, { id: 1 }), member(2, "top", 50, { id: 2 })];
+    const { root, store, controller } = rig({
+      deleteSet: view(members), layout: sampleLayout(), viewport: { width: 400, height: 200, pixelRatio: 1 },
+    });
+    const [first, second] = [...root.querySelectorAll<HTMLElement>(".set-list-main")];
+    const jump = first!.querySelector<HTMLButtonElement>(".set-list-open")!;
+    const cells = [...root.querySelectorAll(".set-list-cell")];
+    jump.focus();
+    first!.dispatchEvent(new MouseEvent("mouseenter"));
+    store.update({ selection: 1 });
+    expect(root.querySelector(".is-selected")).toBe(first);
+    store.update({ selection: 2, camera: { zoom: 2, x: 0, y: 0 } });
+    expect(root.querySelector(".is-selected")).toBe(second);
+    expect(cells[1]!.textContent).toBe(NO_REFERENCE);
+    store.update({ selection: null, camera: { zoom: 1, x: 0, y: 0 } });
+    expect(root.querySelector(".is-selected")).toBeNull();
+    expect(cells.map((cell) => cell.textContent)).toEqual(setListModel(store.get(), "size").groups[0]!.rows.map((r) => r.ref));
+    expect(cells[1]!.textContent).not.toBe(NO_REFERENCE);
+    expect(document.activeElement).toBe(jump);
+    expect(root.querySelector(".set-list-main")).toBe(first);
+    expect(controller.hoverList).toHaveBeenCalledExactlyOnceWith(1, true);
+    expect(controller.clearHover).not.toHaveBeenCalled();
+    first!.dispatchEvent(new MouseEvent("mouseleave"));
+    expect(controller.clearHover).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a row while the host changes available actions, including a pending confirmation", () => {
+    const { root, store, controller } = rig();
+    const edit = root.querySelector<HTMLButtonElement>(".set-list-main .set-list-remove")!;
+    const jump = root.querySelector<HTMLButtonElement>(".set-list-open")!;
+    jump.focus();
+    const review = { ...status(false), reviewEnabled: true };
+    store.update({ status: review });
+    expect(document.activeElement).toBe(jump);
+    expect(root.querySelector(".set-list-undo")).not.toBeNull();
+    store.update({ status: { ...review, deleteState: "confirming" } });
+    expect(edit.disabled).toBe(true);
+    edit.click();
+    expect(controller.set.removeEntries).not.toHaveBeenCalled();
+    store.update({ status: status() });
+    expect(edit.disabled).toBe(false);
+    expect(document.activeElement).toBe(jump);
+    edit.click();
+    expect(controller.set.removeEntries).toHaveBeenCalledExactlyOnceWith([1], 5);
+  });
+
+  it("refreshes an offscreen reference when the row returns, even after a layout change", () => {
+    let notify!: (changes: { target: Element; isIntersecting: boolean }[]) => void;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: typeof notify) { notify = callback; }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    try {
+      const { root, store } = rig({
+        deleteSet: view([member(2, "top", 50, { id: 2 })]),
+        layout: sampleLayout(), viewport: { width: 400, height: 200, pixelRatio: 1 },
+      });
+      const target = root.querySelector(".set-list-row")!;
+      const cell = target.querySelector(".set-list-cell")!;
+      const before = cell.textContent;
+      expect(before).not.toBe(NO_REFERENCE);
+      notify([{ target, isIntersecting: false }]);
+      store.update({ camera: { zoom: 2, x: 0, y: 0 }, layout: sampleLayout() });
+      expect(cell.textContent).toBe(before);
+      notify([{ target, isIntersecting: true }]);
+      expect(cell.textContent).toBe(NO_REFERENCE);
+      store.update({ camera: { zoom: 1, x: 0, y: 0 } });
+      expect(cell.textContent).toBe(before);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reuses unchanged entries with the current revision but retires a group when its members change", () => {
+    const pair = [member(1, "dir/a", 100), member(2, "dir/b", 50)];
+    const { root, store, controller } = rig({ deleteSet: view(pair) });
+    const group = () => root.querySelector<HTMLButtonElement>(".set-list-group .set-list-remove")!;
+    const oldGroup = group();
+    const [edit, old] = [...root.querySelectorAll<HTMLButtonElement>(".set-list-main .set-list-remove")];
+    edit!.focus();
+    store.update({ deleteSet: structuredClone(store.get().deleteSet!) });
+    expect(group()).toBe(oldGroup);
+    store.update({ deleteSet: { ...view([pair[0]!, member(3, "dir/c", 50)]), revision: 6 } });
+    expect(document.activeElement).toBe(edit);
+    old!.click();
+    oldGroup.click();
+    expect(controller.set.removeEntries).not.toHaveBeenCalled();
+    edit!.click();
+    group().click();
+    expect(controller.set.removeEntries.mock.calls).toEqual([[[1], 6], [[1, 3], 6]]);
+  });
+
+  it("drops the hover of a removed row exactly once and ignores its old controls", () => {
+    const { root, store, controller } = rig();
+    const row = root.querySelector<HTMLElement>(".set-list-main")!;
+    row.dispatchEvent(new MouseEvent("mouseenter"));
+    store.update({ hover: { source: "list", row: true, id: 101, slot: -1, pointer: null } });
+    store.update({ deleteSet: view(MEMBERS.slice(1)) });
+    expect(controller.clearHover).toHaveBeenCalledOnce();
+    row.dispatchEvent(new MouseEvent("mouseleave"));
+    row.dispatchEvent(new MouseEvent("mouseenter"));
+    row.click();
+    expect(controller.clearHover).toHaveBeenCalledOnce();
+    expect(controller.hoverList).toHaveBeenCalledOnce();
+    expect(controller.goToPlace).not.toHaveBeenCalled();
+  });
+
+  it("retires old controls on a new scan even with identical paths and entry numbers", () => {
+    const { root, store, controller } = rig();
+    const old = root.querySelector<HTMLElement>(".set-list-main")!;
+    const group = root.querySelector<HTMLButtonElement>(".set-list-group .set-list-remove")!;
+    old.dispatchEvent(new MouseEvent("mouseenter"));
+    store.update({
+      deleteSet: { ...view(MEMBERS), scanId: 2 }, status: { ...status(), scanId: 2 },
+      hover: { source: "list", row: true, id: 102, slot: -1, pointer: null },
+    });
+    old.click();
+    group.click();
+    expect(controller.goToPlace).not.toHaveBeenCalled();
+    expect(controller.set.removeEntries).not.toHaveBeenCalled();
+    expect(controller.clearHover).not.toHaveBeenCalled();
+    root.querySelector<HTMLElement>(".set-list-main")!.click();
+    expect(controller.goToPlace).toHaveBeenCalledExactlyOnceWith(101, MEMBERS[0]!.path);
   });
 
   it("shows marks, exclusions and Undo when the host only allows review", () => {

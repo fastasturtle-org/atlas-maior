@@ -85,7 +85,7 @@ describe("the words of the set and of the delete", () => {
     );
     const texts = [
       ...single.flatMap((l) => [`${l.before}${l.name ?? ""}${l.after}`, ...l.details.filter((d) => d !== "x: denied")]),
-      ...set.flatMap((p) => [p.text, ...p.lines.map((l) => l.text)]),
+      ...set.map((p) => p.text),
     ];
     expect(texts.filter((t) => /remov/i.test(t))).toEqual([]);
     expect(texts.some((t) => /^Deleting item \d of 4: /.test(t))).toBe(true);
