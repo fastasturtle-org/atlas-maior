@@ -263,6 +263,57 @@ TEST_CASE("the server on the host stops when the local command is killed") {
   CHECK(port_closed_soon(session.remote_port));
 }
 
+TEST_CASE("the SSH command stops a child that ignored EOF and SIGTERM", "[posix]") {
+  // Closing stdout early must not make the command assume that the child has exited.
+  std::string script = R"(trap '' TERM
+echo $$ > "$HOME/child"
+l=${forward#127.0.0.1:}
+l=${l%%:*}
+echo "http://127.0.0.1:$l/#token=0123456789abcdef0123456789abcdef"
+while read -r line; do :; done
+echo stopped > "$HOME/eof"
+)";
+  SECTION("the child keeps the output open") {}
+  SECTION("the child closes its output first") { script += "exec >/dev/null 2>&1\n"; }
+  const FakeHost host(script + "exec /bin/sleep 15\n");
+  const test::TempDir tree;
+  Session session(host, tree.path());
+  const auto pid = std::stoi(test::read_text(host.home.path() / "child"));
+  const auto start = std::chrono::steady_clock::now();
+  REQUIRE(os::terminate(session.child.pid));
+  const auto ended = os::wait_child(session.child.pid);
+  REQUIRE(ended);
+  CHECK(ended->code == 0);
+  CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(10));
+  CHECK(fs::exists(host.home.path() / "eof"));
+  CHECK_FALSE(os::process_alive(pid));
+}
+
+TEST_CASE("the SSH command drains the exit message without waiting for an inherited pipe",
+          "[posix]") {
+  // A local stand-in for a proxy holds the writer. It ends on the test's release, or at 8 s.
+  const FakeHost host(R"((
+  i=0
+  while [ ! -e "$HOME/release" ] && [ "$i" -lt 80 ]; do
+    /bin/sleep 0.1
+    i=$((i + 1))
+  done
+  echo done > "$HOME/done"
+) &
+echo "http://127.0.0.1:45678/#token=0123456789abcdef0123456789abcdef"
+echo "last message" >&2
+exit 37)");
+  const auto start = std::chrono::steady_clock::now();
+  const auto result = test::run_command(
+      std::format("{} ssh fakehost --port 45678 --no-open", test::quoted(MAIOR_BINARY)));
+  const auto took = std::chrono::steady_clock::now() - start;
+  test::write_text(host.home.path() / "release", "");
+  CHECK(test::wait_until([&] { return fs::exists(host.home.path() / "done"); }));
+  CHECK(took < std::chrono::seconds(5));
+  CHECK(result.exit_code == 37);
+  CHECK_THAT(result.err, ContainsSubstring("last message"));
+}
+
 TEST_CASE("ssh explains manual recovery when no compatible helper is available") {
   const FakeHost host;
   const auto missing =

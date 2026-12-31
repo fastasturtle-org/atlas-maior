@@ -78,6 +78,7 @@ target_link_libraries(maior_rules PUBLIC maior_tree PRIVATE maior_scan maior_tom
 
 add_library(maior_ssh STATIC
   ssh/checks.cpp
+  ssh/child.cpp
   ssh/host_list.cpp
   ssh/install.cpp
   ssh/remote_command.cpp

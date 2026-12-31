@@ -397,6 +397,14 @@ bool process_alive(int pid) {
   return ::WaitForSingleObject(handle_of(process), 0) == WAIT_TIMEOUT;
 }
 
+bool child_exited(int pid, std::chrono::milliseconds timeout) {
+  // spawn keeps the original process handle until wait_child, even after the process ends.
+  const Fd process = win::own(::OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid)));
+  if (process.get() == 0 || process.get() == -1) return ::GetLastError() == ERROR_INVALID_PARAMETER;
+  return ::WaitForSingleObject(handle_of(process), static_cast<DWORD>(timeout.count())) ==
+         WAIT_OBJECT_0;
+}
+
 namespace {
 
 // Windows has no SIGTERM. A process that watches for a stop (StopWatch) has an event of this name;

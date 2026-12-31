@@ -250,11 +250,12 @@ Keep [rule files](rules.md#files) private and avoid group write access.
   --public-url <local origin> -- <path>`.
 - The remote port is random in 20000–32767; when it is in use, the command
   tries another one (5 tries).
-- `ssh` gets a pipe as its standard input; only the answers of the dialog
-  (below) are written to it. When the local command ends in any way (Ctrl-C,
-  SIGTERM, SIGKILL, a closed terminal), the pipe closes, the server on the
-  host sees the end of its input and stops. A dropped connection ends it the
-  same way.
+- `ssh` reads confirmation answers from a pipe. On Ctrl+C or SIGTERM the
+  local command closes the pipe so the server on the host can stop. It
+  waits up to five seconds for its SSH child to exit, requests termination
+  and forces the child to stop after two more seconds if necessary. When
+  SSH exits on its own, the command drains its last messages for up to two
+  seconds even if another process still holds the output open.
 
 ### The confirmation channel
 

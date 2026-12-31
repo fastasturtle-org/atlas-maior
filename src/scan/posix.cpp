@@ -8,6 +8,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -248,6 +249,21 @@ std::expected<CommandOutput, std::error_code> run_command(std::span<const std::s
 bool process_alive(int pid) {
   if (pid <= 0) return false;
   return ::kill(pid, 0) == 0 || errno == EPERM;
+}
+
+bool child_exited(int pid, std::chrono::milliseconds timeout) {
+  // WNOWAIT leaves the status (and the pid) for the owner's single wait_child call.
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (true) {
+    siginfo_t info{};
+    const auto result = retry_eintr([&] {
+      return ::waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT);
+    });
+    if (!result) return result.error() == std::errc::no_child_process;
+    if (info.si_pid == pid) return true;
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
 }
 
 std::expected<void, std::error_code> terminate(int pid) {

@@ -262,6 +262,8 @@ struct SshProcess {
 [[nodiscard]] bool ssh_stream_handles();
 
 [[nodiscard]] std::expected<ExitStatus, std::error_code> wait_child(int pid);
+// Wait only for our own still-uncollected child. Its pid stays reserved until wait_child.
+[[nodiscard]] bool child_exited(int pid, std::chrono::milliseconds timeout);
 
 [[nodiscard]] std::expected<std::string, std::error_code> read_all(const Fd& fd);
 // The whole text, in as many writes as it takes.

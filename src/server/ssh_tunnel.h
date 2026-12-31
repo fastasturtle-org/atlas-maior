@@ -19,6 +19,7 @@
 #include "api/message.h"
 #include "http/unix_client.h"
 #include "removal/confirmation.h"
+#include "ssh/child.h"
 
 namespace maior::server {
 
@@ -42,9 +43,9 @@ enum class TunnelProblem {
 
 struct TunnelTimes {
   std::chrono::milliseconds url{30'000};  // from the start of ssh to the URL line, and to ready
-  std::chrono::milliseconds stop{5'000};  // after the input of ssh is closed, then SIGTERM
+  std::chrono::milliseconds stop{ssh::kStopWait};  // after the input of ssh is closed, then SIGTERM
   // After SIGTERM, then SIGKILL; also how long the output may stay open after ssh has ended.
-  std::chrono::milliseconds kill{2'000};
+  std::chrono::milliseconds kill{ssh::kKillWait};
   std::chrono::milliseconds check_pause{100};
   std::chrono::milliseconds request{30'000};
   // The waits before each try after a drop.
