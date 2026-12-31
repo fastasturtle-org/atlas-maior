@@ -73,6 +73,8 @@ export function foundCommands(
   state: AppState | null = null,
 ): { rows: Command[]; lines: HTMLElement[]; fit: (list: HTMLElement) => void } {
   const section = searchSection(view);
+  // During the debounce the last answer remains on screen only to keep the list steady.
+  const pending = view.phase !== "done";
   const entries = section.rows.map((row) => ({ name: safeText(row.item.name), folder: safeText(shownFolder(row.path, root)) }));
   const labels = pathLabels(entries, charsFit(pathChars(listWidth)));
   const rows = section.rows.map(
@@ -83,10 +85,11 @@ export function foundCommands(
       icon: "file",
       shortcut: null,
       section: "On this disk",
+      disabled: pending,
       run: () => void controller.goToFound(row.item, view.scanId),
       cells: () => {
         const name = safeText(row.item.name) + (row.item.kind === Kind.Dir ? "/" : "");
-        const sign = state && setShown(state) ? placeSign(state, itemPath(row.item), { controller, id: row.item.id, name, scanId: view.scanId }) : null;
+        const sign = !pending && state && setShown(state) ? placeSign(state, itemPath(row.item), { controller, id: row.item.id, name, scanId: view.scanId }) : null;
         return foundCells(row, labels[i]!, sign);
       },
     }),

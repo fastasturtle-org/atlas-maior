@@ -214,6 +214,50 @@ describe("search in the command box", () => {
     expect(t.store.get().commandsOpen).toBe(false);
   });
 
+  it("waits for the edited search before acting on Enter, including a slow response", async () => {
+    const t = setup();
+    t.type("Clip 014");
+    vi.advanceTimersByTime(120);
+    t.answers[0]!.resolve({ scanId: 1, total: 1, truncated: false, items: [found(14, "Clip 014.mov")] });
+    await flush();
+    t.type("Clip 015");
+    const placeholder = t.root.querySelector<HTMLElement>(".commands-found")!;
+    expect(placeholder.getAttribute("aria-disabled")).toBe("true");
+    placeholder.click();
+    expect(t.store.get().commandsOpen).toBe(true);
+    t.key("Enter");
+    vi.advanceTimersByTime(350);
+    expect(t.controller.goToFound).not.toHaveBeenCalled();
+    const next = found(15, "Clip 015.mov");
+    t.answers[1]!.resolve({ scanId: 1, total: 1, truncated: false, items: [next] });
+    await flush();
+    expect(t.controller.goToFound).toHaveBeenCalledExactlyOnceWith(next, 1);
+    expect(t.store.get().commandsOpen).toBe(false);
+  });
+
+  it("drops a pending Enter when the query changes, on close, or when there are no results", async () => {
+    const t = setup();
+    t.type("Clip 01");
+    t.key("Enter");
+    t.type("Clip 013");
+    vi.advanceTimersByTime(120);
+    t.answers[0]!.resolve({ scanId: 1, total: 1, truncated: false, items: [found(13, "Clip 013.mov")] });
+    await flush();
+    t.type("Clip 014");
+    t.key("Enter");
+    vi.advanceTimersByTime(120);
+    t.answers[1]!.resolve({ scanId: 1, total: 0, truncated: false, items: [] });
+    await flush();
+    expect(t.texts(".commands-note")).toEqual(["Nothing found"]);
+    t.type("Clip 015");
+    t.key("Enter");
+    vi.advanceTimersByTime(120);
+    t.store.update({ commandsOpen: false });
+    t.answers[2]!.resolve({ scanId: 1, total: 1, truncated: false, items: [found(15, "Clip 015.mov")] });
+    await flush();
+    expect(t.controller.goToFound).not.toHaveBeenCalled();
+  });
+
   it("keeps the active row when the answer comes", async () => {
     const t = setup();
     t.type("the");

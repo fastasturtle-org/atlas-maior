@@ -310,9 +310,17 @@ export function mountCommands(
   let shown: Command[] = [];
   let active = 0;
   let opener: Element | null = null;
+  let openFirstResult = false;
   const search = new SearchSession(
     (query, signal) => controller.searchNames(query, signal),
-    () => renderList(true),
+    (view) => {
+      renderList(true);
+      if (!openFirstResult || view.phase === "waiting" || view.phase === "slow") return;
+      openFirstResult = false;
+      // Enter while typing can only open a fresh disk result, never a command
+      // that happened to appear while the server was answering.
+      if (view.phase === "done" && store.get().commandsOpen) run(shown.findIndex((c) => c.section === "On this disk"));
+    },
   );
 
   const close = () => controller.setCommandsOpen(false);
@@ -325,6 +333,7 @@ export function mountCommands(
   };
   const mark = (i: number) => {
     active = Math.max(0, Math.min(shown.length - 1, i));
+    if (!shown.length) input.removeAttribute("aria-activedescendant");
     list.querySelectorAll<HTMLElement>("[role=option]").forEach((node, j) => {
       node.setAttribute("aria-selected", String(j === active));
       if (j === active) {
@@ -373,21 +382,30 @@ export function mountCommands(
   };
 
   input.addEventListener("input", () => {
+    openFirstResult = false;
     search.setQuery(input.value);
     renderList();
   });
   input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
+      openFirstResult = false;
       mark(active + (event.key === "ArrowDown" ? 1 : -1));
     } else if (event.key === "Enter") {
       event.preventDefault();
+      const { phase } = search.current;
+      if ((phase === "waiting" || phase === "slow") && (!shown[active] || shown[active].section === "On this disk")) {
+        openFirstResult = true;
+        return;
+      }
       run(active);
     } else if (event.key === "Tab") {
       event.preventDefault();
     }
   });
   list.addEventListener("click", (event) => {
+    openFirstResult = false;
     const option = (event.target as Element).closest<HTMLElement>("[data-index]");
     if (option) run(Number(option.dataset.index));
   });
@@ -408,6 +426,7 @@ export function mountCommands(
          state.status?.sshSources !== prev.status?.sshSources || state.status?.sshBundleMissing !== prev.status?.sshBundleMissing)) renderList(true);
     if (state.commandsOpen === prev.commandsOpen) return;
     root.hidden = !state.commandsOpen;
+    openFirstResult = false;
     search.reset();
     if (state.commandsOpen) {
       opener = document.activeElement;
