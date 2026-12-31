@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "util/fd.h"
+
 namespace maior::server {
 
 // The one home folder of the server: of the rule files, the settings, the state files, the `~` of
@@ -22,6 +24,9 @@ namespace maior::server {
 
 // Each missing directory gets mode 0700. The last one must be a directory, not a link.
 [[nodiscard]] std::expected<void, std::string> make_private_dirs(const std::filesystem::path& dir);
+
+// Hold the sibling lock from before reading the current contents until after replacement.
+[[nodiscard]] std::expected<Fd, std::string> lock_state_file(const std::filesystem::path& file);
 
 // The directory with make_private_dirs, then the text in a new 0600 file renamed over the path.
 [[nodiscard]] std::expected<void, std::string> write_state_file(const std::filesystem::path& file,

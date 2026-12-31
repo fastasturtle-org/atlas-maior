@@ -159,10 +159,7 @@ std::unexpected<api::DeleteRefusal> stale() {
 }
 
 std::expected<Fd, api::DeleteRefusal> lock_file(const fs::path& file) {
-  if (!make_private_dirs(file.parent_path())) return unavailable();
-  fs::path path = file;
-  path += ".lock";
-  auto lock = os::lock_private_file(path);
+  auto lock = lock_state_file(file);
   if (!lock) return unavailable();
   return std::move(*lock);
 }

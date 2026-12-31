@@ -68,6 +68,16 @@ std::expected<void, std::string> make_private_dirs(const fs::path& dir) {
   return {};
 }
 
+std::expected<Fd, std::string> lock_state_file(const fs::path& file) {
+  if (auto made = make_private_dirs(file.parent_path()); !made)
+    return std::unexpected(made.error());
+  fs::path path = file;
+  path += ".lock";
+  auto lock = os::lock_private_file(path);
+  if (!lock) return fail(path, lock.error().message());
+  return std::move(*lock);
+}
+
 std::expected<void, std::string> write_state_file(const fs::path& file, std::string_view text) {
   if (auto made = make_private_dirs(file.parent_path()); !made) return made;
   if (const auto written = os::replace_file(file, text, 0600); !written) {

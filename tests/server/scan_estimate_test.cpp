@@ -1,10 +1,14 @@
 #include "server/scan_estimate.h"
 
+#include <algorithm>
+#include <array>
+#include <barrier>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <format>
 #include <map>
 #include <string>
+#include <thread>
 
 #include "support/files.h"
 #include "support/temp_dir.h"
@@ -41,6 +45,29 @@ TEST_CASE("a saved scan comes back after a new start, in a private file and dire
   CHECK(load_saved_scans(file) ==
         std::vector{saved("/Users/x", 20, 3), saved("/Volumes/Disk", 5, 1)});
   CHECK(test::has_mode(file, kPrivateFile));
+}
+
+TEST_CASE("parallel scan estimates retain every distinct root", "[threads]") {
+  const test::TempDir t;
+  const fs::path file = t.path() / "estimates/scans.json";
+  constexpr std::size_t count = 8;
+  std::barrier start(count);
+  std::array<bool, count> success{};
+  {
+    std::array<std::jthread, count> writers;
+    for (std::size_t i = 0; i < count; ++i) {
+      writers[i] = std::jthread([&, i] {
+        start.arrive_and_wait();
+        success[i] = save_scan(file, saved(std::format("/parallel/{}", i))).has_value();
+      });
+    }
+  }
+  const auto scans = load_saved_scans(file);
+  REQUIRE(scans.size() == count);
+  for (std::size_t i = 0; i < count; ++i) {
+    CHECK(success[i]);
+    CHECK(std::ranges::contains(scans, saved(std::format("/parallel/{}", i))));
+  }
 }
 
 TEST_CASE("the file keeps the 50 newest roots") {

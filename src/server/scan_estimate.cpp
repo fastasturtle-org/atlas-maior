@@ -73,6 +73,8 @@ std::vector<SavedScan> load_saved_scans(const fs::path& file) {
 }
 
 std::expected<void, std::string> save_scan(const fs::path& file, const SavedScan& scan) {
+  const auto writer = lock_state_file(file);
+  if (!writer) return std::unexpected(writer.error());
   std::vector<SavedScan> scans = load_saved_scans(file);
   std::erase_if(scans, [&](const SavedScan& s) { return s.root == scan.root; });
   scans.insert(scans.begin(), scan);
