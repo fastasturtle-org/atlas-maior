@@ -14,6 +14,7 @@ namespace maior::os::win {
 
 class MapView final : public std::enable_shared_from_this<MapView> {
  public:
+  enum class Check { waiting, ready, failed };
   explicit MapView(HWND window, UINT_PTR id = 0, bool visible = true)
       : window_(window), id_(id), visible_(visible) {}
   ~MapView() { close(); }
@@ -29,7 +30,7 @@ class MapView final : public std::enable_shared_from_this<MapView> {
   [[nodiscard]] std::optional<HomeAction> take_action();
   void check_ready();
   void check_switch(UINT_PTR candidate);
-  [[nodiscard]] std::optional<bool> take_check(UINT_PTR candidate);
+  [[nodiscard]] std::optional<Check> take_check(UINT_PTR candidate);
   [[nodiscard]] bool loaded() const { return loaded_; }
 
   [[nodiscard]] ICoreWebView2* page() const { return view_.Get(); }
@@ -50,7 +51,7 @@ class MapView final : public std::enable_shared_from_this<MapView> {
   HomeSnapshot snapshot_;
   std::optional<HomeAction> action_;
   UINT_PTR checked_id_ = 0;
-  std::optional<bool> checked_;
+  std::optional<Check> checked_;
   std::string origin_;
   std::wstring startup_url_;
   Microsoft::WRL::ComPtr<ICoreWebView2Environment10> environment_;

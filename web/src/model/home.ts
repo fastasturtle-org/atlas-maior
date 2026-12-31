@@ -45,6 +45,14 @@ export function switchSafe(state: AppState): boolean {
   return state.homeOpen && canLeaveMap(state);
 }
 
+/** The shell checks a replacement page before showing it. Initial launch
+ * always shows the page, including its access error and Rescan action. */
+export function homeState(status: AppState["status"]): "waiting" | "ready" | "failed" {
+  if (!status) return "waiting";
+  if (status.ready || status.state === "scanning" || status.state === "ready") return "ready";
+  return "failed";
+}
+
 export function currentScan(state: AppState): { label: string; path: string; summary: string } {
   const { status } = state;
   const host = hostName(state);

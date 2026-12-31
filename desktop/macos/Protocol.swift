@@ -59,6 +59,14 @@ struct PlacesSnapshot: Encodable {
     }
 }
 
+enum MapReadiness: String {
+    case waiting, ready, failed
+
+    init(pageValue: Any?) {
+        self = MapReadiness(rawValue: pageValue as? String ?? "") ?? .waiting
+    }
+}
+
 enum SessionEvent {
     case ready(String, URL, PageOrigin)
     case reused

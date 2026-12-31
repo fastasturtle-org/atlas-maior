@@ -210,7 +210,8 @@ MapWindow::Result MapWindow::event(UINT message, WPARAM id) {
     case kMapReady:
       if (next && current_) {
         if (const auto ready = session.view->take_check(id)) {
-          if (*ready)
+          if (*ready == MapView::Check::failed) return fail(Result::helper_error);
+          if (*ready == MapView::Check::ready)
             current_->view->check_switch(id);
           else
             session.checking = false;
@@ -220,7 +221,7 @@ MapWindow::Result MapWindow::event(UINT message, WPARAM id) {
     case kMaySwitch:
       if (next && current_) {
         if (const auto safe = current_->view->take_check(id))
-          return *safe ? commit() : fail(Result::helper_error);
+          return *safe == MapView::Check::ready ? commit() : fail(Result::helper_error);
       }
       break;
   }
@@ -242,6 +243,10 @@ void MapWindow::focus() {
 }
 
 ICoreWebView2* MapWindow::page() const { return current_ ? current_->view->page() : nullptr; }
+
+ICoreWebView2* MapWindow::pending_page() const {
+  return pending_ ? pending_->view->page() : nullptr;
+}
 
 bool MapWindow::close() {
   if (window_) ::KillTimer(window_, kMapTimer);

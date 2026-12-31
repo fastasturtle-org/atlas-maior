@@ -48,9 +48,24 @@ export default async function home(ctx) {
     await p.shot(join(ctx.out, name + ".png"));
   };
   try {
+    // Let the mock fail before the candidate's first poll. A running scan
+    // is already usable, so observing it first would miss the failure.
+    for (const [scenario, state] of [["scan-error", "failed"], ["scan-stopped", "cancelled"]]) {
+      p.step = "first poll already " + state;
+      const url = await ctx.scenario(scenario);
+      if (!(await until(async () => {
+        const reply = await fetch(ctx.origin + "/api/v1/status", { headers: { "X-Maior-Token": scenario } });
+        return (await reply.json()).state === state;
+      }, { timeout: 5000 }))) throw Error("the mock did not reach " + state);
+      await p.nav(url);
+      if (!(await wait("document.getElementById('app')?.dataset.homeState === 'failed'")))
+        failures.push("terminal scan looked pending: " + state);
+      await check("!!document.querySelector('#title-block:not([hidden]) .tb-action:not([hidden])')",
+        "first window must still offer recovery");
+    }
     p.step = "open Home during the first scan";
     await p.nav(ctx.with({ theme: "light" }, await ctx.scenario("first-scan-short")));
-    if (!(await wait("document.getElementById('app')?.dataset.homeReady === 'true'"))) throw Error("helper unavailable");
+    if (!(await wait("document.getElementById('app')?.dataset.homeState === 'ready'"))) throw Error("helper unavailable");
     await click(homeTab);
     await check(open, "Home did not open during the scan");
     await check("!document.querySelector('#home-page a') && document.querySelector('#body').inert", "browser actions must stay in the served tree");

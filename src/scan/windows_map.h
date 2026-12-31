@@ -20,6 +20,7 @@ class MapWindow {
   void focus();
   bool close();
   [[nodiscard]] ICoreWebView2* page() const;
+  [[nodiscard]] ICoreWebView2* pending_page() const;
   [[nodiscard]] bool draining() const { return !retiring_.empty(); }
 
  private:

@@ -218,6 +218,14 @@ class TestHost {
             fail_next_load = false;
             message.message = kViewFailed;
           }
+          if (message.message == kViewReady && fail_next_scan) {
+            // Present the shell with a terminal first status. The real page
+            // keeps polling its fixture, so isolate the status element it updates.
+            fail_next_scan = false;
+            auto* candidate = map->pending_page();
+            REQUIRE(candidate);
+            REQUIRE(report_failed_scan(candidate));
+          }
           const auto result = map->event(message.message, message.wParam);
           if (fail_next_load && message.message == kPlaceChosen)
             REQUIRE(map->event(kOpenPlaces, message.wParam) == MapWindow::Result::handled);
@@ -248,6 +256,17 @@ class TestHost {
         });
     if (FAILED(page->ExecuteScript(code, callback.Get()))) return false;
     return wait([&] { return answer->has_value(); }) && **answer;
+  }
+
+  bool report_failed_scan(ICoreWebView2* page) {
+    return evaluate(page,
+                    LR"((() => {
+      const current = document.getElementById("app");
+      const failure = current.cloneNode(false);
+      failure.dataset.homeState = "failed";
+      current.replaceWith(failure);
+      return true;
+    })())");
   }
 
   // Input is confined to this hidden renderer. The system pointer and keyboard never move.
@@ -290,6 +309,7 @@ class TestHost {
   HWND window = nullptr;
   MapWindow* map = nullptr;
   bool fail_next_load = false;
+  bool fail_next_scan = false;
   bool close_during_switch = false;
   unsigned navigations = 0;
 
@@ -452,7 +472,7 @@ TEST_CASE("Windows Home switches roots in one hidden window and restores each re
     return map.page() &&
            host.evaluate(
                map.page(),
-               LR"(!!document.querySelector('#app[data-tree="shown"][data-home-ready="true"]'))");
+               LR"(!!document.querySelector('#app[data-tree="shown"][data-home-state="ready"]'))");
   };
   REQUIRE(host.wait(ready));
   REQUIRE(recent_folders(data).empty());
@@ -566,6 +586,23 @@ TEST_CASE("Windows Home switches roots in one hidden window and restores each re
   REQUIRE(host.wait([&] { return !map.draining(); }));
   check_closed(second);
   check_marks(first, 1, false);
+  host.fail_next_scan = true;
+  const auto before_failure = host.navigations;
+  REQUIRE(host.evaluate(original, L"window.previousSnapshot = snapshot.generation; true"));
+  choose(L"place/1");
+  REQUIRE(host.wait(
+      [&] {
+        return !host.fail_next_scan && host.navigations > before_failure && !map.pending_page() &&
+               map.page() == original &&
+               host.evaluate(original,
+                             L"snapshot.generation > previousSnapshot && "
+                             L"snapshot.error === 'open' && !snapshot.busy && "
+                             L"performance.timeOrigin === window.firstLoad");
+      },
+      5s));
+  REQUIRE(host.wait([&] { return !map.draining(); }));
+  check_closed(second);
+  check_marks(first, 1, false);
   browse(second);
   REQUIRE(host.wait([&] { return map.page() != original && ready(); }));
   REQUIRE_FALSE(::IsWindowVisible(host.window));
@@ -618,7 +655,7 @@ TEST_CASE("Windows Home cancels lookalike and scripted links in a hidden WebView
   auto* page = map->page();
   REQUIRE(host.wait([&] {
     return host.evaluate(
-        page, LR"(!!document.querySelector('#app[data-tree="shown"][data-home-ready="true"]'))");
+        page, LR"(!!document.querySelector('#app[data-tree="shown"][data-home-state="ready"]'))");
   }));
   map->home();
   REQUIRE(host.evaluate(page,
@@ -654,16 +691,16 @@ TEST_CASE("Windows Home cancels lookalike and scripted links in a hidden WebView
   host.click(page, L"#test-link");
   REQUIRE(host.evaluate(page, L"document.querySelector('#app').dataset.switchSafe === 'false'"));
   map->check_switch(7);
-  std::optional<bool> safe;
+  std::optional<MapView::Check> safe;
   REQUIRE(host.wait([&] { return (safe = map->take_check(7)).has_value(); }));
-  CHECK_FALSE(*safe);
+  CHECK(*safe == MapView::Check::failed);
   CHECK_FALSE(map->take_check(7));
   set_link(L"/.maior/places/5/browse");
   map->home();
   REQUIRE(host.evaluate(page, L"document.querySelector('#app').dataset.switchSafe === 'true'"));
   map->check_switch(8);
   REQUIRE(host.wait([&] { return (safe = map->take_check(8)).has_value(); }));
-  CHECK(*safe);
+  CHECK(*safe == MapView::Check::ready);
   CHECK_FALSE(map->take_action());
   host.click(page, L"#test-link");
   std::optional<HomeAction> command;

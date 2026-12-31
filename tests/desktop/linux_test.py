@@ -167,7 +167,7 @@ def check_switches(atlas, temp):
             callback(self, value, None)
 
         def evaluate_javascript_finish(self, result):
-            return SimpleNamespace(to_boolean=lambda: result)
+            return SimpleNamespace(to_boolean=lambda: bool(result), to_string=lambda: str(result))
 
         def snapshot(self):
             event = next(s for s in reversed(self.events) if "maior:places" in s)
@@ -180,7 +180,7 @@ def check_switches(atlas, temp):
     app.windows = set()
     app.history.read.return_value = [str(a), str(b), str(temp / "Missing")]
     app.history.update.return_value = True
-    gtk, glib = Mock(), SimpleNamespace(Error=RuntimeError, SOURCE_REMOVE=False)
+    gtk, glib = Mock(), SimpleNamespace(Error=RuntimeError, SOURCE_REMOVE=False, timeout_add=Mock(return_value=7))
     display = gtk.Window.return_value.get_display.return_value
     display.get_primary_monitor.return_value = display.get_monitor.return_value = None
     events = SimpleNamespace(STARTED=0, FINISHED=3)
@@ -217,12 +217,12 @@ def check_switches(atlas, temp):
             pending.child.poll.return_value = None
             return pending
 
-        def ready(pending):
+        def loaded(pending, state="ready"):
             pending.origin = "http://127.0.0.1:23451"
             pending.view = Page(pending.origin)
             pending.load_changed(pending.view, events.FINISHED)
             check(window.current is old, "Switched before the new map was ready")
-            pending.view.resolve(atlas.MAP_READY, True)
+            pending.view.resolve(atlas.MAP_STATE, state)
 
         stale = link("clear")
         gdk = SimpleNamespace(KEY_o=ord("o"), keyval_to_lower=lambda key: key,
@@ -243,24 +243,37 @@ def check_switches(atlas, temp):
         check(picker.call_count == 1 and not page.snapshot()["busy"], "Picker did not cancel")
         request("recent/2")
         check(page.snapshot()["error"] == "open" and not window.pending, "Lost unavailable-folder message")
-        for result in ("failed", "reused", "focus", "conflict"):
+        for result in ("failed", "scan-failed", "waiting-then-failed", "reused", "focus", "conflict"):
             pending = begin()
             old.request_action(link("clear"))
             check(not page.probes and not app.history.update.called, "Processed a second command")
             if result == "failed":
                 pending.fail()
+            elif result in ("scan-failed", "waiting-then-failed"):
+                if result == "scan-failed":
+                    loaded(pending, "failed")
+                else:
+                    loaded(pending, "waiting")
+                    check(window.pending is pending and window.busy and not pending.closed, "Dropped a loading page")
+                    glib.timeout_add.assert_called_once_with(100, pending.wait_for_map)
+                    pending.wait_for_map()
+                    pending.view.resolve(atlas.MAP_STATE, "failed")
+                check(window.pending is None and page.snapshot().get("error") == "open",
+                      "A failed first scan did not immediately restore the old map")
+                check(not pending.poll and not page.probes and not app.history.update.called,
+                      "Tried to commit a failed replacement")
             elif result == "reused":
                 window.reused(pending)
             elif result == "focus":
                 window.resume()
             else:
-                ready(pending)
+                loaded(pending)
                 page.resolve(atlas.SWITCH_SAFE, False)
             check(pending.closed and pending.child.stdin.close.called and app.reap.call_args.args[0] is pending.child,
                   "Staged process survived cancellation")
             check(window.current is old and not old.closed and not page.snapshot()["busy"], "Lost current root")
         pending = begin()
-        ready(pending)
+        loaded(pending)
         page.resolve(atlas.SWITCH_SAFE, True)
         check(window.current is pending and window.root == b and window.window is native and app.windows == {window},
               "Windows changed during handover")
