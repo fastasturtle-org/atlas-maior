@@ -939,6 +939,57 @@ TEST_CASE("the SSH map preserves the remote removal decision and its log result"
   CHECK(test::read_text(blocked) == "untouched");
 }
 
+TEST_CASE("a paused remote mark blocks a mixed list before local confirmation", "[posix]") {
+  const Host host;
+  host.install_real();
+  const test::TempDir tree;
+  const auto root = fs::canonical(tree.path());
+  test::write_text(root / "ordinary", "same");
+  test::write_text(root / "photo", "original");
+  auto fake = std::make_shared<test::FakeConfirmation>(removal::Answer::keep);
+  Local local(SshSourceOptions{.allow_delete = true, .confirmation = fake});
+  const auto id = local.open("kind=ssh&host=box&path=" + root.string());
+  REQUIRE(local.reaches(id, "ready"));
+  const auto prefix = std::format("/api/v1/trees/{}/", id);
+  const auto read = [&](std::string route, const httplib::Params& params = {}) {
+    const auto response = local.get(prefix + route, params);
+    REQUIRE(response);
+    REQUIRE(response->status == 200);
+    return test::json(*response);
+  };
+  const auto wait_ready = [&] {
+    REQUIRE(test::wait_until([&] { return *read("status").find("state")->string() == "ready"; }));
+  };
+  wait_ready();
+  for (const auto* name : {"ordinary", "photo"}) {
+    const auto node = read("resolve", {{"path", (root / name).string()}});
+    const auto response = local.post(std::format(
+        "{}set/add?scan={}&id={}&revision={}", prefix, *node.find("scan_id")->number()->count,
+        *node.find("id")->number()->count, *read("set").find("revision")->number()->count));
+    REQUIRE(response);
+    REQUIRE(response->status == 200);
+  }
+  fs::rename(root / "photo", root / "old");
+  test::write_text(root / "photo/new", "other data");
+  const auto rescan = local.post(prefix + "rescan");
+  REQUIRE(rescan);
+  REQUIRE(rescan->status == 202);
+  wait_ready();
+  const auto listed = read("set", {{"check", "1"}});
+  REQUIRE(listed.find("present")->number()->count == 1);
+  REQUIRE(listed.find("members")->array()->size() == 2);
+  CHECK(listed.find("members")->array()->back().find("paused_id"));
+  const auto refused = local.post(std::format("{}set/delete?scan={}&revision={}", prefix,
+                                              *listed.find("scan_id")->number()->count,
+                                              *listed.find("revision")->number()->count));
+  REQUIRE(refused);
+  CHECK(refused->status == 409);
+  CHECK(test::error_code(*refused) == "changed");
+  CHECK(fake->asked_sets().empty());
+  CHECK(test::read_text(root / "ordinary") == "same");
+  CHECK(test::read_text(root / "photo/new") == "other data");
+}
+
 TEST_CASE("an SSH set delete checks the review before asking here and keeps exclusions on cancel",
           "[posix]") {
   const Host host;

@@ -106,7 +106,11 @@ std::optional<api::DeleteRefusal> SetStore::refresh() {
           std::format("{} was not marked to delete: {}", to_utf8_lossy(shown), *problem));
       continue;
     }
-    (void)loaded.add(member.path, member.drive_review);
+    // Both an ownership review and a child exclusion imply that the mark was a folder.
+    auto kind = member.kind;
+    if (kind == removal::MarkKind::unknown && (member.drive_review || !member.kept.empty()))
+      kind = removal::MarkKind::folder;
+    (void)loaded.add(member.path, member.drive_review, kind);
     for (const std::string& kept : member.kept) (void)loaded.keep(kept);
   }
   saved_ = std::move(*next);
@@ -203,7 +207,8 @@ SetStore::Written SetStore::Access::write(bool restoring) {
   if (store_.file_) {
     std::vector<SavedMember> members;
     for (const removal::SetMember& member : set().members()) {
-      SavedMember entry{.path = member.path, .drive_review = member.drive_review};
+      SavedMember entry{
+          .path = member.path, .drive_review = member.drive_review, .kind = member.kind};
       for (const removal::KeptPlace& kept : member.kept) entry.kept.push_back(kept.path);
       members.push_back(std::move(entry));
     }

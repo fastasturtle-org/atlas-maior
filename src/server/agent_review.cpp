@@ -117,16 +117,17 @@ std::optional<std::string> check_disk(const tree::Tree& tree, tree::NodeRef node
 struct Proposal {
   const std::string* path;
   std::string_view result;
+  removal::MarkKind kind = removal::MarkKind::unknown;
 };
 
-std::string_view add(removal::DeleteSet& set, const std::string& path) {
+std::string_view add(removal::DeleteSet& set, const std::string& path, removal::MarkKind kind) {
   if (const auto* holder = set.holder(path)) {
     for (const auto& kept : holder->kept) {
       if (path == kept.path || removal::is_inside(path, kept.path)) return "excluded";
     }
     return "inside";
   }
-  const auto edit = set.add(path);
+  const auto edit = set.add(path, std::nullopt, kind);
   if (edit.change == removal::SetChange::full) return "full";
   return edit.change == removal::SetChange::added ? "added" : "present";
 }
@@ -231,6 +232,8 @@ std::string agent_review(Service& service, std::string_view request) {
     if (!node || tree.path(*node) != *path) {
       return problem("not_found", "No item with this exact path in the scan.", *path);
     }
+    if (Service::overlaps_paused(tree, access.set(), *path, true))
+      return problem("changed", "Review the paused mark in To delete first.", *path);
     if (removal::drive_child(*path, service.places_)) {
       // Only an explicit path qualifies for the same ownership check as a manual mark.
       if (auto refusal = service.addable(tree, *node, protected_ids)) {
@@ -245,14 +248,14 @@ std::string agent_review(Service& service, std::string_view request) {
       return *error;
     }
     order.push_back(proposals.size());
-    proposals.push_back({path, {}});
+    proposals.push_back({path, {}, removal::mark_kind(tree.is_dir(*node))});
   }
   // Parents first, so a covered path has the same result in either input order.
   std::ranges::stable_sort(order, {}, [&](std::size_t i) { return proposals[i].path->size(); });
   bool changed = false;
   for (auto index : order) {
     auto& proposal = proposals[index];
-    proposal.result = add(access.set(), *proposal.path);
+    proposal.result = add(access.set(), *proposal.path, proposal.kind);
     if (proposal.result == "full") return problem("set_full", "The review list is full.");
     changed |= proposal.result == "added";
   }

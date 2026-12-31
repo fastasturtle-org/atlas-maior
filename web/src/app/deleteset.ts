@@ -6,9 +6,9 @@ import { formatFigure, plural } from "../format/format.ts";
 import { safeText } from "../format/names.ts";
 import { currentDriveReview, driveReviewTarget, reviewableDriveFolder } from "../model/drivereview.ts";
 import { nativePath } from "../model/platform.ts";
-import { placeState, setMove } from "../model/setstate.ts";
+import { hasPausedMarks, placeState, setMove } from "../model/setstate.ts";
 import { unloggedDeletion } from "../views/deletelog.ts";
-import { markRefusal, outcomeKey, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
+import { markRefusal, outcomeKey, PAUSED_MARKS_TEXT, reviewPhase, reviewUnavailable, WAIT_TEXT } from "../views/setmodel.ts";
 import { anyDeleteRuns, deleteRuns, displayedScan, type AppState, type DriveReview, type SetDeletion } from "../state/app-state.ts";
 import type { Store } from "../state/store.ts";
 import { deletionRefused, DeleteWatch, newDeleteAttempt } from "./delete-watch.ts";
@@ -356,6 +356,7 @@ export class SetActions {
   async deleteAll(): Promise<void> {
     const { status, deleteSet, setDeletion, deletion } = this.store.get();
     if (this.stopped || !status?.deleteEnabled || !deleteSet || deleteSet.present === 0) return;
+    if (hasPausedMarks(deleteSet)) return this.host.notify(PAUSED_MARKS_TEXT);
     if (deleteRuns(setDeletion) || deleteRuns(deletion)) return;
     this.host.showSheet("set");
     this.host.dropNotice();

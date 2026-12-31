@@ -10,6 +10,7 @@ export type SetMark = (typeof SetMark)[keyof typeof SetMark];
 export function setIds(set: SetView | null): Map<number, SetMark> {
   const ids = new Map<number, SetMark>();
   for (const member of set?.members ?? []) {
+    if (member.pausedId !== undefined) continue;
     if (member.id !== null) ids.set(member.id, SetMark.In);
     for (const kept of member.kept) if (kept.id !== null) ids.set(kept.id, SetMark.Kept);
   }

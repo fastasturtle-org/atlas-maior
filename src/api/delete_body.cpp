@@ -239,6 +239,7 @@ void write_set_fields(JsonWriter& w, const SetView& view, const rules::Index* in
       w.boolean(true);
     }
     write_node_id(w, "id", member.node);
+    if (member.paused_node != tree::kNoNode) write_node_id(w, "paused_id", member.paused_node);
     w.key("kind");
     if (member.node == tree::kNoNode) {
       w.null();

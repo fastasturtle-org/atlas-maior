@@ -227,12 +227,16 @@ TEST_CASE("kept items can change the order of the blocks") {
 }
 
 TEST_CASE("a view of an older scan: the paths are looked up in this tree") {
-  Env env({"t/a/f1=100", "t/b/f=200"});
-  env.backend.set = SetView{
-      .scan_id = 3, .revision = 2, .members = {SetMember{.path = "/r/t/b", .node = NodeRef(1)}}};
+  Env env({"t/a/f1=100", "t/b/f=200", "t/c/g=300"});
+  env.backend.set = SetView{.scan_id = 3,
+                            .revision = 2,
+                            .members = {{.path = "/r/t/b", .node = NodeRef(1), .dir = true},
+                                        {.path = "/r/t/a", .paused_node = NodeRef(2)},
+                                        {.path = "/r/t/c", .node = NodeRef(3), .dir = false}}};
   const JsonValue body = json(env.map({{"set", "1"}}));
   CHECK(rect_ids(body).contains(env.at("t/b").value()));
   CHECK_FALSE(rect_ids(body).contains(env.at("t/a").value()));
+  CHECK_FALSE(rect_ids(body).contains(env.at("t/c").value()));
 }
 
 }  // namespace

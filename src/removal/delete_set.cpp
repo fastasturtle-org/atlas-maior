@@ -31,13 +31,16 @@ const SetMember* DeleteSet::holder(std::string_view path) const {
   return found == members_.end() ? nullptr : &*found;
 }
 
-SetEdit DeleteSet::add(std::string path, std::optional<os::DriveReview> drive_review) {
+SetEdit DeleteSet::add(std::string path, std::optional<os::DriveReview> drive_review,
+                       MarkKind kind) {
   for (const SetMember& member : members_) {
     if (member.path == path) return {.change = SetChange::present};
     if (is_inside(path, member.path)) return {.change = SetChange::inside};
   }
-  SetMember added{
-      .entry = next_entry_, .path = std::move(path), .drive_review = std::move(drive_review)};
+  SetMember added{.entry = next_entry_,
+                  .path = std::move(path),
+                  .drive_review = std::move(drive_review),
+                  .kind = kind};
   std::size_t absorbed = 0;
   std::erase_if(members_, [&](SetMember& member) {
     if (!is_inside(member.path, added.path)) return false;

@@ -6,6 +6,7 @@ import { initialState } from "../src/state/app-state.ts";
 import { createStore } from "../src/state/store.ts";
 import { formatFigure } from "../src/format/format.ts";
 import { keyAction } from "../src/views/keys.ts";
+import { commandList } from "../src/views/commands.ts";
 import { deleteOutcome, WAIT_TEXT } from "../src/views/setmodel.ts";
 import { SEEN_RESULT_KEY } from "../src/app/deleteset.ts";
 import { makeServer, ROOT, TOKEN } from "./helpers.ts";
@@ -54,6 +55,25 @@ function dirs(node: MockNode): MockNode[] {
 }
 
 describe("the delete set in the page", () => {
+  it("blocks a mixed list until the owner explicitly marks the replacement", async () => {
+    const t = await ready();
+    const [a, b] = dirs(t.tree().root);
+    await t.controller.set.toggle(a!.id);
+    const current = t.store.get().deleteSet!;
+    const paused = { ...current.members[0]!, entry: 99, path: b!.path, id: null, pausedId: b!.id,
+      allocated: 0, files: 0, changed: "A folder replaced the marked file." };
+    t.store.update({ deleteSet: { ...current, places: 2, members: [...current.members, paused] } });
+    const submit = vi.spyOn(t.api, "deleteTheSet");
+    const mark = vi.spyOn(t.api, "addToSet");
+    const commands = commandList(t.store.get(), t.controller, () => {}, t.store);
+    expect(commands.some((c) => c.id === "delete-set")).toBe(false);
+    await t.controller.set.deleteAll();
+    expect(submit).not.toHaveBeenCalled();
+    await t.controller.set.toggle(b!.id);
+    expect(mark).toHaveBeenCalledExactlyOnceWith(b!.id, current.revision);
+    expect(t.store.get().deleteSet?.present).toBe(2);
+  });
+
   it("releases the controls after repeated idle checks when a delete never arrives", async () => {
     const t = await ready();
     const [a] = dirs(t.tree().root);

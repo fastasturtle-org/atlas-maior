@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "api/backend.h"
+#include "removal/delete_set.h"
 #include "util/drive_review.h"
 #include "util/fd.h"
 
@@ -20,6 +21,7 @@ struct SavedMember {
   std::string path;
   std::vector<std::string> kept;
   std::optional<os::DriveReview> drive_review;
+  removal::MarkKind kind = removal::MarkKind::unknown;
 
   bool operator==(const SavedMember&) const = default;
 };

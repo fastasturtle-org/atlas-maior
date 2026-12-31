@@ -48,6 +48,10 @@ interface SetIndex {
 
 const indexes = new WeakMap<SetView, SetIndex>();
 
+export function hasPausedMarks(set: SetView | null): boolean {
+  return set?.members.some((m) => m.pausedId !== undefined) ?? false;
+}
+
 function trimSlash(path: string): string {
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
 }
@@ -69,6 +73,7 @@ function indexOf(set: SetView): SetIndex {
   if (index) return index;
   index = { deciders: new Map(), inside: new Map() };
   for (const m of set.members) {
+    if (m.pausedId !== undefined) continue;
     index.deciders.set(trimSlash(m.path), { kind: "member", entry: m.entry, path: m.path });
     for (const k of m.kept) index.deciders.set(trimSlash(k.path), { kind: "kept", entry: k.entry, path: k.path });
     if (m.id === null) continue;
