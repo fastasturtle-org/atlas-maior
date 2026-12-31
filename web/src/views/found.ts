@@ -35,7 +35,7 @@ export function widthFit(sample: Element, width: number): ((text: string) => boo
   }
 }
 
-/** The path as text with a break chance after each "/" (as the path of the tooltip): a line breaks there, not inside a name. */
+/** Let paths wrap after each "/" to keep individual names together. */
 function setPath(node: Element, label: PathLabel): void {
   node.replaceChildren(...label.text.split(/(?<=\/)/).flatMap((piece) => [piece, document.createElement("wbr")]));
   node.classList.toggle("found-path-wrap", label.wrap);

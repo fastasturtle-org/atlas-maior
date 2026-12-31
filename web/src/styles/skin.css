@@ -264,7 +264,7 @@ kbd {
   transition: opacity var(--dur-panel) linear;
 }
 
-/* The veil outside the folder in focus comes after the tooltip delay, and goes at once. */
+/* The veil outside the folder in focus appears after a delay and goes at once. */
 .map-veil {
   opacity: 0;
   transition: opacity var(--dur-fast) linear;
@@ -1033,7 +1033,7 @@ kbd {
   background: var(--c-border);
 }
 
-/* A key drawn as a small engraved cap: on the map and in the tooltip. */
+/* A key drawn as a small engraved cap. */
 .key-cap {
   font: 600 10px / 1 var(--font-ui);
   color: var(--c-text);
@@ -1090,21 +1090,6 @@ kbd {
   box-shadow:
     0 0 0 1.5px oklch(from var(--paper) l c h / 0.85),
     inset 0 0 0 1.5px oklch(from var(--paper) l c h / 0.85);
-}
-
-.tip-hint {
-  border-top: var(--hairline) solid var(--c-border);
-  color: var(--c-text-2);
-  font-size: var(--fs-11);
-}
-
-.tooltip.is-keys-only .tip-hint {
-  border-top: 0;
-}
-
-.tip-key-fig {
-  color: var(--c-text-3);
-  font-variant-numeric: tabular-nums;
 }
 
 .index {
@@ -1721,28 +1706,6 @@ button.key-row:hover .key-name {
 
 /* Floating surfaces: raised paper, a hairline and a soft shadow */
 
-.tooltip {
-  background: var(--c-surface-float);
-  border: var(--hairline) solid var(--c-border);
-  border-radius: var(--r-tip);
-  box-shadow: var(--shadow-float);
-  font-size: var(--fs-12);
-}
-
-.tip-title {
-  font-family: var(--font-serif);
-  font-size: 14px;
-}
-
-.tip-size {
-  color: var(--c-text-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.tip-rule {
-  color: var(--c-text);
-}
-
 .menu,
 .commands {
   background: var(--c-surface-float);
@@ -2143,31 +2106,6 @@ button.key-row:hover .key-name {
 
 .map.has-shape .tb-box {
   background: var(--paper);
-}
-
-/* A named place leads the tooltip in the italic of the map serif, as on its label. */
-.tooltip.has-place {
-  row-gap: 1px;
-}
-
-.tip-place {
-  order: -1;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.tip-place[hidden] {
-  display: none;
-}
-
-.tip-place-name {
-  font: italic var(--fw-regular) 14px var(--font-serif);
-}
-
-.tooltip.has-place .tip-title {
-  color: var(--c-text-2);
-  font-size: 13px;
 }
 
 /*

@@ -11,7 +11,6 @@ import { mountLocator } from "../src/views/locator.ts";
 import { chooseHoverTab, fitHoverTab, overlayTabs } from "../src/render/hovertabs.ts";
 import { labelFonts, placeLabels, folderCaption, type TabLabel } from "../src/render/labels.ts";
 import { initialState, type AppState } from "../src/state/app-state.ts";
-import { tooltipModel } from "../src/views/tooltip.ts";
 import { ENTITY_RULES, entityLayout } from "./helpers.ts";
 
 const fonts = { serif: "serif", sans: "sans" };
@@ -100,12 +99,12 @@ describe("hover tab of the nearest entity", () => {
 });
 
 describe("an item inside an entity under the pointer", () => {
-  it("has the entity on its folder in the path line, and only the name and the size in the tooltip", () => {
+  it("keeps the entity on its folder and shows the hovered file name and size separately", () => {
     const s = state({ hover: { id: 13, slot: 5, source: "map", pointer: { x: 0, y: 0 } }, hoverInfo: ao });
-    expect(Object.keys(tooltipModel(s)!)).toEqual(["title", "size"]);
-    expect(tooltipModel(s)!.title).toBe("a.o");
     const line = locatorModel(s) as LocatorModel;
     expect(line.mode).toBe("hover");
+    expect(line.name).toMatchObject({ text: "a.o", tag: null });
+    expect(line.size).toBe(formatFigure(ao.allocated));
     expect(line.segments.some((seg) => seg.tag?.text === "Bazel output base")).toBe(true);
   });
 });

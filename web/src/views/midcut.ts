@@ -2,7 +2,7 @@ import { cutHash, fitName } from "../format/names.ts";
 import { el } from "./dom.ts";
 
 /** A text element for a name: a hash-like name cut to its ends at once (cutHash), any name cut in the middle (see cutNames) when its box is too narrow. */
-/** `hint`: a cut name has its whole name in the native hint; off where the page shows its own tooltip. */
+/** Use a native hint for a shortened name unless the full name is shown elsewhere. */
 export function cutSpan(tag: "span" | "b", cls: string, text: string, hint = true): HTMLElement {
   const short = cutHash(text);
   return el(tag, { class: cls, text: short, attrs: { "data-cut": text }, ...(short !== text && hint ? { title: text } : {}) });

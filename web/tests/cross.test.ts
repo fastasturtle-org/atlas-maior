@@ -82,7 +82,7 @@ describe("a folder that the scan did not enter", () => {
     expect(row.querySelector(".size")).toBeNull();
     expect(row.querySelector(".note")!.textContent).toBe("another file system · not scanned");
     expect(row.querySelector("b")!.textContent).toBe("<b>x</b>/");
-    // No native hint: the tooltip of the page says it; a screen reader reads the label.
+    // The row and its accessible label both include the note.
     expect(row.title).toBe("");
     expect(row.getAttribute("aria-label")).toBe("<b>x</b>/, another file system · not scanned");
   });

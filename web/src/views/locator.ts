@@ -19,8 +19,9 @@ import { formatFigure } from "../format/format.ts";
 import { nodeName } from "../format/names.ts";
 import type { NodeSizes } from "./nodesizes.ts";
 import { signClass } from "./setsign.ts";
-import { TIP_GRACE_MS } from "./tipstate.ts";
 
+/** Keep the path steady while the pointer crosses the edge between blocks. */
+const HOVER_GRACE_MS = 80;
 const PICK_DIR = "Click to select, double click to open";
 const PICK_FILE = "Click to select";
 /** The separator padding on each side and the letter spacing of the tight fit, in em (as in layout.css). */
@@ -440,7 +441,7 @@ export function mountLocator(nav: HTMLElement, store: Store<AppState>, controlle
     if (key === shownKey && line.isConnected) return;
     // Over a gap or the frame the pointer leaves the map for a moment: its item stays a little.
     if (!keep && !afterGrace && shown?.mode === "hover" && model?.mode !== "hover" && state.hover === null && !state.menu && state.current === drawnFor) {
-      leaving = setTimeout(() => render(store.get(), true), TIP_GRACE_MS);
+      leaving = setTimeout(() => render(store.get(), true), HOVER_GRACE_MS);
       return;
     }
     shownSubject = subject;

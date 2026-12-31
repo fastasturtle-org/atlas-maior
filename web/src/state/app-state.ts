@@ -62,9 +62,9 @@ export interface Hover {
   /** Slot in the current layout, -1 when the node has no block on the map. */
   slot: number;
   source: "map" | "list";
-  /** Pointer position in page pixels, for the tooltip of map hovers. */
+  /** Pointer position in page pixels for the map overlay. */
   pointer: Pointer | null;
-  /** A row of the folder list (not the path line or the To delete list): it has the tooltip of the row. */
+  /** A folder list row supplies the subject of the path line while hovered. */
   row?: boolean;
 }
 

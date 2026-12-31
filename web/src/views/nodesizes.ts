@@ -2,7 +2,7 @@ import type { NodeInfo } from "../api/types.ts";
 import type { AppState } from "../state/app-state.ts";
 
 /**
- * Sizes of the folders on a trail for the plate, the chain and the tooltip:
+ * Sizes of the folders on a trail for the plate, the chain and the path line:
  * from the map when it has them, else asked once per scan; `onChange` hears
  * each answer.
  */

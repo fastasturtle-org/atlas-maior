@@ -4,7 +4,7 @@ import type { AppState } from "../state/app-state.ts";
 /**
  * What M, Mod+Backspace and Up act on: the selection when there is one (a
  * pointer never takes the key from it); else the item under the pointer
- * (the block the tooltip names, or a row of the index or the path line); else
+ * (a map block, an index row or a level of the path line); else
  * the shown folder. A block of small items is not one item: no target. A block whose details are not here yet (a new folder under a
  * still pointer) has none either, so a key never acts on a stale item.
  */

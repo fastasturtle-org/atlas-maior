@@ -141,7 +141,7 @@ export function mountChildList(
 
   parts.list.addEventListener("mouseover", (event) => {
     const hover = store.get().hover;
-    // The `../` row is no item: the row above it must not keep the hover and its tooltip.
+    // The parent link clears the previous row's hover and path.
     if (up && up.contains(event.target as Node)) return void (hover && controller.clearHover());
     const id = rowId(event);
     if (id !== null && (hover?.id !== id || !hover.row)) controller.hoverList(id, true);
