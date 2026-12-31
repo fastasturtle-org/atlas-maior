@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 #include "removal/confirmation.h"
 
@@ -23,30 +24,34 @@ inline constexpr std::size_t kChannelLineLimit = 64 * 1024;
 // at once. Without a confirmation (delete is off here) the lines are taken and never answered.
 class ConfirmRelay {
  public:
-  // send writes one line (without '\n') to the input of the host; it is called from the thread
-  // of the dialog and must stay valid until the relay is destroyed.
+  using Work = std::function<void(std::stop_token)>;
+  // On success the launcher returns the joinable thread running the dialog.
+  using Launch = std::function<std::jthread(Work)>;
+
+  // send writes one line (without '\n') to the input of the host, from the reader
+  // or the dialog thread. It must stay valid until the relay is destroyed.
   ConfirmRelay(std::string host, std::shared_ptr<Confirmation> confirmation,
-               std::function<void(std::string_view)> send);
+               std::function<void(std::string_view)> send,
+               Launch launch = [](Work work) { return std::jthread(std::move(work)); });
   ConfirmRelay(const ConfirmRelay&) = delete;
   ConfirmRelay& operator=(const ConfirmRelay&) = delete;
-  // Closes an open dialog (a stop request) and waits for its thread.
-  ~ConfirmRelay();
 
   // True for a line of the channel (maior-confirm, maior-confirm-end): it is never shown. Lines
   // come from one thread.
   bool handle_line(std::string_view line);
 
  private:
-  void start(std::string id, const std::string& json);
-  void reply(std::string_view id, Answer answer);
+  void start(std::string_view id, std::string_view json);
+  void reply(std::string_view id, Answer answer) noexcept;
 
   std::string host_;
   std::shared_ptr<Confirmation> confirmation_;
   std::function<void(std::string_view)> send_;
+  Launch launch_;
   std::mutex mutex_;
   std::string open_id_;  // empty when no dialog is open
-  std::stop_source stop_;
-  std::thread dialog_;
+  // Last so destruction stops and joins the dialog before releasing its state and sender.
+  std::jthread dialog_;
 };
 
 }  // namespace maior::removal

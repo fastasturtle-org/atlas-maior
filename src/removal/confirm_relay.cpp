@@ -10,16 +10,11 @@
 namespace maior::removal {
 
 ConfirmRelay::ConfirmRelay(std::string host, std::shared_ptr<Confirmation> confirmation,
-                           std::function<void(std::string_view)> send)
-    : host_(std::move(host)), confirmation_(std::move(confirmation)), send_(std::move(send)) {}
-
-ConfirmRelay::~ConfirmRelay() {
-  {
-    const std::lock_guard lock(mutex_);
-    stop_.request_stop();
-  }
-  if (dialog_.joinable()) dialog_.join();
-}
+                           std::function<void(std::string_view)> send, Launch launch)
+    : host_(std::move(host)),
+      confirmation_(std::move(confirmation)),
+      send_(std::move(send)),
+      launch_(std::move(launch)) {}
 
 bool ConfirmRelay::handle_line(std::string_view line) {
   if (line.ends_with('\r')) line.remove_suffix(1);
@@ -30,7 +25,7 @@ bool ConfirmRelay::handle_line(std::string_view line) {
   if (line.starts_with(kEnd)) {
     const std::string_view id = line.substr(kEnd.size());
     const std::lock_guard lock(mutex_);
-    if (!open_id_.empty() && id == open_id_) stop_.request_stop();
+    if (!open_id_.empty() && id == open_id_) dialog_.request_stop();
     return true;
   }
   if (!line.starts_with(kQuestion)) return true;
@@ -46,39 +41,52 @@ bool ConfirmRelay::handle_line(std::string_view line) {
     reply(id, Answer::keep);
     return true;
   }
-  start(std::string(id), std::string(rest.substr(id.size() + 1)));
+  start(id, rest.substr(id.size() + 1));
   return true;
 }
 
-void ConfirmRelay::start(std::string id, const std::string& json) {
-  auto question = parse_question(json);
-  if (!question) {
-    reply(id, Answer::keep);
-    return;
-  }
-  std::visit([this](auto& q) { q.host = host_; }, *question);
-  // The thread of the last dialog has given its answer and is about to end.
-  if (dialog_.joinable()) dialog_.join();
-  std::stop_token stop;
-  {
+void ConfirmRelay::start(std::string_view id, std::string_view json) {
+  try {
+    auto question = parse_question(json);
+    if (!question) return reply(id, Answer::keep);
+    std::visit([this](auto& q) { q.host = host_; }, *question);
+    if (dialog_.joinable()) dialog_.join();
+
+    std::string pending(id);
+    auto ask = [this, question = std::move(*question)](std::stop_token stop) {
+      Answer answer;
+      try {
+        answer = std::visit([&](const auto& q) { return confirmation_->ask(q, stop); }, question);
+      } catch (...) {
+        answer = Answer::keep;
+      }
+      std::string answered;
+      {
+        const std::lock_guard lock(mutex_);
+        answered.swap(open_id_);
+      }
+      reply(answered, stop.stop_requested() ? Answer::keep : answer);
+    };
+
+    // Even an immediate answer waits for the successful launch to publish the id.
     const std::lock_guard lock(mutex_);
-    stop_ = std::stop_source();
-    stop = stop_.get_token();
-    open_id_ = id;
-  }
-  dialog_ = std::thread([this, id = std::move(id), question = std::move(*question), stop] {
-    const Answer answer =
-        std::visit([&](const auto& q) { return confirmation_->ask(q, stop); }, question);
-    {
-      const std::lock_guard lock(mutex_);
-      open_id_.clear();
+    dialog_ = launch_(std::move(ask));
+    if (dialog_.joinable()) {
+      open_id_.swap(pending);
+      return;
     }
-    reply(id, answer);
-  });
+  } catch (...) {
+    // No thread took responsibility for answering this question.
+  }
+  reply(id, Answer::keep);
 }
 
-void ConfirmRelay::reply(std::string_view id, Answer answer) {
-  send_(std::format("confirm {} {}", id, answer == Answer::remove ? "remove" : "keep"));
+void ConfirmRelay::reply(std::string_view id, Answer answer) noexcept {
+  try {
+    send_(std::format("confirm {} {}", id, answer == Answer::remove ? "remove" : "keep"));
+  } catch (...) {
+    // The channel may already have accepted the line. Never send a second answer.
+  }
 }
 
 }  // namespace maior::removal
